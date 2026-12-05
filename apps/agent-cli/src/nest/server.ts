@@ -18,6 +18,7 @@ import { OrbitHttpExceptionFilter } from "./orbit-http-exception.filter.js";
 import { OrbitShutdownService } from "./orbit-shutdown.service.js";
 import { createAgentServiceAuthMiddleware } from "./agent-service-auth.middleware.js";
 import { createAgentTenantMiddleware, resolveAgentDeploymentMode, type AgentDeploymentMode } from "./agent-tenant.middleware.js";
+import { mountAgentSpaceHttp } from "./agent-space-http.js";
 import { mountOrganizationChatHttp } from "./sessions/organization-chat-http.js";
 
 /** Nest HTTP 装配选项；与独立入口共用服务认证和资源关闭契约。 */
@@ -130,6 +131,7 @@ export async function createNestAgentHttpServer(
   app.use(tenantBoundary);
   app.use(traffic.middleware);
   app.useBodyParser("json", { limit: WORKFLOW_PAYLOAD_LIMITS.commandBytes, inflate: false });
+  if (service.agentSpace) mountAgentSpaceHttp(app.getHttpAdapter().getInstance(), service.agentSpace);
   if (service.organizationChat) mountOrganizationChatHttp(app.getHttpAdapter().getInstance(), service.organizationChat);
   app.useGlobalFilters(new OrbitHttpExceptionFilter());
   if (options.enableShutdownHooks) app.enableShutdownHooks(["SIGINT", "SIGTERM"]);

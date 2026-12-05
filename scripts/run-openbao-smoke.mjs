@@ -29,7 +29,8 @@ try {
   }
   const configPath = join(root, "fixture.json");
   await writeFile(configPath, JSON.stringify({ baseURL, token }), { mode: 0o600 });
-  const personal = process.argv.includes("--personal");
+  const spaceRun = process.argv.includes("--space-run");
+  const personal = spaceRun || process.argv.includes("--personal");
   if (!personal) {
     const result = await exec("pnpm", ["--filter", "agent-bff", "test", "test/live/openbao-model-connections.test.ts", "--maxWorkers=1", "--minWorkers=1"], {
       env: { ...process.env, NODE_ENV: "test", ORBIT_OPENBAO_FIXTURE_PATH: configPath }, timeout: 120_000, maxBuffer: 2_097_152,
@@ -38,7 +39,7 @@ try {
   }
   if (personal) {
     const result = await exec("node", ["scripts/run-keycloak-smoke.mjs", "--personal"], {
-      env: { ...process.env, ORBIT_OPENBAO_FIXTURE_PATH: configPath }, timeout: 300_000, maxBuffer: 2_097_152,
+      env: { ...process.env, ORBIT_OPENBAO_FIXTURE_PATH: configPath, ORBIT_AGENT_SPACE_LIVE: spaceRun ? "1" : "" }, timeout: 300_000, maxBuffer: 2_097_152,
     });
     process.stdout.write(result.stdout); process.stderr.write(result.stderr);
   } else if (process.argv.includes("--identity") || process.argv.includes("--chat") || process.argv.includes("--skills")) {

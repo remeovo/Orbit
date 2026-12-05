@@ -47,10 +47,11 @@ export class AgentProxyService {
     search?: string;
     body?: unknown;
     signal?: AbortSignal;
+    timeoutMs?: number;
   }): Promise<ProxyResult> {
     const controller = new AbortController();
     const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal;
-    const timer = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+    const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? this.requestTimeoutMs);
     try {
       const response = await this.fetchImpl(upstreamUrl(this.agentBaseUrl, input.pathname, input.search ?? ""), {
         signal,

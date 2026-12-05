@@ -109,6 +109,10 @@ export function createIdentityHttp(config: Extract<IdentityConfig, { mode: "saas
     }
     const allowed = personal
       ? identityAllowed.has(route) || agentRoute(route) || modelRoute(route)
+        || /^(GET|POST) \/api\/agent-spaces$/.test(route)
+        || /^GET \/api\/agent-spaces\/[^/%]+(?:\/files\/[^/%]+)?$/.test(route)
+        || /^POST \/api\/agent-spaces\/[^/%]+\/(?:members|agents|files|runs|files\/[^/%]+\/restore|runs\/[^/%]+\/decision)$/.test(route)
+        || /^DELETE \/api\/agent-spaces\/[^/%]+\/agents\/[^/%]+$/.test(route)
       : isAllowedSaasRoute(req.method, url.pathname, config.workflowAccess === "restricted", config.modelAccess === "restricted", config.chatAccess === "restricted", config.skillAccess === "restricted");
     if (!allowed) {
       writeJson(res, 403, errorPayload("SAAS_CAPABILITY_NOT_ISOLATED", "This capability is unavailable in shared SaaS mode"));

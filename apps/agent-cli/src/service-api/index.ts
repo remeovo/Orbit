@@ -1,3 +1,4 @@
+import type { AgentSpaceExecutionService } from "../services/agent-space/agent-space-execution.js";
 import { type AgentRuntimePort, type RuntimeGateway } from "@orbit/runtime-contracts";
 import type { ToolServiceLike } from "../tools/service.js";
 import { AgentHost } from "../host/agent-host.js";
@@ -18,6 +19,7 @@ export type AgentServiceDeps = {
 
 export type AgentServiceRuntimeOptions = {
   organizationChat?: OrganizationChatService;
+  agentSpace?: AgentSpaceExecutionService;
   runtimeGateway: RuntimeGateway;
   runtimeInfo?: () => Promise<Record<string, unknown>> | Record<string, unknown>;
 };
@@ -29,6 +31,7 @@ export type AgentServiceEventSubscriber = AgentHostEventSubscriber;
 /** 兼容 CLI、HTTP、MCP 的进程内门面；聊天业务由独立服务承载。 */
 export class AgentService {
   readonly organizationChat?: OrganizationChatService;
+  readonly agentSpace?: AgentSpaceExecutionService;
   private readonly host: AgentHost;
   private readonly chats: ChatService;
   private readonly compaction: SessionCompactionService;
@@ -47,6 +50,7 @@ export class AgentService {
   ) {
     this.host = host ?? new AgentHost();
     this.organizationChat = runtimeOptions.organizationChat;
+    this.agentSpace = runtimeOptions.agentSpace;
     this.runtimeGateway = runtimeOptions.runtimeGateway;
     this.runtimeInfoProvider = runtimeOptions.runtimeInfo;
     this.workflowRuntime = this.runtimeGateway.workflow;

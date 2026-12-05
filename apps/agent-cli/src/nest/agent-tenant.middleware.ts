@@ -1,3 +1,4 @@
+import { PERSONAL_TENANT_PREFIX } from "@orbit/service-auth";
 import { decodeServiceTenant, runWithServiceTenant, SERVICE_TENANT_HEADER } from "@orbit/service-auth";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { writeJson } from "./http.js";
@@ -41,7 +42,9 @@ export function createAgentTenantMiddleware(mode: AgentDeploymentMode, token: st
       || /^GET \/organization-chat\/[^/%]+\/(?:history|runs\/[^/%]+(?:\/events)?)$/.test(route)
       || /^POST \/organization-chat\/[^/%]+\/runs\/[^/%]+\/cancel$/.test(route)
       || /^DELETE \/organization-chat\/[^/%]+$/.test(route));
-    if (!allowed && !chatAllowed) {
+    const personal = identity.tenantId.startsWith(PERSONAL_TENANT_PREFIX);
+    const spaceAllowed = personal && !!process.env.ORBIT_AGENT_SPACE_IMAGE_ID && route === "POST /agent-space/run";
+    if (!(personal ? spaceAllowed : allowed || chatAllowed)) {
       writeJson(res, 403, { ok: false, error: { code: "SAAS_CAPABILITY_NOT_ISOLATED", message: "This capability is unavailable in shared SaaS mode" } });
       return;
     }

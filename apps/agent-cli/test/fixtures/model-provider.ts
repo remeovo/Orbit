@@ -7,7 +7,7 @@ export async function startModelProvider(options: { tool?: { name: string; input
     headers: Record<string, unknown>;
     body: Record<string, any>;
   }> = [];
-  const state = { statusCode: 200, hold: false, errorMessage: "fixture unavailable" };
+  const state = { interruptedResponses: 0, statusCode: 200, hold: false, errorMessage: "fixture unavailable" };
   const toolName = options.tool?.name ?? "echo";
   const toolInput = options.tool?.input ?? { value: "hello" };
   const input = JSON.stringify(toolInput);
@@ -20,6 +20,7 @@ export async function startModelProvider(options: { tool?: { name: string; input
     const body = JSON.parse(raw);
     const path = request.url ?? "";
     requests.push({ path, headers: request.headers, body });
+    response.once("close", () => { if (!response.writableFinished) state.interruptedResponses++; });
     const text = await options.text?.(body) ?? '{"text":"adapter-ok"}';
     if (state.statusCode !== 200) {
       response.writeHead(state.statusCode, { "Content-Type": "application/json" });

@@ -1,0 +1,37 @@
+/** 个人空间成员权限。Owner 由空间归属决定。 */
+export type AgentSpaceRole = "owner" | "viewer" | "editor" | "runner";
+
+/** 当前成员可见的空间和邀请身份。 */
+export type AgentSpace = { id: string; name: string; role: AgentSpaceRole };
+export type AgentSpaceMember = { subject: string; role: Exclude<AgentSpaceRole, "owner"> };
+export type AgentSpaceBinding = { versionId: string; name: string; version: number };
+export type AgentSpaceFile = { id: string; name: string; size: number; trashed: boolean; runId: string | null };
+export type AgentSpaceRun = {
+  id: string;
+  subject: string;
+  versionId: string;
+  inputIds: string[];
+  status: "running" | "succeeded" | "failed" | "waiting";
+  outputId: string | null;
+  deleteId: string | null;
+  error: string | null;
+};
+
+export type AgentSpaceDetail = AgentSpace & {
+  members: AgentSpaceMember[];
+  agents: AgentSpaceBinding[];
+  files: AgentSpaceFile[];
+  runs: AgentSpaceRun[];
+};
+
+/** 服务间传输的是获准的文件内容与固定 Agent 配置。 */
+export type AgentSpaceExecution = {
+  runId: string;
+  reference: string;
+  instructions: string[];
+  task: string;
+  files: { id: string; csv: string; generated?: boolean }[];
+};
+
+export type AgentSpaceExecutionResult = { csv: string } | { deleteId: string };
+export const AGENT_SPACE_CSV_BYTES = 128 * 1024;

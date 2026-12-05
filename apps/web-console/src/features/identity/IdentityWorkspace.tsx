@@ -67,7 +67,7 @@ export function IdentityWorkspace() {
   if (state.phase !== "ready") return <main className="tenant-entry">
     <a className="tenant-brand" href="/">Orbit</a>
     <h1>{state.phase === "anonymous" ? "登录 Orbit" : state.phase === "error" ? "无法加载工作区" : "正在确认会话…"}</h1>
-    {state.phase === "anonymous" ? <><p>使用你的账户登录，访问个人工作台或组织工作台。</p><a className="tenant-primary" href="/auth/login">登录</a></> : null}
+    {state.phase === "anonymous" ? <><p>使用你的账户登录，访问个人空间或组织工作台。</p><a className="tenant-primary" href="/auth/login">登录</a></> : null}
     {state.error ? <><p role="alert">{state.error}</p><button onClick={() => void refresh(true)}>重试</button></> : null}
   </main>;
   if (state.config?.mode === "local") return <Suspense fallback={<p role="status">正在加载工作台…</p>}><LocalWorkspace /></Suspense>;

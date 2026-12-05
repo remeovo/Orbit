@@ -5,24 +5,26 @@ import { join } from "node:path";
 import type { Server } from "node:http";
 import { runWithServiceTenant } from "@orbit/service-auth";
 import { OpenBaoModelClient } from "@orbit/service-auth/openbao";
-import type { BrowserIdentitySession, OrganizationAgentProfile, OrganizationModelConnection } from "@orbit/runtime-contracts";
+import type { AgentSpace, AgentSpaceDetail, AgentSpaceFile, AgentSpaceRun, BrowserIdentitySession, OrganizationAgentProfile, OrganizationModelConnection } from "@orbit/runtime-contracts";
 import type { AgentVersion } from "@orbit/workflow-core";
 import { expect, it } from "vitest";
 import { createTestHttpsProxy } from "../../../../scripts/test-https-proxy.mjs";
-import { createBffHttpServer } from "../../src/server.js";
+import { createBffHttpServer, type BffServerOptions } from "../../src/server.js";
 import { OpenBaoModelCredentials } from "../../src/models/openbao-model-credentials.js";
 import { createKeycloakFixture } from "../helpers/keycloak-fixture.js";
-import { cleanupFixture, listenHttp } from "../helpers/workflow-http-fixture.js";
+import { startModelProvider } from "../../../agent-cli/test/fixtures/model-provider.js";
+import { cleanupFixture, listenHttp, startAgentProcess, stopAgent } from "../helpers/workflow-http-fixture.js";
 
 const keycloakPath = process.env.ORBIT_KEYCLOAK_FIXTURE_PATH;
 const baoPath = process.env.ORBIT_OPENBAO_FIXTURE_PATH;
+const runSpace = process.env.ORBIT_AGENT_SPACE_LIVE === "1";
 
 function closeServer(server: Server) {
   server.closeAllConnections();
   return new Promise<void>(resolve => server.close(() => resolve()));
 }
 
-it.skipIf(!keycloakPath || !baoPath)("个人空间第一步：真实登录、自配模型和 Agent 发布", async () => {
+it.skipIf(!keycloakPath || !baoPath)(runSpace ? "个人空间：从真实 OIDC 到运行报表和复用" : "个人空间第一步：真实登录、自配模型和 Agent 发布", async () => {
   const cleanup: Array<() => Promise<unknown>> = [];
   const root = await mkdtemp(join(tmpdir(), "orbit-personal-stage-one-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
@@ -61,17 +63,48 @@ it.skipIf(!keycloakPath || !baoPath)("个人空间第一步：真实登录、自
     const reader = await issue("read");
     const options = { baseURL: bao.baseURL, mount, tokenFile: writer };
     const credentials = new OpenBaoModelCredentials(options, fetch, process.env, writer);
-    const bff = await createBffHttpServer({
-      agentBaseUrl: "http://127.0.0.1:1", agentServiceToken: randomUUID().replaceAll("-", ""),
+    const serviceToken = randomUUID().replaceAll("-", "");
+    const provider = runSpace ? await startModelProvider({ textOnly: true, text: body => {
+      const prompt = JSON.stringify(body);
+      if (prompt.includes("删除当前输入")) return JSON.stringify({ operation: "delete", index: 0 });
+      if (prompt.includes("环比本期与历史")) {
+        return JSON.stringify({ operation: "compare", group: "region", measure: "sales", previousGroup: "group", previousMeasure: "total" });
+      }
+      return JSON.stringify({ operation: "sum", group: "region", measure: "sales" });
+    } }) : undefined;
+    let agentBaseUrl = "http://127.0.0.1:1";
+    if (provider) {
+      cleanup.push(provider.close);
+      const image = process.env.ORBIT_AGENT_SPACE_TEST_IMAGE_ID;
+      if (!image) throw new Error("CSV sandbox image ID is required for the space run test");
+      const providerProxy = await createTestHttpsProxy(tls.keyPath, tls.certPath, () => provider.baseUrl);
+      cleanup.push(() => closeServer(providerProxy));
+      const providerURL = (await listenHttp(providerProxy)).replace("http:", "https:");
+      const agentServer = await startAgentProcess(root, serviceToken, 0, { modelProtocol: true, env: {
+        MODEL_CONTROL_BASE_URL: baseURL, OPENBAO_ADDR: bao.baseURL, OPENBAO_MODEL_MOUNT: mount,
+        OPENBAO_EXECUTOR_TOKEN_FILE: reader, ORBIT_FIXTURE_MODEL_ORIGIN: providerURL,
+        ORBIT_AGENT_SPACE_IMAGE_ID: image, ORBIT_AGENT_SPACE_OCI_RUNTIME: process.env.ORBIT_AGENT_SPACE_OCI_RUNTIME ?? "runc",
+      } });
+      agentBaseUrl = agentServer.baseURL;
+      cleanup.push(() => stopAgent(agentServer.child));
+    }
+    const bffOptions: BffServerOptions = {
+      agentBaseUrl, agentServiceToken: serviceToken,
       filePath: join(root, "business.json"), sopDataRoot: join(root, "sops"), skillDataRoot: join(root, "skills"), modelCredentials: credentials,
       identity: {
         mode: "saas", baseURL, issuerBaseURL: identity.issuer, jwksURL: identity.issuer + "/protocol/openid-connect/certs",
         clientID: identity.clientID, clientSecret: identity.clientSecret, sessionSecret: randomUUID().replaceAll("-", "").repeat(2),
         sessionStorePath: join(root, "sessions.sqlite"), personalAccess: "restricted",
       },
-    });
-    cleanup.push(() => closeServer(bff));
-    backend = await listenHttp(bff);
+    };
+    let bff: Server | undefined;
+    const restartBff = async () => {
+      if (bff) await closeServer(bff);
+      bff = await createBffHttpServer(bffOptions);
+      backend = await listenHttp(bff);
+    };
+    cleanup.push(async () => { if (bff) await closeServer(bff); });
+    await restartBff();
 
     const requestAs = async (username: string) => {
       const jar = await identity.login(baseURL, username);
@@ -110,5 +143,84 @@ it.skipIf(!keycloakPath || !baoPath)("个人空间第一步：真实登录、自
     expect(publish.status).toBe(201);
     const { data: version }: { data: AgentVersion } = await publish.json();
     expect(version).toMatchObject({ agentProfileId: agent.id, modelId: model.reference, version: 1 });
+    if (provider) {
+      await verifySpaceRun(owner, outsider, version.id, restartBff, provider);
+      expect(provider.requests).toHaveLength(5);
+      expect(provider.requests.every(request => request.headers.authorization === "Bearer " + apiKey)).toBe(true);
+      expect(provider.requests.every(request => !JSON.stringify(request.body).includes("East"))).toBe(true);
+    }
   } finally { await cleanupFixture(cleanup); }
-}, 45_000);
+}, 75_000);
+
+type AccountRequest = (path: string, method?: string, body?: unknown) => Promise<Response>;
+
+async function verifySpaceRun(
+  owner: AccountRequest, outsider: AccountRequest, versionId: string, restartBff: () => Promise<void>,
+  provider: Awaited<ReturnType<typeof startModelProvider>>,
+) {
+  const data = async <T>(response: Response): Promise<T> => {
+    expect(response.status).toBe(200);
+    return (await response.json()).data;
+  };
+  const space = await data<AgentSpace>(await owner("agent-spaces", "POST", { name: "两期销售" }));
+  const path = "agent-spaces/" + space.id;
+  await data(await owner(path + "/agents", "POST", { versionId }));
+  expect((await outsider(path)).status).toBe(404);
+  const upload = (name: string, csv: string) => owner(path + "/files", "POST", { name, csv }).then(response => data<AgentSpaceFile>(response));
+  const detail = () => owner(path).then(response => data<AgentSpaceDetail>(response));
+  const run = async (task: string, inputIds: string[], status: AgentSpaceRun["status"]) => {
+    const command = { versionId, task, inputIds, requestId: randomUUID() };
+    expect(await data<AgentSpaceRun>(await owner(path + "/runs", "POST", command))).toMatchObject({ status: "running" });
+    await expect.poll(async () => (await detail()).runs.find(item => item.id === command.requestId)?.status, { timeout: 15_000 }).not.toBe("running");
+    const result = await data<AgentSpaceRun>(await owner(path + "/runs", "POST", command));
+    expect(result.status, result.error ?? task).toBe(status);
+    expect(result).toMatchObject({ id: command.requestId, inputIds });
+    return result;
+  };
+
+  const previous = await upload("previous.csv", "region,sales\n-East,99999999999999\n-East,1\n");
+  const summary = await run("汇总上期", [previous.id], "succeeded");
+  expect(await (await owner(path + "/files/" + summary.outputId)).text()).toBe("group,total\r\n'-East,100000000000000\r\n");
+  const current = await upload("current.csv", "region,sales\n-East,99999999999999\n-East,10000000000001\n");
+  const comparison = await run("环比本期与历史", [current.id, summary.outputId!], "succeeded");
+  expect(await (await owner(path + "/files/" + comparison.outputId)).text())
+    .toBe("group,current,previous,change_pct\r\n'-East,110000000000000,100000000000000,10.00\r\n");
+  expect((await outsider(path + "/files/" + comparison.outputId)).status).toBe(404);
+  const invalid = await upload("invalid.csv", "region,sales\nEast\n");
+  expect(await run("汇总错误 CSV", [invalid.id], "failed")).toMatchObject({ outputId: null, error: "SPACE_CSV_INVALID" });
+  expect((await owner(path + "/files/" + invalid.id)).status).toBe(200);
+
+  const deletion = await run("删除当前输入", [current.id], "waiting");
+  expect(deletion).toMatchObject({ deleteId: current.id });
+  expect((await owner(path + "/files/" + current.id)).status).toBe(200);
+  const decision = path + "/runs/" + deletion.id + "/decision";
+  expect((await outsider(decision, "POST", { approved: true })).status).toBe(404);
+  expect(await data<AgentSpaceRun>(await owner(decision, "POST", { approved: true }))).toMatchObject({ status: "succeeded" });
+  expect((await owner(decision, "POST", { approved: true })).status).toBe(409);
+  expect((await owner(path + "/files/" + current.id)).status).toBe(404);
+  await data(await owner(path + "/files/" + current.id + "/restore", "POST", {}));
+  expect((await owner(path + "/files/" + current.id)).status).toBe(200);
+
+  const reportPath = path + "/files/" + comparison.outputId;
+  const report = await (await owner(reportPath)).text();
+  const requestCount = provider.requests.length;
+  const interruptedResponses = provider.state.interruptedResponses;
+  const interrupted = { versionId, task: "汇总执行中断", inputIds: [current.id], requestId: randomUUID() };
+  provider.state.hold = true;
+  try {
+    expect(await data<AgentSpaceRun>(await owner(path + "/runs", "POST", interrupted))).toMatchObject({ status: "running" });
+    await expect.poll(() => provider.requests.length, { timeout: 5_000 }).toBe(requestCount + 1);
+    await restartBff();
+    await expect.poll(() => provider.state.interruptedResponses, { timeout: 3_000 }).toBe(interruptedResponses + 1);
+  } finally { provider.state.hold = false; }
+
+  expect(await data<AgentSpaceRun>(await owner(path + "/runs", "POST", interrupted)))
+    .toMatchObject({ status: "failed", error: "SPACE_RUN_INTERRUPTED", outputId: null });
+  expect((await detail()).files.some(file => file.runId === interrupted.requestId)).toBe(false);
+  expect((await run("重新汇总", [current.id], "succeeded")).outputId).toBeTruthy();
+  expect(await (await owner(reportPath)).text()).toBe(report);
+  expect((await outsider(reportPath)).status).toBe(404);
+  const restored = await detail();
+  expect(restored.runs).toEqual(expect.arrayContaining([expect.objectContaining({ id: comparison.id, status: "succeeded" })]));
+  expect(restored.files).toEqual(expect.arrayContaining([expect.objectContaining({ id: current.id, trashed: false })]));
+}

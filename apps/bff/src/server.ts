@@ -30,6 +30,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
   const traffic = saas ? createTenantHttpLimits() : undefined;
   try {
     const app = await NestFactory.create<NestExpressApplication>(AppModule.register({ ...options, requireTenantContext: !!saas,
+      personalAccessEnabled: identityConfig.mode === "saas" && identityConfig.personalAccess === "restricted",
       organizationSkillsEnabled: identityConfig.mode === "saas" && identityConfig.skillAccess === "restricted",
       organizationChatEnabled: identityConfig.mode === "saas" && identityConfig.chatAccess === "restricted" }), { logger: ["error"] });
     // 公开最小能力，让 Web 在装配业务模块前决定登录与受限入口；不泄露 IdP 配置。
@@ -39,9 +40,9 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
     mountServiceProbes(expressApp, {
       agentProxy: app.get(AgentProxyService),
       saas: !!saas,
-      agentRequired: identityConfig.mode === "local" || identityConfig.workflowAccess === "restricted",
+      agentRequired: identityConfig.mode === "local" || identityConfig.workflowAccess === "restricted" || identityConfig.personalAccess === "restricted",
     });
-    if (identityConfig.mode === "saas" && identityConfig.modelAccess === "restricted") {
+    if (identityConfig.mode === "saas" && (identityConfig.modelAccess === "restricted" || identityConfig.personalAccess === "restricted")) {
       const token = resolveAgentServiceToken(options);
       if (!token) throw new Error("Model runtime requires service credentials");
       mountModelRuntimeHttp(expressApp, app.get(ModelInvocationsService), token);

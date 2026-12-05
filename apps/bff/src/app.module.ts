@@ -1,3 +1,4 @@
+import { AgentSpacesModule } from "./agent-spaces/agent-spaces.module.js";
 import { Module } from "@nestjs/common";
 import type { AgentProxyOptions } from "./runtime-connection/agent-proxy.service.js";
 import { AgentsModule } from "./agents/agents.module.js";
@@ -20,7 +21,7 @@ import { OrganizationSkillsModule } from "./skills/organization-skills.module.js
 import { OrganizationSessionsModule } from "./sessions/organization-sessions.module.js";
 
 /** BFF 进程启动配置，各领域仅接收自己需要的配置和共享资源。 */
-export type AppModuleOptions = AgentProxyOptions & LocalStoreOptions & SkillRegistryOptions & SopsModuleOptions & { modelCredentials?: OrganizationModelCredentials; organizationChatEnabled?: boolean; organizationSkillsEnabled?: boolean };
+export type AppModuleOptions = AgentProxyOptions & LocalStoreOptions & SkillRegistryOptions & SopsModuleOptions & { personalAccessEnabled?: boolean; modelCredentials?: OrganizationModelCredentials; organizationChatEnabled?: boolean; organizationSkillsEnabled?: boolean };
 
 /** 只装配业务模块和共享资源，不注册业务 controller 或 service。 */
 @Module({})
@@ -42,6 +43,7 @@ export class AppModule {
         ModelsModule.register(runtime),
         ...(options.requireTenantContext ? [OrganizationModelConnectionsModule.register(database, options.modelCredentials)] : []),
         ...(options.requireTenantContext ? [OrganizationSessionsModule.register({ database, versions, runtime, store, skills: organizationSkills, cleanupEnabled: options.organizationChatEnabled })] : []),
+        ...(options.personalAccessEnabled ? [AgentSpacesModule.register(database, versions, runtime)] : []),
         WorkspaceModule.register(store),
         SessionsModule.register(runtime),
         skills,

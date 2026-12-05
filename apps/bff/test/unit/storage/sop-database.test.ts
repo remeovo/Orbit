@@ -24,7 +24,7 @@ describe("SopDatabase", () => {
   it("启用 WAL 并创建显式迁移表、SOP 运行表和 AgentVersion，但不创建审批产品表", async () => {
     const database = new SopDatabase({ sopDataRoot: await root() });
     try {
-      expect(database.health()).toMatchObject({ ok: true, journalMode: "wal", migrationVersion: 17 });
+      expect(database.health()).toMatchObject({ ok: true, journalMode: "wal", migrationVersion: 18 });
       const tables = database.database.prepare("select name from sqlite_master where type = 'table' order by name").all() as Array<{ name: string }>;
       expect(tables.map((item) => item.name)).toEqual(expect.arrayContaining([
         "schema_migrations",
@@ -90,6 +90,29 @@ describe("SopDatabase", () => {
     } finally { database.onModuleDestroy(); }
   });
 
+  it("还原空间及产物，并拒绝当前版本缺少空间文件表的备份", async () => {
+    const database = new SopDatabase({ sopDataRoot: await root() });
+    try {
+      database.database.prepare("insert into agent_spaces values (?,?,?,?)").run("issuer", "space", "owner", "销售");
+      database.database.prepare(`insert into agent_space_runs
+        (issuer, space_id, id, subject, version_id, inputs, request_hash, status, output_id, created_at)
+        values ('issuer', 'space', 'run', 'owner', 'version', '[]', 'hash', 'succeeded', 'file', 1)`).run();
+      const expected = Buffer.from("group,total\nEast,10\n");
+      database.database.prepare(`insert into agent_space_files
+        (issuer, space_id, id, name, csv, run_id, changed_by)
+        values ('issuer', 'space', 'file', 'report.csv', ?, 'run', 'owner')`).run(expected);
+      const snapshot = await database.backup("spaces");
+      const broken = await database.backup("missing-files");
+      const candidate = new Database(join(database.backupRoot, broken));
+      try { candidate.exec("drop table agent_space_files"); } finally { candidate.close(); }
+      await expect(database.restore(broken)).rejects.toThrow();
+      database.database.prepare("update agent_space_files set trashed=1").run();
+      await database.restore(snapshot);
+      expect(database.database.prepare("select csv,trashed,run_id from agent_space_files").get())
+        .toEqual({ csv: expected, trashed: 0, run_id: "run" });
+    } finally { database.onModuleDestroy(); }
+  });
+
   it("离线恢复可修复损坏的主库，无效备份不会替换损坏原件", async () => {
     const dataRoot = await root();
     const database = new SopDatabase({ sopDataRoot: dataRoot });
@@ -129,6 +152,8 @@ describe("SopDatabase", () => {
     const legacy = new SopDatabase({ sopDataRoot });
     try {
       const db = legacy.database;
+      db.exec(`drop table agent_space_files; drop table agent_space_runs; drop table agent_space_agents;
+        drop table agent_space_members; drop table agent_spaces; delete from schema_migrations where version=18;`);
       if (schema === "master v15") {
         db.exec(`drop table platform_skill_audit;
           drop table organization_skill_versions;
@@ -162,9 +187,9 @@ describe("SopDatabase", () => {
     const upgraded = new SopDatabase({ sopDataRoot });
     try {
       const db = upgraded.database;
-      expect(upgraded.health().migrationVersion).toBe(17);
+      expect(upgraded.health().migrationVersion).toBe(18);
       expect(db.prepare("select version from schema_migrations where version >= 15 order by version").pluck().all())
-        .toEqual([15, 16, 17]);
+        .toEqual([15, 16, 17, 18]);
       expect(db.prepare("select state,revision,package_json from organization_skill_versions where reference='skill-ref'").get())
         .toEqual({ state: schema === "master v15" ? "active" : "disabled", revision: schema === "master v15" ? 0 : 1, package_json: '{"files":[]}' });
       expect(db.prepare("select definition_json from workflow_runs where id='run'").pluck().get())
@@ -217,7 +242,7 @@ describe("SopDatabase", () => {
     } finally { legacy.close(); }
     const database = new SopDatabase({ sopDataRoot: dataRoot, requireTenantContext: true });
     try {
-      expect(database.health().migrationVersion).toBe(17);
+      expect(database.health().migrationVersion).toBe(18);
       for (const table of ["sop_drafts", "sop_versions", "sop_templates", "agent_versions"]) {
         const row = database.database.prepare(`select issuer, tenant_id from ${table}`).get() as { issuer: string; tenant_id: string };
         expect(row).toEqual({ issuer: "", tenant_id: "" });
