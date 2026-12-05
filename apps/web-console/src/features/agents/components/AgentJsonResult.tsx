@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { useState } from "react";
 
 function JsonValue({ value, depth = 0 }: { value: unknown; depth?: number }) {
@@ -27,7 +28,7 @@ export function AgentJsonResult({ value }: { value: unknown }) {
     catch { setNotice("复制失败，请展开原始 JSON 手动复制。"); }
   }
   return <section className="agent-json-result" aria-label="结构化测试结果">
-    <div className="json-result-heading"><strong>输出结果</strong><button type="button" className="btn btn-ghost btn-sm" onClick={() => void copy()}>复制 JSON</button></div>
+    <div className="json-result-heading"><strong>输出结果</strong><Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={() => void copy()}>复制 JSON</Button></div>
     <JsonValue value={parsed} />
     {notice ? <p role="status" className="draft-sub">{notice}</p> : null}
     <details><summary>原始 JSON</summary><pre>{raw}</pre></details>

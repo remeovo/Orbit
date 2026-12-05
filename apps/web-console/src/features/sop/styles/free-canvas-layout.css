@@ -7,9 +7,7 @@
     var(--panel-bg-strong) 76%,
     transparent
   );
-  position: fixed;
-  inset: 0;
-  z-index: 60;
+  position: relative;
   overflow: hidden;
   background: var(--panel-bg-strong);
   color: var(--text-main);
@@ -90,27 +88,10 @@
 .sop-document-spacer {
   flex: 1;
 }
-.sop-document-menu {
-  position: relative;
-}
-.sop-document-menu summary {
-  list-style: none;
-}
-.sop-document-menu summary::-webkit-details-marker {
-  display: none;
-}
 .sop-menu-content {
-  position: absolute;
-  top: 40px;
-  right: 0;
-  width: 246px;
-  max-height: calc(100dvh - 105px);
-  overflow-y: auto;
-  background: var(--panel-bg);
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
+  width: min(250px, calc(100vw - 24px));
+  border-color: var(--border-strong);
   padding: 7px;
-  box-shadow: var(--shadow-panel);
 }
 .sop-menu-content button,
 .sop-menu-upload {

@@ -1,3 +1,4 @@
+import { Button } from "../../../../components/beui/components/motion/button/base";
 import { Plus, Trash2 } from "lucide-react";
 import type { WorkflowDataType } from "@orbit/workflow-core";
 import type { NodeConfigInspectorProps } from "../types";
@@ -23,7 +24,7 @@ export function LoopInspector({ node, onChange, availableVariables }: NodeConfig
         <div className="sop-inline-fields sop-loop-variable-fields"><input value={variable.name} onChange={(event) => updateConfig({ ...node.config, initialVariables: node.config.initialVariables.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item) })} /><select value={variable.dataType} onChange={(event) => { const dataType = event.target.value as WorkflowDataType; updateConfig({ ...node.config, initialVariables: node.config.initialVariables.map((item, itemIndex) => itemIndex === index ? { ...item, dataType, value: item.value.kind === "literal" ? { kind: "literal", value: defaultLoopVariableValue(dataType) } : item.value } : item) }); }}>{dataTypes.map((type) => <option key={type}>{type}</option>)}</select></div>
         <TypedValueOrVariableInput label="初始值" value={variable.value} dataType={variable.dataType} variables={availableVariables} onChange={(value) => updateConfig({ ...node.config, initialVariables: node.config.initialVariables.map((item, itemIndex) => itemIndex === index ? { ...item, value } : item) })} />
       </div>)}
-      <button type="button" className="btn btn-ghost btn-sm sop-add-config" onClick={() => updateConfig(appendLoopVariable(node.config))}><Plus aria-hidden="true" />添加初始变量</button>
+      <Button type="button" className="btn btn-ghost btn-sm sop-add-config" variant="outline" size="sm" onClick={() => updateConfig(appendLoopVariable(node.config))}><Plus aria-hidden="true" />添加初始变量</Button>
       <label className="sop-field"><span>最大循环次数</span><input type="number" min={1} max={1000} value={node.config.maxIterations} onChange={(event) => updateConfig({ ...node.config, maxIterations: Math.min(1000, Math.max(1, Number(event.target.value) || 1)) })} /></label>
       <label className="sop-field"><span>最长运行时间（ms）</span><input type="number" min={1} max={86400000} value={node.config.timeoutMs} onChange={(event) => updateConfig({ ...node.config, timeoutMs: Math.min(86400000, Math.max(1, Number(event.target.value) || 1)) })} /></label>
     </>

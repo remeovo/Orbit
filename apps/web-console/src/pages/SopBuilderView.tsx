@@ -1,6 +1,6 @@
 import { ErrorNotice } from "../components/feedback/ErrorNotice";
 import { getErrorMessage } from "../lib/errors/error-factory";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiRequestError,
   autoSaveSopDraft,
@@ -17,13 +17,14 @@ import {
 } from "../api/index";
 import { useSopListValidation } from "../features/sop/lib/use-sop-list-validation";
 import { SopList } from "../features/sop/components/SopList";
-import { SopCanvas } from "../features/sop/components/SopCanvas";
 import { clearSopRecovery, readSopRecovery, writeSopRecovery } from "../features/sop/lib/sop-recovery-cache";
 import { createSopDraft, listSopDrafts, readLegacySopBackup } from "../features/sop/lib/sop-store";
 import type { SopDraft } from "../features/sop/lib/sop-types";
 import { SopLifecyclePanel } from "../features/sop/versions/components/SopLifecyclePanel";
 import type { SopSaveState } from "../features/sop/editor/sop-editor-types";
 import type { ThemeMode } from "../features/settings/lib/theme";
+
+const SopCanvas = lazy(() => import("../features/sop/components/SopCanvas").then(({ SopCanvas }) => ({ default: SopCanvas })));
 
 type DraftConflict = { local: SopDraft; remote: SopDraft };
 type LifecycleState = "idle" | "loading" | "publishing" | "restoring" | "error";
@@ -36,7 +37,7 @@ function conflictFromError(error: unknown, local: SopDraft): DraftConflict | nul
 }
 
 /** SOP Builder 入口：BFF 是权威数据源，localStorage 仅保存迁移来源和未提交恢复副本。 */
-export function SopBuilderView({ active, query, theme, onThemeToggle, onDraftCountChange }: { active: boolean; query: string; theme: ThemeMode; onThemeToggle: () => void; onDraftCountChange?: (count: number) => void }) {
+export function SopBuilderView({ active, query, theme, onThemeToggle }: { active: boolean; query: string; theme: ThemeMode; onThemeToggle: () => void }) {
   const [drafts, setDrafts] = useState<SopDraft[]>([]);
   const [mode, setMode] = useState<"list" | "canvas">("list");
   const [editing, setEditing] = useState<SopDraft | null>(null);
@@ -56,10 +57,6 @@ export function SopBuilderView({ active, query, theme, onThemeToggle, onDraftCou
   const editingRef = useRef<SopDraft | null>(null);
   const autoSaveInFlightRef = useRef(false);
   const pendingAutoSaveRef = useRef<SopDraft | null>(null);
-
-  useEffect(() => {
-    if (loadState === "ready") onDraftCountChange?.(drafts.length);
-  }, [drafts.length, loadState, onDraftCountChange]);
 
   const adoptEditing = useCallback((draft: SopDraft | null) => {
     editingRef.current = draft;
@@ -363,20 +360,22 @@ export function SopBuilderView({ active, query, theme, onThemeToggle, onDraftCou
             ) : null}
           </div>
         ) : null}
-        <SopCanvas
-          key={`${editing.id}:${canvasGeneration}`}
-          initial={editing}
-          theme={theme}
-          onThemeToggle={onThemeToggle}
-          saveState={saveState}
-          saveMessage={message}
-          legacyBackup={legacyBackup}
-          onSave={handleSave}
-          onAutoSave={handleAutoSave}
-          onRecoveryChange={handleRecoveryChange}
-          onBack={() => { void handleBack(); }}
-          onOpenLifecycle={openLifecycle}
-        />
+        <Suspense fallback={<p className="sop-list-status" role="status">正在加载工作流画布…</p>}>
+          <SopCanvas
+            key={`${editing.id}:${canvasGeneration}`}
+            initial={editing}
+            theme={theme}
+            onThemeToggle={onThemeToggle}
+            saveState={saveState}
+            saveMessage={message}
+            legacyBackup={legacyBackup}
+            onSave={handleSave}
+            onAutoSave={handleAutoSave}
+            onRecoveryChange={handleRecoveryChange}
+            onBack={() => { void handleBack(); }}
+            onOpenLifecycle={openLifecycle}
+          />
+        </Suspense>
         <SopLifecyclePanel
           open={lifecycleOpen}
           draftName={editing.name}

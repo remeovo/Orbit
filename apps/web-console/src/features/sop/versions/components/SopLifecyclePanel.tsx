@@ -1,3 +1,4 @@
+import { Drawer } from "../../../../components/beui/components/motion/drawer";
 import { Clock3, GitCommitHorizontal, History, RefreshCw, Rocket, RotateCcw, X } from "lucide-react";
 import type { SopVersionSummary } from "../../../../api/index";
 
@@ -26,12 +27,15 @@ export function SopLifecyclePanel(props: {
   onRefresh: () => void;
   onClose: () => void;
 }) {
-  if (!props.open) return null;
-
   return (
-    <>
-      <button type="button" className="sop-lifecycle-scrim" aria-label="关闭发布与版本面板" onClick={props.onClose} />
-      <aside className="sop-lifecycle-panel" role="dialog" aria-modal="true" aria-label="发布与版本">
+    <Drawer
+      open={props.open}
+      onOpenChange={open => { if (!open) props.onClose(); }}
+      className="sop-lifecycle-panel"
+      backdropClassName="sop-lifecycle-scrim"
+      ariaLabel="发布与版本"
+      labels={{ close: "关闭发布与版本面板" }}
+    >
         <header className="sop-lifecycle-head">
           <div>
             <span className="sop-lifecycle-eyebrow"><GitCommitHorizontal aria-hidden="true" />版本轨道</span>
@@ -106,7 +110,6 @@ export function SopLifecyclePanel(props: {
             ))}
           </div>
         </section>
-      </aside>
-    </>
+    </Drawer>
   );
 }

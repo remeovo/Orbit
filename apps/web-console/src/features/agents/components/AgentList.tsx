@@ -1,3 +1,5 @@
+import { WorkspaceSelect } from "../../../components/controls/WorkspaceSelect";
+import { Button } from "../../../components/beui/components/motion/button/base";
 import type { WorkflowRunStatus } from "@orbit/workflow-core";
 import { ErrorNotice } from "../../../components/feedback/ErrorNotice";
 import { useState } from "react";
@@ -34,7 +36,7 @@ export function AgentList({ active, agents, query, sessions, installedSkills, er
         <div className="collection-filters" aria-label="按技能绑定筛选">
           {filters.map((item) => <button type="button" key={item.id} aria-pressed={filter === item.id} className={filter === item.id ? "on" : ""} onClick={() => setFilter(item.id)}>{item.label}<span>{item.count}</span></button>)}
         </div>
-        <label className="collection-sort"><span className="sr-only">Agent 排序</span><select aria-label="Agent 排序" value={sort} onChange={(event) => setSort(event.target.value as AgentListSort)}><option value="updated">最近更新</option><option value="name">名称排序</option></select></label>
+        <label className="collection-sort"><span className="sr-only">Agent 排序</span><WorkspaceSelect aria-label="Agent 排序" value={sort} onValueChange={(nextValue) => setSort(nextValue as AgentListSort)}><option value="updated">最近更新</option><option value="name">名称排序</option></WorkspaceSelect></label>
         <button type="button" className="tool-btn" aria-label="刷新 Agent 列表" onClick={onRefresh}><RefreshCw aria-hidden="true" /></button>
       </div>
       <div className="collection-layout">
@@ -51,7 +53,7 @@ export function AgentList({ active, agents, query, sessions, installedSkills, er
               </tr>)}</tbody>
             </table>
           </div>
-          {rows.length === 0 ? <div className="collection-empty"><Bot aria-hidden="true" /><strong>{agents.length ? "没有匹配的 Agent" : "还没有 Agent"}</strong><p>{agents.length ? "调整搜索词或技能筛选后重试。" : "新建一个 Agent，配置职责与技能。"}</p><button type="button" className="btn btn-ghost btn-sm" onClick={agents.length ? () => { setFilter("all"); onClearQuery(); } : onNewAgent}>{agents.length ? "清除搜索与筛选" : "新建 Agent"}</button></div> : null}
+          {rows.length === 0 ? <div className="collection-empty"><Bot aria-hidden="true" /><strong>{agents.length ? "没有匹配的 Agent" : "还没有 Agent"}</strong><p>{agents.length ? "调整搜索词或技能筛选后重试。" : "新建一个 Agent，配置职责与技能。"}</p><Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={agents.length ? () => { setFilter("all"); onClearQuery(); } : onNewAgent}>{agents.length ? "清除搜索与筛选" : "新建 Agent"}</Button></div> : null}
           <div className="collection-footer"><span>{rows.length} 个 Agent</span><span>草稿配置</span></div>
           <section className="recent-sessions" aria-labelledby="recent-sessions-heading">
             <div className="list-section-heading"><h2 id="recent-sessions-heading">最近会话</h2><span>{sessions.length} 条记录</span></div>

@@ -1,24 +1,56 @@
-import { Menu, Plus, Search } from "lucide-react";
+import { Input } from "../beui/components/motion/input";
+import { Button } from "../beui/components/motion/button/base";
+import { PanelLeft, Plus, Search, X } from "lucide-react";
+import { useRef } from "react";
+import { AnimatedSidebarTrigger } from "../beui/components/motion/animated-sidebar";
 
-/** 工作空间面包屑、当前页面搜索和主操作。 */
-export function WorkspaceTopBar({ title, sub, primary, query, searchPlaceholder, mobileNavOpen, onToggleMobileNav, onQueryChange, onPrimary }: {
+/** 工作区位置、当前页面筛选与主要操作。 */
+export function WorkspaceTopBar({
+  title, status, primary, query, searchPlaceholder, onQueryChange, onPrimary, primaryDisabled,
+}: {
   title: string;
-  sub: string;
-  primary: string;
+  status?: string;
+  primary?: string;
   query: string;
   searchPlaceholder?: string;
-  mobileNavOpen: boolean;
-  onToggleMobileNav: () => void;
   onQueryChange: (value: string) => void;
-  onPrimary: () => void;
+  onPrimary?: () => void;
+  primaryDisabled?: boolean;
 }) {
+  const search = useRef<HTMLInputElement>(null);
   return (
-    <header className="topbar">
-      <button type="button" className="tool-btn mobile-nav-toggle" aria-label={mobileNavOpen ? "关闭导航" : "打开导航"} aria-expanded={mobileNavOpen} aria-controls="workspace-sidebar" onClick={onToggleMobileNav}><Menu aria-hidden="true" /></button>
-      <div className="workspace-breadcrumb"><span>个人空间</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
-      <span className="top-sub">{sub}</span><div className="top-sp" />
-      {searchPlaceholder ? <label className="search"><Search aria-hidden="true" /><span className="sr-only">{searchPlaceholder}</span><input value={query} placeholder={searchPlaceholder} onChange={(event) => onQueryChange(event.currentTarget.value)} /></label> : null}
-      {primary ? <button type="button" className="btn btn-primary" onClick={onPrimary}><Plus aria-hidden="true" /><span>{primary}</span></button> : null}
+    <header className="workspace-topbar">
+      <div className="workspace-topbar-leading">
+        <AnimatedSidebarTrigger className="workspace-sidebar-trigger" title="切换侧栏">
+          <PanelLeft size={19} aria-hidden="true" />
+        </AnimatedSidebarTrigger>
+        <div className="workspace-location">
+          <span>工作空间</span>
+          <strong title={title}>{title}</strong>
+        </div>
+      </div>
+      {status ? <span className="workspace-status">{status}</span> : null}
+      {searchPlaceholder ? (
+        <Input
+          className="workspace-search"
+          classNames={{ field: "workspace-search-field", input: "text-[13px] pl-9 pr-9" }}
+          ref={search}
+          aria-label={searchPlaceholder}
+          value={query}
+          placeholder={searchPlaceholder}
+          onChange={onQueryChange}
+          leftIcon={<Search aria-hidden="true" />}
+          rightIcon={query ? <Button size="icon" variant="ghost" aria-label="清空搜索" onClick={() => {
+            onQueryChange("");
+            search.current?.focus();
+          }}><X aria-hidden="true" /></Button> : undefined}
+        />
+      ) : null}
+      {primary ? (
+        <Button type="button" className="btn btn-primary workspace-primary" variant="primary" size="md" disabled={primaryDisabled} onClick={onPrimary}>
+          <Plus aria-hidden="true" /><span>{primary}</span>
+        </Button>
+      ) : null}
     </header>
   );
 }

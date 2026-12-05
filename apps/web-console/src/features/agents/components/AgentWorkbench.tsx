@@ -1,3 +1,6 @@
+import { WorkspaceSelect } from "../../../components/controls/WorkspaceSelect";
+import { Button } from "../../../components/beui/components/motion/button/base";
+import { Input } from "../../../components/beui/components/motion/input";
 import { AgentJsonInput, parseAgentTestInput } from "./AgentJsonInput";
 import { AgentJsonResult } from "./AgentJsonResult";
 import { useState } from "react";
@@ -81,11 +84,11 @@ export function AgentWorkbench({
           <div className="agent-test-inputs">
             <div className="field">
               <label htmlFor="agent-test-version">测试配置</label>
-              <select
+              <WorkspaceSelect
                 id="agent-test-version"
                 className="input"
                 value={versionId}
-                onChange={(event) => setVersionId(event.target.value)}
+                onValueChange={(nextValue) => setVersionId(nextValue)}
                 disabled={workbench.running}
               >
                 <option value="">已保存草稿</option>
@@ -94,7 +97,7 @@ export function AgentWorkbench({
                     v{version.version} · {version.name}
                   </option>
                 ))}
-              </select>
+              </WorkspaceSelect>
               {dirty && !versionId ? (
                 <p className="draft-sub">配置已修改，请先保存再测试。</p>
               ) : (
@@ -105,36 +108,36 @@ export function AgentWorkbench({
             </div>
             <AgentJsonInput value={input} onChange={setInput} />
             <div className="ag-actions">
-              <button
+              <Button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-primary" variant="primary" size="md"
                 disabled={blocked || workbench.running || (!versionId && dirty)}
                 onClick={runTest}
               >
                 {workbench.running ? "正在试跑…" : "开始试跑"}
-              </button>
+              </Button>
               {workbench.running ? (
-                <button
+                <Button
                   type="button"
-                  className="btn btn-ghost"
+                  className="btn btn-ghost" variant="outline" size="md"
                   disabled={workbench.busy}
                   onClick={() => void workbench.cancel()}
                 >
                   取消运行
-                </button>
+                </Button>
               ) : null}
             </div>
             {workbench.history.length ? (
               <div className="field">
                 <label htmlFor="agent-test-history">最近测试</label>
-                <select
+                <WorkspaceSelect
                   id="agent-test-history"
                   className="input"
                   value={current?.run.id ?? ""}
                   disabled={workbench.running}
-                  onChange={(event) => {
+                  onValueChange={(nextValue) => {
                     const item = workbench.history.find(
-                      (test) => test.run.id === event.target.value,
+                      (test) => test.run.id === nextValue,
                     );
                     if (item) workbench.selectTest(item);
                   }}
@@ -151,7 +154,7 @@ export function AgentWorkbench({
                       {STATUS_LABELS[test.run.status]}
                     </option>
                   ))}
-                </select>
+                </WorkspaceSelect>
               </div>
             ) : null}
           </div>
@@ -231,24 +234,24 @@ export function AgentWorkbench({
         <div className="agent-version-panel agent-config-card">
           <div className="field">
             <label htmlFor="agent-release-notes">发布说明</label>
-            <input
+            <Input
               id="agent-release-notes"
-              className="input"
+              classNames={{ field: "workspace-input-field", input: "" }}
               maxLength={500}
               value={releaseNotes}
-              onChange={(event) => setReleaseNotes(event.target.value)}
+              onChange={(nextValue) => setReleaseNotes(nextValue)}
               placeholder="这次版本调整了什么"
             />
           </div>
           <div className="ag-actions">
-            <button
+            <Button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary" variant="primary" size="md"
               disabled={blocked || dirty}
               onClick={() => void workbench.publish(releaseNotes)}
             >
               {workbench.publishing ? "发布中…" : "发布已保存配置"}
-            </button>
+            </Button>
           </div>
           <p className="draft-sub">
             {dirty

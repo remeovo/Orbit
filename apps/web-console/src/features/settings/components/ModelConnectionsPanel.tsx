@@ -1,3 +1,5 @@
+import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { useEffect, useState } from "react";
 import {
   fetchModelConnections,
@@ -46,22 +48,22 @@ export function ModelConnectionsPanel() {
   return (
     <div className="set-card model-connections-panel">
       <div className="ag-actions">
-        <button
-          className="btn btn-primary btn-sm"
+        <Button
+          className="btn btn-primary btn-sm" variant="primary" size="sm"
           type="button"
           disabled={busy}
           onClick={() => setAdding(true)}
         >
           添加模型
-        </button>
-        <button
-          className="btn btn-ghost btn-sm"
+        </Button>
+        <Button
+          className="btn btn-ghost btn-sm" variant="outline" size="sm"
           type="button"
           disabled={busy}
           onClick={() => void refresh()}
         >
           刷新模型
-        </button>
+        </Button>
       </div>
       {error ? <p role="alert">{error}</p> : null}
       {adding || editing ? (
@@ -86,8 +88,8 @@ export function ModelConnectionsPanel() {
               <div className="model-connection-heading">
                 <strong>{connection.name}</strong>
                 <div className="model-connection-actions">
-                  <button type="button" disabled={busy} className="btn btn-ghost btn-sm" aria-label={`编辑模型 ${connection.name}`} onClick={() => setEditing(connection)}>编辑</button>
-                  <button type="button" disabled={busy} className="btn btn-ghost btn-sm model-delete-button" aria-label={`删除模型 ${connection.name}`} onClick={() => setDeleting(connection.id)}>删除</button>
+                  <Button type="button" disabled={busy} className="btn btn-ghost btn-sm" variant="outline" size="sm" aria-label={`编辑模型 ${connection.name}`} onClick={() => setEditing(connection)}>编辑</Button>
+                  <Button type="button" disabled={busy} className="btn btn-ghost btn-sm model-delete-button" variant="outline" size="sm" aria-label={`删除模型 ${connection.name}`} onClick={() => setDeleting(connection.id)}>删除</Button>
                 </div>
               </div>
               <span>
@@ -101,8 +103,8 @@ export function ModelConnectionsPanel() {
                 <div className="model-delete-confirm" role="group" aria-label={`确认删除 ${connection.name}`}>
                   <p>删除「{connection.name}」后，它将从可选模型中移除。已绑定的 Agent 和发布版本仍可使用，凭据保留，可在下方恢复。</p>
                   <div className="model-connection-actions">
-                    <button type="button" disabled={busy} className="btn btn-ghost btn-sm" onClick={() => setDeleting(null)}>取消</button>
-                    <button type="button" disabled={busy} className="btn btn-ghost btn-sm model-delete-button" onClick={() => changeAvailability(connection)}>{busy ? "处理中…" : "确认删除"}</button>
+                    <Button type="button" disabled={busy} className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={() => setDeleting(null)}>取消</Button>
+                    <Button type="button" disabled={busy} className="btn btn-ghost btn-sm model-delete-button" variant="outline" size="sm" onClick={() => changeAvailability(connection)}>{busy ? "处理中…" : "确认删除"}</Button>
                   </div>
                 </div>
               ) : null}
@@ -118,19 +120,18 @@ export function ModelConnectionsPanel() {
             </p>
           )}
           {catalog.deletedConnections?.length ? (
-            <details className="model-deleted-list">
-              <summary>已删除配置（{catalog.deletedConnections.length}）</summary>
+            <WorkspaceDisclosure className="model-deleted-list" label={`已删除配置（${catalog.deletedConnections.length}）`}>
               <p className="draft-sub">保留已有 Agent 的绑定与凭据，恢复后可重新选择。</p>
               {catalog.deletedConnections.map((connection) => (
                 <article className="model-connection-item" key={connection.id}>
                   <div className="model-connection-heading">
                     <strong>{connection.name}</strong>
-                    <button type="button" disabled={busy} className="btn btn-ghost btn-sm" aria-label={`恢复模型 ${connection.name}`} onClick={() => changeAvailability(connection, true)}>恢复</button>
+                    <Button type="button" disabled={busy} className="btn btn-ghost btn-sm" variant="outline" size="sm" aria-label={`恢复模型 ${connection.name}`} onClick={() => changeAvailability(connection, true)}>恢复</Button>
                   </div>
                   <span>{modelFormatLabel(connection.provider)} · {connection.modelId}</span>
                 </article>
               ))}
-            </details>
+            </WorkspaceDisclosure>
           ) : null}
           {catalog.configuredModels.length ? (
             <p className="draft-sub">

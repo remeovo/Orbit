@@ -1,3 +1,6 @@
+import { Checkbox } from "../../../components/beui/components/motion/checkbox";
+import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { RefreshCw } from "lucide-react";
 import type {
   AgentProfileInput,
@@ -48,8 +51,7 @@ export function AgentSkillFields({
   }
 
   return (
-    <details className="agent-skill-fields">
-      <summary>技能 · 已绑定 {draft.skills.length} 项</summary>
+    <WorkspaceDisclosure className="agent-skill-fields" label={`技能 · 已绑定 ${draft.skills.length} 项`}>
       <div className="field">
         <label>绑定技能 · {draft.skills.length} 项</label>
         {!installedSkills.length ? (
@@ -59,32 +61,23 @@ export function AgentSkillFields({
         ) : (
           <div className="check-list">
             {installedSkills.map((skill) => (
-              <label className="agent-tool-option" key={skill.id}>
-                <input
-                  type="checkbox"
-                  checked={selected.has(skill.id)}
-                  onChange={() => toggleSkill(skill)}
-                />
-                <span>
-                  <b>{skill.name}</b>
-                  <small>
-                    {draft.skills.find(
-                      (binding) => binding.skillId === skill.id,
-                    )?.version ||
-                      skill.installedVersion ||
-                      skill.version}
-                  </small>
-                </span>
-              </label>
+              <Checkbox
+                key={skill.id}
+                className="agent-tool-option"
+                label={skill.name}
+                description={draft.skills.find(binding => binding.skillId === skill.id)?.version || skill.installedVersion || skill.version}
+                checked={selected.has(skill.id)}
+                onCheckedChange={() => toggleSkill(skill)}
+              />
             ))}
           </div>
         )}
         {missing.map((binding) => (
           <div className="agent-unavailable-tool" key={binding.skillId}>
             <span>{binding.skillId} · 当前未安装</span>
-            <button
+            <Button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-sm" variant="outline" size="sm"
               onClick={() => {
                 const skills = draft.skills.filter(
                   (item) => item.skillId !== binding.skillId,
@@ -97,19 +90,19 @@ export function AgentSkillFields({
               }}
             >
               移除绑定
-            </button>
+            </Button>
           </div>
         ))}
         <div className="ag-actions">
-          <button
+          <Button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-sm" variant="outline" size="sm"
             onClick={onResolveAgentSkills}
             disabled={saving || skillPreflightLoading}
           >
             <RefreshCw aria-hidden="true" />
             {skillPreflightLoading ? "检查中…" : "检查技能加载"}
-          </button>
+          </Button>
         </div>
         {skillPreflight?.ok ? (
           <p role="status">技能加载通过 · {skillPreflight.skills.length} 项</p>
@@ -124,6 +117,6 @@ export function AgentSkillFields({
           </div>
         ) : null}
       </div>
-    </details>
+    </WorkspaceDisclosure>
   );
 }

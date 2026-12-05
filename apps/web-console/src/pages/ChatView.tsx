@@ -1,7 +1,12 @@
+import { MessageBubble, MessageBubbleContent } from "../components/beui/components/agents/message-bubble";
+import { MessageScroller } from "../components/beui/components/agents/message-scroller";
+import { PromptInput } from "../components/beui/components/agents/prompt-input";
+import { MessageBody } from "../features/chat/components/MessageBody";
+import { Button } from "../components/beui/components/motion/button/base";
 import { ErrorNotice } from "../components/feedback/ErrorNotice";
 import { BrandMark } from "../components/BrandMark";
-import type { FormEvent, KeyboardEvent, RefObject } from "react";
-import { SendHorizontal } from "lucide-react";
+import type { KeyboardEvent, RefObject } from "react";
+import { Plus } from "lucide-react";
 import type { AgentProfile, ChatMessage, HealthStatus, SessionDetail } from "../api/index";
 import { streamLabel } from "../features/chat/lib/chat-format";
 
@@ -17,14 +22,13 @@ function messageAvatar(message: ChatMessage): { cls: string; text: string; name:
 }
 
 export function ChatView({
-  active,
   activeAgent,
   activeSession,
   activeSessionId,
   messages,
   draft,
-  canSend,
   isBusy,
+  sessionSwitchLocked,
   error,
   streamState,
   health,
@@ -35,46 +39,54 @@ export function ChatView({
   onCreateSession,
   onBootstrap,
 }: {
-  active: boolean;
   activeAgent: AgentProfile | null;
   activeSession: SessionDetail | null;
   activeSessionId: string | null;
   messages: ChatMessage[];
   draft: string;
-  canSend: boolean;
   isBusy: boolean;
+  sessionSwitchLocked: boolean;
   error: string | null;
   streamState: "connecting" | "connected" | "disconnected";
   health: HealthStatus | null;
   textareaRef: RefObject<HTMLTextAreaElement>;
   onDraftChange: (value: string) => void;
-  onSend: (event: FormEvent<HTMLFormElement>) => void;
+  onSend: () => void;
   onComposerKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   onCreateSession: () => void;
   onBootstrap: () => void;
 }) {
-  const boundSkills = activeAgent?.skills.map((skill) => skill.skillId) ?? [];
+  const boundSkills = activeSession?.agent?.skills ?? [];
   const streamTone = streamState === "connected" ? "ok" : "warn";
 
   return (
-    <section className={`view-pad ${active ? "" : "view-hide"}`} data-view="chat">
+    <section className="view-pad" data-view="chat">
       {error ? <ErrorNotice message={error} onRetry={onBootstrap} /> : null}
 
       <div className="chat">
-        <div className="thread">
+        <MessageScroller
+          key={activeSessionId ?? "empty"}
+          label="会话消息"
+          busy={isBusy}
+          viewportProps={{ tabIndex: 0 }}
+          className="workspace-transcript"
+          contentClassName="thread"
+          labels={{ jumpToLatest: "跳到最新消息" }}
+        >
           {!activeSessionId ? (
-            <div className="side-card" style={{ textAlign: "center", padding: 40 }}>
-              <div style={{ fontSize: 15, fontWeight: 650, marginBottom: 6 }}>还没有会话</div>
-              <div style={{ fontSize: 13, color: "var(--text-soft)", marginBottom: 16 }}>
-                新建一个会话，开始与 {activeAgent ? activeAgent.name : "Orbit"} 对话。
-              </div>
-              <button type="button" className="btn btn-primary" onClick={onCreateSession}>
-                <Plus2 /> 新建会话
-              </button>
+            <div className="chat-empty">
+              <h1 className="h2">开始对话</h1>
+              <p className="sub">新建会话，与 {activeAgent?.name ?? "Orbit"} 对话。</p>
+              <Button type="button" className="btn btn-primary" variant="primary" size="md" disabled={sessionSwitchLocked} onClick={onCreateSession}>
+                <Plus aria-hidden="true" /> 新建会话
+              </Button>
             </div>
+          ) : !activeSession ? (
+            error ? null : <p className="chat-empty sub" role="status">正在读取会话…</p>
           ) : messages.length === 0 ? (
-            <div className="side-card" style={{ textAlign: "center", padding: 40, color: "var(--text-soft)" }}>
-              发送第一条消息开始对话。
+            <div className="chat-empty">
+              <h1 className="h2">开始对话</h1>
+              <p className="sub">发送第一条消息，与 {activeSession.agent?.name ?? "Orbit"} 对话。</p>
             </div>
           ) : (
             messages.map((message, index) => {
@@ -128,23 +140,23 @@ export function ChatView({
                         <i />
                       </div>
                     ) : (
-                      <div className="bubble" style={{ whiteSpace: "pre-wrap" }}>
-                        {message.content}
-                      </div>
+                      <MessageBubble variant={message.role === "user" ? "soft" : "ghost"}>
+                        <MessageBubbleContent className="workspace-message"><MessageBody message={message} /></MessageBubbleContent>
+                      </MessageBubble>
                     )}
                   </div>
                 </div>
               );
             })
           )}
-        </div>
+        </MessageScroller>
 
-        <div>
+        <div className="workspace-chat-details">
           <div className="side-card">
             <div className="side-h">会话信息</div>
             <div className="kv">
               <span className="k">Agent</span>
-              <span className="v">{activeAgent?.name ?? "—"}</span>
+              <span className="v">{activeSession?.agent?.name ?? "—"}</span>
             </div>
             <div className="kv">
               <span className="k">模型</span>
@@ -168,10 +180,10 @@ export function ChatView({
                   未绑定技能
                 </div>
               ) : (
-                boundSkills.map((skillId) => (
+                boundSkills.map(({ skillId, version }) => (
                   <div className="mini" key={skillId}>
                     <span className="d" />
-                    {skillId} · stable
+                    {skillId} · {version}
                   </div>
                 ))
               )}
@@ -197,40 +209,26 @@ export function ChatView({
                   className="d"
                   style={{ background: streamTone === "ok" ? "var(--accent)" : "var(--warn)" }}
                 />
-                SSE {streamLabel(streamState)}
+                {streamLabel(streamState)}
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <form className="composer" onSubmit={onSend}>
-        <div className="composer-box">
-          <textarea
-            ref={textareaRef}
-            value={draft}
-            onChange={(event) => onDraftChange(event.target.value)}
-            onKeyDown={onComposerKeyDown}
-            placeholder={activeSessionId ? "给 Orbit 发消息…  Enter 发送 · Shift+Enter 换行" : "先新建一个会话…"}
-            disabled={!activeSessionId || isBusy}
-            rows={1}
-          />
-          <div className="composer-row">
-            <div className="sp" />
-            <button type="submit" className="send" disabled={!canSend} title="发送" aria-label="发送">
-              <SendHorizontal aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      </form>
+      <PromptInput
+        className="workspace-prompt"
+        inputRef={textareaRef}
+        value={draft}
+        onValueChange={onDraftChange}
+        onKeyDown={onComposerKeyDown}
+        onSubmit={onSend}
+        aria-label="消息"
+        placeholder={activeSession ? `给 ${activeSession.agent?.name ?? "Orbit"} 发消息…` : "先打开一个会话…"}
+        disabled={!activeSession || isBusy || sessionSwitchLocked}
+        minRows={1}
+        labels={{ send: "发送" }}
+      />
     </section>
-  );
-}
-
-function Plus2() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M12 5v14M5 12h14" />
-    </svg>
   );
 }

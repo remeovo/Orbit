@@ -1,51 +1,107 @@
-import { Boxes, LayoutList, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sun, Workflow } from "lucide-react";
-import { BrandMark } from "../BrandMark";
+import { Bot, Boxes, Cpu, MessageSquare, Moon, Settings, Sun, Workflow, X } from "lucide-react";
 import type { AppView } from "../../app/types";
-import type { HealthStatus, SessionSummary, AgentProfile, SkillRegistryItem, UserProfile } from "../../api/index";
+import type { HealthStatus, UserProfile } from "../../api/index";
 import type { SettingsSection } from "../../features/settings/lib/settings-route";
 import type { ThemeMode } from "../../features/settings/lib/theme";
+import { BrandMark } from "../BrandMark";
+import type { SidebarResource } from "../beui/components/agents/ai-sidebar";
+import {
+  AnimatedSidebar,
+  AnimatedSidebarClose,
+  AnimatedSidebarContent,
+  AnimatedSidebarFooter,
+  AnimatedSidebarHeader,
+  AnimatedSidebarMenu,
+  AnimatedSidebarMenuButton,
+  AnimatedSidebarMenuItem,
+} from "../beui/components/motion/animated-sidebar";
+import { useAnimatedSidebar } from "../beui/components/motion/animated-sidebar/context";
+import { WorkspaceSessionTree } from "./WorkspaceSessionTree";
 
 type SidebarProps = {
   view: AppView;
+  settingsSection: SettingsSection;
   health: HealthStatus | null;
-  sessions: SessionSummary[];
-  agents: AgentProfile[];
-  installedSkills: SkillRegistryItem[];
-  collapsed: boolean;
-  workflowCount?: number | null;
-  profile?: UserProfile;
-  theme?: ThemeMode;
-  onThemeToggle?: () => void;
+  sessionGroups: SidebarResource[];
+  activeSessionId: string | null;
+  profile: UserProfile;
+  theme: ThemeMode;
+  onThemeToggle: () => void;
   onNavigate: (view: AppView) => void;
-  onToggleCollapsed: () => void;
   onOpenSettings: (section: SettingsSection) => void;
+  onSelectSession: (id: string) => void;
 };
 
-const workspaceNav: { label: string; view: AppView; icon: typeof LayoutList }[] = [
-  { label: "Agent", view: "agent", icon: LayoutList },
+const workspaceNav = [
+  { label: "Agent", view: "agent", icon: Bot },
   { label: "对话", view: "chat", icon: MessageSquare },
   { label: "工作流", view: "builder", icon: Workflow },
   { label: "技能", view: "skills", icon: Boxes },
-];
+] as const;
 
-/** 工作空间导航、运行连接状态和个人偏好入口。 */
-export function AppSidebar({ view, health, sessions, agents, installedSkills, workflowCount, collapsed, profile, theme, onThemeToggle, onNavigate, onToggleCollapsed, onOpenSettings }: SidebarProps) {
+/** Orbit 导航、会话历史与运行状态。 */
+export function AppSidebar({
+  view, settingsSection, health, sessionGroups, activeSessionId, profile, theme,
+  onThemeToggle, onNavigate, onOpenSettings, onSelectSession,
+}: SidebarProps) {
+  const { isMobile, setOpenMobile } = useAnimatedSidebar();
+  const ThemeIcon = theme === "dark" ? Sun : Moon;
+  const themeLabel = theme === "dark" ? "切换浅色主题" : "切换深色主题";
+  const modelSettingsActive = view === "settings" && settingsSection === "models";
+
   return (
-    <aside id="workspace-sidebar" className="sidebar" aria-label="Orbit 工作台导航">
-      <div className="brand"><span className="brand-mark" aria-hidden="true"><BrandMark size={17} /></span><span className="brand-copy"><strong>Orbit</strong><small>个人空间</small></span><button type="button" className="sidebar-collapse-action" aria-label={collapsed ? "展开侧栏" : "折叠侧栏"} title={collapsed ? "展开侧栏" : "折叠侧栏"} onClick={onToggleCollapsed}>{collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}</button></div>
-      <nav className="nav" aria-label="工作台导航"><span className="nav-label">工作台</span>
-        {workspaceNav.map(({ view: target, label, icon: Icon }) => {
-          const badge = target === "agent" ? agents.length : target === "skills" ? installedSkills.length : target === "chat" ? sessions.length : workflowCount ?? "—";
-          return <button key={target} type="button" className={`nav-item ${view === target ? "on" : ""}`} aria-current={view === target ? "page" : undefined} aria-label={label} title={label} onClick={() => onNavigate(target)}><Icon aria-hidden="true" /><span className="nav-item-label">{label}</span>{badge !== null ? <span className="nav-badge">{badge}</span> : null}</button>;
-        })}
-      </nav>
-      <div className="sidebar-spacer" />
-      <div className="foot">
-        <button type="button" className="foot-item" title="设置" aria-label="设置" onClick={() => onOpenSettings("profile")}><Settings aria-hidden="true" /><span>设置</span></button>
-        {onThemeToggle ? <button type="button" className="foot-item" title={theme === "dark" ? "切换浅色主题" : "切换深色主题"} aria-label={theme === "dark" ? "切换浅色主题" : "切换深色主题"} onClick={onThemeToggle}>{theme === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}<span>{theme === "dark" ? "浅色外观" : "深色外观"}</span></button> : null}
-        <div className={`health ${health?.ok ? "is-connected" : ""}`} role="status"><span className="health-dot" aria-hidden="true" /><span className="health-txt">运行时{health?.ok ? "已连接" : "未连接"}</span></div>
-        <button type="button" className="sidebar-profile" aria-label="编辑个人资料" onClick={() => onOpenSettings("profile")}><span className="profile-initial">{(profile?.displayName || "O").slice(0, 1)}</span><span><strong>{profile?.displayName || "Orbit 用户"}</strong><small>个人账户</small></span></button>
-      </div>
-    </aside>
+    <AnimatedSidebar ariaLabel="Orbit 工作台侧栏" collapsible="offcanvas" className="orbit-sidebar" panelClassName="orbit-sidebar-panel h-full">
+      <AnimatedSidebarHeader className="orbit-sidebar-heading">
+        <a href="/" className="orbit-sidebar-brand"><BrandMark size={21} aria-hidden="true" />Orbit</a>
+        {isMobile ? <AnimatedSidebarClose className="orbit-sidebar-icon"><X size={18} aria-hidden="true" /></AnimatedSidebarClose> : null}
+      </AnimatedSidebarHeader>
+      <AnimatedSidebarContent className="orbit-sidebar-body">
+        <nav aria-label="工作台导航">
+          <AnimatedSidebarMenu>
+            {workspaceNav.map(({ view: target, label, icon: Icon }) => (
+              <AnimatedSidebarMenuItem key={target}>
+                <AnimatedSidebarMenuButton className="orbit-nav-button" icon={<Icon aria-hidden="true" />} isActive={view === target} onSelect={() => onNavigate(target)}>
+                  {label}
+                </AnimatedSidebarMenuButton>
+              </AnimatedSidebarMenuItem>
+            ))}
+            <AnimatedSidebarMenuItem>
+              <AnimatedSidebarMenuButton className="orbit-nav-button" icon={<Settings aria-hidden="true" />} isActive={view === "settings" && !modelSettingsActive} onSelect={() => onOpenSettings("profile")}>
+                设置
+              </AnimatedSidebarMenuButton>
+            </AnimatedSidebarMenuItem>
+          </AnimatedSidebarMenu>
+        </nav>
+        <WorkspaceSessionTree groups={sessionGroups} activeId={activeSessionId} onSelect={(id) => {
+          onSelectSession(id);
+          if (isMobile) setOpenMobile(false);
+        }} />
+      </AnimatedSidebarContent>
+      <AnimatedSidebarFooter className="orbit-sidebar-footer">
+        <AnimatedSidebarMenu>
+          <AnimatedSidebarMenuItem>
+            <AnimatedSidebarMenuButton className="orbit-nav-button orbit-nav-secondary" icon={<Cpu aria-hidden="true" />} isActive={modelSettingsActive} onSelect={() => onOpenSettings("models")}>
+              模型配置
+            </AnimatedSidebarMenuButton>
+          </AnimatedSidebarMenuItem>
+        </AnimatedSidebarMenu>
+        <div className="orbit-sidebar-account">
+          <button type="button" className="orbit-sidebar-profile" onClick={() => {
+            onOpenSettings("profile");
+            if (isMobile) setOpenMobile(false);
+          }}>
+            <span className="orbit-profile-initial" aria-hidden="true">{(profile.displayName || "O").slice(0, 1)}</span>
+            <span>{profile.displayName || "Orbit 用户"}</span>
+          </button>
+          <button type="button" className="orbit-sidebar-icon" aria-label={themeLabel} title={themeLabel} onClick={onThemeToggle}>
+            <ThemeIcon size={17} aria-hidden="true" />
+          </button>
+        </div>
+        <span className="orbit-sidebar-status" role="status">
+          <span className={health?.ok ? "is-connected" : ""} aria-hidden="true" />
+          {health ? health.ok ? "运行时已连接" : "运行时未连接" : "正在检查运行时"}
+        </span>
+      </AnimatedSidebarFooter>
+    </AnimatedSidebar>
   );
 }

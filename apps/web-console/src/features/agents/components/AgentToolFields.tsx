@@ -1,3 +1,6 @@
+import { Checkbox } from "../../../components/beui/components/motion/checkbox";
+import { Input } from "../../../components/beui/components/motion/input";
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { useEffect, useState } from "react";
 import { fetchAgentTools, type AgentToolOption } from "../../../api/index";
 import { agentToolGroup, agentToolLabels } from "../lib/agent-tool-groups";
@@ -40,25 +43,14 @@ export function AgentToolFields({
       <fieldset className="agent-tool-group" key={name}>
         <legend>{name}</legend>
         {entries.map((tool) => (
-          <label key={tool.name} className="agent-tool-option">
-            <input
-              type="checkbox"
-              checked={value.includes(tool.name)}
-              onChange={(e) =>
-                onChange(
-                  e.target.checked
-                    ? [...value, tool.name]
-                    : value.filter((id) => id !== tool.name),
-                )
-              }
-            />
-            <span>
-              <b>{agentToolLabels[tool.name] || tool.name}</b>
-              <small>
-                {tool.name} · {tool.description}
-              </small>
-            </span>
-          </label>
+          <Checkbox
+            key={tool.name}
+            className="agent-tool-option"
+            label={agentToolLabels[tool.name] || tool.name}
+            description={`${tool.name} · ${tool.description}`}
+            checked={value.includes(tool.name)}
+            onCheckedChange={checked => onChange(checked ? [...value, tool.name] : value.filter(id => id !== tool.name))}
+          />
         ))}
       </fieldset>
     );
@@ -72,24 +64,24 @@ export function AgentToolFields({
       </p>
       <div className="field">
         <label htmlFor="agent-tool-search">查找能力</label>
-        <input
+        <Input
           id="agent-tool-search"
-          className="input"
+          classNames={{ field: "workspace-input-field", input: "" }}
           placeholder="搜索名称或工具 ID"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(nextValue) => setQuery(nextValue)}
         />
       </div>
       {error ? (
         <p role="alert" className="agent-field-error">
           {error}{" "}
-          <button
+          <Button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-sm" variant="outline" size="sm"
             onClick={() => void load()}
           >
             重试
-          </button>
+          </Button>
         </p>
       ) : !loaded ? (
         <p role="status">加载工具目录…</p>
@@ -114,13 +106,13 @@ export function AgentToolFields({
             .map((id) => (
               <div className="agent-unavailable-tool" key={id}>
                 <span>{id} · 当前不可用</span>
-                <button
+                <Button
                   type="button"
-                  className="btn btn-ghost btn-sm"
+                  className="btn btn-ghost btn-sm" variant="outline" size="sm"
                   onClick={() => onChange(value.filter((item) => item !== id))}
                 >
                   移除授权
-                </button>
+                </Button>
               </div>
             ))
         : null}

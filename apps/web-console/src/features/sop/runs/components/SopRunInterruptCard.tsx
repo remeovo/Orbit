@@ -1,3 +1,4 @@
+import { WorkspaceSelect } from "../../../../components/controls/WorkspaceSelect";
 import { getErrorMessage, UserInputError, createAppError } from "../../../../lib/errors/error-factory";
 import { useEffect, useRef, useState } from "react";
 import { Check, Clock3, PauseCircle, XCircle } from "lucide-react";
@@ -100,19 +101,19 @@ function DecisionField(props: {
       <span>{label}{props.required ? <b>*</b> : null}<code>{type}</code></span>
       {props.schema.description ? <small>{props.schema.description}</small> : null}
       {props.schema.enum ? (
-        <select value={props.value} onChange={(event) => props.onChange(event.target.value)}>
+        <WorkspaceSelect value={props.value} onValueChange={(nextValue) => props.onChange(nextValue)}>
           <option value="">请选择</option>
           {props.schema.enum.map((value) => {
             const optionValue = enumOptionValue(value);
             return <option key={optionValue} value={optionValue}>{String(value)}</option>;
           })}
-        </select>
+        </WorkspaceSelect>
       ) : type === "boolean" ? (
-        <select value={props.value} onChange={(event) => props.onChange(event.target.value)}>
+        <WorkspaceSelect value={props.value} onValueChange={(nextValue) => props.onChange(nextValue)}>
           <option value="">未设置</option>
           <option value="true">true</option>
           <option value="false">false</option>
-        </select>
+        </WorkspaceSelect>
       ) : multiline ? (
         <textarea rows={2} value={props.value} placeholder={`${type} JSON`} onChange={(event) => props.onChange(event.target.value)} />
       ) : (

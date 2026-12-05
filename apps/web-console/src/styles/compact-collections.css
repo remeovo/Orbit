@@ -1,7 +1,7 @@
 /* 连续列表共用的节奏：工具栏、对象行、右侧说明。 */
 .compact-console .collection-toolbar { display: flex; align-items: center; gap: 10px; padding-bottom: 13px; margin-bottom: 21px; border-bottom: 1px solid var(--border-subtle); }
 .compact-console .collection-filters { display: flex; gap: 6px; flex-wrap: wrap; }
-.compact-console .collection-filters button { display: flex; align-items: center; gap: 8px; padding: 5px 9px; font-size: 11px; border-radius: 4px; color: var(--text-soft); }
+.compact-console .collection-filters button { display: flex; align-items: center; gap: 8px; padding: 5px 9px; font-size: 12px; border-radius: 8px; color: var(--text-soft); }
 .compact-console .collection-filters button.on { color: var(--text-main); background: var(--surface-hover); font-weight: 550; }
 .compact-console .collection-filters button span { color: var(--text-muted); font: 10px var(--ff-mono); }
 .compact-console .collection-sort { margin-left: auto; }
@@ -9,14 +9,14 @@
 .compact-console .collection-layout { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 30px; }
 .compact-console .collection-main { min-width: 0; }
 .compact-console .agent-table-wrap { width: 100%; overflow-x: auto; }
-.compact-console .compact-agent-table { width: 100%; border-collapse: collapse; font-size: 11px; text-align: left; }
-.compact-console .compact-agent-table th { font-size: 10px; font-weight: 400; color: var(--text-muted); background: var(--panel-bg-strong); padding: 10px 13px; white-space: nowrap; }
+.compact-console .compact-agent-table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }
+.compact-console .compact-agent-table th { font-size: 11px; font-weight: 400; color: var(--text-muted); background: var(--panel-bg-strong); padding: 10px 13px; white-space: nowrap; }
 .compact-console .compact-agent-table td { height: 67px; padding: 8px 13px; border-bottom: 1px solid var(--border-subtle); color: var(--text-soft); white-space: nowrap; }
 .compact-console .compact-agent-table tbody tr:hover { background: var(--surface-hover); }
 .compact-console .compact-agent-table td:first-child { width: 43%; }
 .compact-console .agent-row-name { display: flex; gap: 11px; align-items: center; width: 100%; text-align: left; }
-.compact-console .agent-row-name strong { display: block; color: var(--text-main); font-size: 12px; font-weight: 550; }
-.compact-console .agent-row-name small { display: block; margin-top: 4px; color: var(--text-muted); font-size: 10px; max-width: 260px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.compact-console .agent-row-name strong { display: block; color: var(--text-main); font-size: 14px; font-weight: 550; }
+.compact-console .agent-row-name small { display: block; margin-top: 4px; color: var(--text-muted); font-size: 11px; max-width: 260px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .compact-console .row-icon { display: inline-flex; width: 29px; height: 29px; flex-shrink: 0; border: 1px solid var(--border-subtle); border-radius: 5px; align-items: center; justify-content: center; }
 .compact-console .row-icon svg { width: 15px; height: 15px; color: var(--text-muted); }
 .compact-console .row-state { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; }
@@ -24,12 +24,12 @@
 .compact-console .compact-agent-table time { font-size: 10px; }
 .compact-console .collection-footer { display: flex; justify-content: space-between; color: var(--text-muted); font-size: 10px; padding: 13px 0; }
 .compact-console .collection-aside { border-left: 1px solid var(--border-subtle); padding: 4px 0 0 23px; }
-.compact-console .collection-aside h2 { font-size: 10px; font-weight: 500; color: var(--text-muted); margin-bottom: 18px; }
+.compact-console .collection-aside h2 { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 18px; }
 .compact-console .collection-aside dl { margin: 0 0 28px; }
 .compact-console .collection-aside dl > div { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; font-size: 11px; }
 .compact-console .collection-aside dt { color: var(--text-soft); }
 .compact-console .collection-aside dd { margin: 0; font-family: var(--ff-mono); }
-.compact-console .collection-aside p { font-size: 10px; color: var(--text-muted); line-height: 1.9; }
+.compact-console .collection-aside p { font-size: 12px; color: var(--text-muted); line-height: 1.9; }
 .compact-console .aside-note { border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); padding: 22px 0; margin-bottom: 25px; }
 .compact-console .aside-note > svg { width: 18px; color: var(--text-muted); margin-bottom: 12px; }
 .compact-console .aside-note h3 { font-size: 11px; font-weight: 550; margin-bottom: 8px; }
@@ -53,7 +53,7 @@
 .compact-console .hub-filter-group { flex-wrap: wrap; gap: 7px; }
 .compact-console .hub-filter-pills { flex-wrap: wrap; }
 .compact-console .hub-filter-label { font-size: 10px; font-weight: 400; }
-.compact-console .hub-pill { border: 0; border-radius: 4px; font-size: 11px; font-weight: 400; padding: 5px 8px; }
+.compact-console .hub-pill { border: 0; border-radius: 8px; font-size: 12px; font-weight: 400; padding: 5px 8px; }
 .compact-console .hub-pill.on { color: var(--text-main); background: var(--surface-hover); }
 .compact-console .hub-pill.on .c { color: var(--text-muted); }
 .compact-console .skill-grid { display: flex; flex-direction: column; gap: 0; }
@@ -62,11 +62,11 @@
 .compact-console .skill-top { gap: 11px; margin: 0; min-width: 0; }
 .compact-console .skill-top > div { min-width: 0; }
 .compact-console .skill-top > span:last-child { margin-left: 4px !important; }
-.compact-console .skill-name { font-size: 12px; font-weight: 550; overflow-wrap: anywhere; }
+.compact-console .skill-name { font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
 .compact-console .skill-ver { font-size: 10px; margin-top: 4px; }
 .compact-console .skill-icon { width: 29px; height: 29px; flex-shrink: 0; }
 .compact-console .skill-meta { margin: 0; gap: 6px; }
-.compact-console .skill-desc { grid-column: 1 / 3; grid-row: 2; font-size: 11px; line-height: 1.7; margin: 0; color: var(--text-muted); -webkit-line-clamp: 2; }
+.compact-console .skill-desc { grid-column: 1 / 3; grid-row: 2; font-size: 12px; line-height: 1.7; margin: 0; color: var(--text-muted); -webkit-line-clamp: 2; }
 .compact-console .skill-foot { display: flex; justify-content: flex-end; flex-wrap: wrap; grid-column: 3; grid-row: 1 / 3; margin: 0; padding: 0; border: 0; gap: 8px; }
 .compact-console .skill-foot > span { font-size: 10px; }
 .compact-console .skill-foot .sp { display: none; }

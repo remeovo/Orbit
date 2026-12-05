@@ -1,6 +1,21 @@
 @import "tailwindcss";
 @import "./orbit-studio.css";
 
+@theme inline {
+  --color-background: var(--panel-bg);
+  --color-foreground: var(--text-main);
+  --color-muted: var(--surface-hover);
+  --color-muted-foreground: var(--text-muted);
+  --color-border: var(--border-subtle);
+  --color-ring: var(--ring);
+  --color-primary: var(--text-main);
+  --color-primary-foreground: var(--app-bg);
+  --color-card: var(--panel-bg-strong);
+  --color-card-foreground: var(--text-main);
+  --color-destructive: var(--danger);
+  --color-border-strong: var(--border-strong);
+}
+
 :root {
   color-scheme: dark;
   font-family:

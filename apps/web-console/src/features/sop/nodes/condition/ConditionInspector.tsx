@@ -1,3 +1,4 @@
+import { Button } from "../../../../components/beui/components/motion/button/base";
 import { Plus, Trash2, ArrowUp, ArrowDown } from "lucide-react";
 import { builtinNodeRegistry, resolveConditionMode, type ConditionNodeConfig } from "@orbit/workflow-core";
 import type { NodeConfigInspectorProps } from "../types";
@@ -51,6 +52,6 @@ export function ConditionInspector({ node, onChange, availableVariables }: NodeC
       <label className="sop-field"><span>出口名称</span><input value={item.label} onChange={(event) => update({ ...config, cases: config.cases.map((candidate) => candidate.id === item.id ? { ...candidate, label: event.target.value } : candidate) })} /></label>
       {mode === "cases" ? <label className="sop-field"><span>匹配表达式</span><input value={item.expression} placeholder="amount > 100" onChange={(event) => update({ ...config, cases: config.cases.map((candidate) => candidate.id === item.id ? { ...candidate, expression: event.target.value } : candidate) })} /></label> : null}
     </div>)}
-    {mode === "cases" ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => update({ ...config, cases: [...config.cases, { id: `case-${crypto.randomUUID()}`, label: `分支 ${config.cases.length + 1}`, expression: "" }] })}><Plus aria-hidden="true" />添加条件分支</button> : null}
+    {mode === "cases" ? <Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={() => update({ ...config, cases: [...config.cases, { id: `case-${crypto.randomUUID()}`, label: `分支 ${config.cases.length + 1}`, expression: "" }] })}><Plus aria-hidden="true" />添加条件分支</Button> : null}
   </>;
 }

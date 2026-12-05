@@ -1,3 +1,5 @@
+import { Input } from "../../../components/beui/components/motion/input";
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { useState } from "react";
 import { Plus, X } from "lucide-react";
 
@@ -50,14 +52,14 @@ export function AgentActionLabels({
         ))}
       </ul>
       <div className="agent-label-entry">
-        <input
-          className="input"
+        <Input
+          classNames={{ field: "workspace-input-field", input: "" }}
           aria-label="新操作标签"
           maxLength={80}
           value={text}
           placeholder="输入标签，按回车添加"
-          onChange={(e) => {
-            setText(e.target.value);
+          onChange={(nextValue) => {
+            setText(nextValue);
             setError("");
           }}
           onKeyDown={(e) => {
@@ -67,15 +69,15 @@ export function AgentActionLabels({
             }
           }}
         />
-        <button
-          className="btn btn-ghost btn-sm"
+        <Button
+          className="btn btn-ghost btn-sm" variant="outline" size="sm"
           type="button"
           disabled={!text.trim() || value.length >= 24}
           onClick={add}
         >
           <Plus aria-hidden="true" />
           添加
-        </button>
+        </Button>
       </div>
       {error ? (
         <p role="alert" className="agent-field-error">

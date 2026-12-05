@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { useMemo, useState } from "react";
 import { Pencil, Plus, RefreshCw, Trash2, Workflow } from "lucide-react";
 import type { SopDraft, SopNodeType } from "../lib/sop-types";
@@ -82,10 +83,10 @@ export function SopList({
             </div>
           </div>
           <div style={{ flex: 1 }} />
-          {onRefreshValidation ? <button type="button" className="btn btn-ghost btn-sm" aria-label="刷新流程校验" onClick={onRefreshValidation} disabled={validationState === "loading"}><RefreshCw aria-hidden="true" />刷新校验</button> : null}
-          <button type="button" className="btn btn-primary btn-sm" onClick={onNew}>
+          {onRefreshValidation ? <Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" aria-label="刷新流程校验" onClick={onRefreshValidation} disabled={validationState === "loading"}><RefreshCw aria-hidden="true" />刷新校验</Button> : null}
+          <Button type="button" className="btn btn-primary btn-sm" variant="primary" size="sm" onClick={onNew}>
             <Plus aria-hidden="true" /> 新建流程
-          </button>
+          </Button>
         </div>
 
         {validationState === "error" ? <div className="sop-list-status" role="alert">流程校验失败：{validationMessage || "请重试。"}</div> : null}
@@ -130,12 +131,12 @@ export function SopList({
                   <div className="skill-foot">
                     <span>更新 {timeLabel(draft.updatedAt)}</span>
                     <span className="sp" />
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => onDelete(draft.id)}>
+                    <Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={() => onDelete(draft.id)}>
                       <Trash2 aria-hidden="true" /> 删除
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => onEdit(draft)}>
+                    </Button>
+                    <Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={() => onEdit(draft)}>
                       <Pencil aria-hidden="true" /> 编辑
-                    </button>
+                    </Button>
                   </div>
                 </article>
               );

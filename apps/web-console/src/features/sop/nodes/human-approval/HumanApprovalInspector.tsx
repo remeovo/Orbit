@@ -1,3 +1,4 @@
+import { Button } from "../../../../components/beui/components/motion/button/base";
 import { getErrorMessage } from "../../../../lib/errors/error-factory";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -31,7 +32,7 @@ export function HumanApprovalInspector({ node, onChange, availableVariables }: N
         <label className="sop-field"><span>展示标签</span><input value={field.label} onChange={(event) => updateConfig({ ...node.config, displayFields: node.config.displayFields.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item) })} /></label>
         <TypedValueOrVariableInput label="展示值" value={field.value} dataType="any" variables={availableVariables} onChange={(value) => updateConfig({ ...node.config, displayFields: node.config.displayFields.map((item, itemIndex) => itemIndex === index ? { ...item, value } : item) })} />
       </div>)}
-      <button type="button" className="btn btn-ghost btn-sm sop-add-config" onClick={() => updateConfig(appendApprovalDisplayField(node.config))}><Plus aria-hidden="true" />添加展示字段</button>
+      <Button type="button" className="btn btn-ghost btn-sm sop-add-config" variant="outline" size="sm" onClick={() => updateConfig(appendApprovalDisplayField(node.config))}><Plus aria-hidden="true" />添加展示字段</Button>
       <label className="sop-field"><span>Decision JSON Schema</span><textarea rows={7} value={schemaText} onChange={(event) => {
         const next = event.target.value;
         setSchemaText(next);

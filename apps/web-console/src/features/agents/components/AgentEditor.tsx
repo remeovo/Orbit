@@ -1,3 +1,5 @@
+import { Tabs, TabsList, TabsTrigger } from "../../../components/beui/components/motion/tabs";
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { ErrorNotice } from "../../../components/feedback/ErrorNotice";
 import { useState } from "react";
 import { ArrowLeft, Check, RefreshCw, Trash2 } from "lucide-react";
@@ -69,65 +71,33 @@ export function AgentEditor(props: AgentEditorProps) {
   return (
     <>
       <div className="ag-detail-head">
-        <button
+        <Button
           type="button"
-          className="btn btn-ghost btn-sm"
+          className="btn btn-ghost btn-sm" variant="outline" size="sm"
           onClick={onBack}
           disabled={saving}
         >
           <ArrowLeft aria-hidden="true" /> 返回列表
-        </button>
+        </Button>
         <span className="agent-editor-title">{draft.name || "新 Agent"}</span>
         <span className="pill">
           {isNewDraft ? "新建草稿" : dirty ? "有未保存修改" : "草稿已保存"}
         </span>
       </div>
       {error ? <ErrorNotice message={error} onRetry={onRefresh} /> : null}
-      <div
-        className="agent-editor-tabs"
-        role="tablist"
-        aria-label="Agent 工作区"
-      >
-        {(
-          [
+      <Tabs value={tab} onValueChange={setTab} variant="underline">
+        <TabsList className="workspace-tabs" aria-label="Agent 工作区">
+          {([
             { id: "config", label: "配置" },
             { id: "test", label: "试跑" },
             { id: "versions", label: "版本" },
-          ] as const
-        ).map((item) => (
-          <button
-            type="button"
-            role="tab"
-            key={item.id}
-            id={`agent-tab-${item.id}`}
-            aria-controls={`agent-panel-${item.id}`}
-            aria-selected={tab === item.id}
-            tabIndex={tab === item.id ? 0 : -1}
-            onClick={() => setTab(item.id)}
-            onKeyDown={(event) => {
-              const ids = ["config", "test", "versions"] as const;
-              const index = ids.indexOf(tab);
-              const next =
-                event.key === "ArrowRight"
-                  ? ids[(index + 1) % 3]
-                  : event.key === "ArrowLeft"
-                    ? ids[(index + 2) % 3]
-                    : event.key === "Home"
-                      ? ids[0]
-                      : event.key === "End"
-                        ? ids[2]
-                        : null;
-              if (next) {
-                event.preventDefault();
-                setTab(next);
-                document.getElementById(`agent-tab-${next}`)?.focus();
-              }
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+          ] as const).map(({ id, label }) => (
+            <TabsTrigger key={id} value={id} id={`agent-tab-${id}`} aria-controls={`agent-panel-${id}`}>
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
       <div className="agent-editor-layout">
         <div
           className="agent-editor-config"
@@ -184,9 +154,9 @@ export function AgentEditor(props: AgentEditorProps) {
             />
           </AgentConfigurationFields>
           <div className="ag-actions agent-save-actions">
-            <button
+            <Button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary" variant="primary" size="md"
               disabled={
                 saving ||
                 !configValid ||
@@ -197,10 +167,10 @@ export function AgentEditor(props: AgentEditorProps) {
             >
               <Check aria-hidden="true" />
               {saving ? "保存中…" : isNewDraft ? "创建 Agent" : "保存配置"}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-ghost"
+              className="btn btn-ghost" variant="outline" size="md"
               disabled={saving}
               onClick={() => {
                 onDiscardDraft();
@@ -209,27 +179,27 @@ export function AgentEditor(props: AgentEditorProps) {
               }}
             >
               重置草稿
-            </button>
+            </Button>
             {activeAgent ? (
               <>
-                <button
+                <Button
                   type="button"
-                  className="btn btn-ghost"
+                  className="btn btn-ghost" variant="outline" size="md"
                   disabled={saving}
                   onClick={() => onDeleteAgent(activeAgent)}
                 >
                   <Trash2 aria-hidden="true" />
                   删除
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className="btn btn-ghost"
+                  className="btn btn-ghost" variant="outline" size="md"
                   disabled={saving}
                   onClick={onRefresh}
                 >
                   <RefreshCw aria-hidden="true" />
                   刷新
-                </button>
+                </Button>
               </>
             ) : null}
           </div>
@@ -261,13 +231,13 @@ export function AgentEditor(props: AgentEditorProps) {
               >
                 <b>先创建 Agent</b>
                 <p>保存名称和职责后，即可独立试跑并发布版本。</p>
-                <button
+                <Button
                   type="button"
-                  className="btn btn-ghost"
+                  className="btn btn-ghost" variant="outline" size="md"
                   onClick={() => setTab("config")}
                 >
                   返回配置
-                </button>
+                </Button>
               </div>
             ))
           )}

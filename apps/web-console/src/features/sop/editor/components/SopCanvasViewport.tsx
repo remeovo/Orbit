@@ -49,7 +49,7 @@ export function SopCanvasViewport({
   const flow = useReactFlow();
   useEffect(() => {
     if (!initialized || didFit.current) return;
-    // 全屏布局及真实节点尺寸就绪后再定位，避免旧草稿初次打开时落在窗口外。
+    // 画布布局及真实节点尺寸就绪后再定位，避免旧草稿初次打开时落在可见区域外。
     const frame = requestAnimationFrame(() => {
       didFit.current = true;
       void flow.fitView({ padding: 0.25, maxZoom: 0.9 });

@@ -1,4 +1,6 @@
-import { useEffect, useRef } from "react";
+import { Button } from "../../../../components/beui/components/motion/button/base";
+import { useState } from "react";
+import { MorphPopover, MorphPopoverContent, MorphPopoverTrigger } from "../../../../components/beui/components/motion/popover-morph";
 import {
   ArrowDown,
   ArrowLeft,
@@ -45,22 +47,7 @@ export function SopToolbar(props: {
   onRunDraft: () => void;
   onRunProduction: () => void;
 }) {
-  const menuRef = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const close = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as globalThis.Node))
-        menuRef.current?.removeAttribute("open");
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") menuRef.current?.removeAttribute("open");
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", escape);
-    };
-  }, []);
+  const [menuOpen, setMenuOpen] = useState(false);
   const status = {
     idle: "待保存",
     saving: "正在保存",
@@ -116,21 +103,16 @@ export function SopToolbar(props: {
       >
         {props.theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
       </button>
-      <details ref={menuRef} className="sop-document-menu">
-        <summary
-          className="sop-float-icon"
-          aria-label="更多流程操作"
-          title="更多操作"
-        >
-          <MoreHorizontal size={17} />
-        </summary>
-        <div
-          className="sop-menu-content"
-          onClick={(event) => {
-            if ((event.target as HTMLElement).closest("button"))
-              menuRef.current?.removeAttribute("open");
-          }}
-        >
+      <MorphPopover open={menuOpen} onOpenChange={setMenuOpen}>
+        <MorphPopoverTrigger>
+          <button type="button" className="sop-float-icon" aria-label="更多流程操作" title="更多操作">
+            <MoreHorizontal size={17} />
+          </button>
+        </MorphPopoverTrigger>
+        <MorphPopoverContent className="sop-menu-content" align="end">
+          <div onClick={(event) => {
+            if ((event.target as HTMLElement).closest("button")) setMenuOpen(false);
+          }}>
           <label className="sop-menu-description">
             <span>流程说明</span>
             <textarea
@@ -197,27 +179,28 @@ export function SopToolbar(props: {
               下载旧版备份
             </button>
           )}
-        </div>
-      </details>
-      <button
-        className="btn btn-ghost btn-sm sop-document-save-button"
+          </div>
+        </MorphPopoverContent>
+      </MorphPopover>
+      <Button
+        className="btn btn-ghost btn-sm sop-document-save-button" variant="outline" size="sm"
         disabled={
           props.saveState === "saving" || props.saveState === "conflict"
         }
         onClick={props.onSave}
       >
         保存
-      </button>
-      <button
-        className="btn btn-ghost btn-sm sop-document-publish"
+      </Button>
+      <Button
+        className="btn btn-ghost btn-sm sop-document-publish" variant="outline" size="sm"
         onClick={props.onOpenLifecycle}
       >
         发布
-      </button>
-      <button className="btn btn-primary btn-sm" onClick={props.onRunDraft}>
+      </Button>
+      <Button className="btn btn-primary btn-sm" variant="primary" size="sm" onClick={props.onRunDraft}>
         <Play size={12} />
         运行<span className="sop-run-draft-label">草稿</span>
-      </button>
+      </Button>
     </header>
   );
 }

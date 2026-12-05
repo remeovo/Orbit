@@ -236,15 +236,11 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
-/* 发布和冲突属于文档级浮层，必须位于全屏画布之上。 */
+/* 发布与冲突浮层覆盖当前工作流文档。 */
 .compact-console .builder-canvas .sop-lifecycle-scrim {
-  position: fixed;
-  z-index: 80;
   backdrop-filter: none;
 }
 .compact-console .builder-canvas .sop-lifecycle-panel {
-  position: fixed;
-  z-index: 81;
   background: var(--panel-bg);
   border-color: var(--border-strong);
   box-shadow: var(--shadow-panel);
@@ -291,11 +287,6 @@
   border-radius: 4px;
 }
 .compact-console .builder-canvas .sop-sync-banner {
-  position: fixed;
-  top: 65px;
-  left: 80px;
-  right: 20px;
-  z-index: 70;
   background: var(--panel-bg);
   color: var(--danger);
   border: 1px solid var(--danger);

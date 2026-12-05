@@ -1,3 +1,4 @@
+import { WorkspaceSelect } from "../../../../components/controls/WorkspaceSelect";
 import { getErrorMessage, UserInputError, createAppError } from "../../../../lib/errors/error-factory";
 import { useEffect, useMemo, useState } from "react";
 import { Ban, Braces, CircleStop, Clock3, FlaskConical, ListTree, Play, Radio, RotateCcw, X } from "lucide-react";
@@ -88,7 +89,7 @@ function InputControl({ field, value, onChange }: { field: InputField; value: st
     <label className="sop-run-field">
       <span>{field.name}{field.required ? <b>*</b> : null}<code>{field.dataType}</code></span>
       {field.dataType === "boolean" ? (
-        <select value={value} onChange={(event) => onChange(event.target.value)}><option value="">未设置</option><option value="true">true</option><option value="false">false</option></select>
+        <WorkspaceSelect value={value} onValueChange={(nextValue) => onChange(nextValue)}><option value="">未设置</option><option value="true">true</option><option value="false">false</option></WorkspaceSelect>
       ) : multiline ? (
         <textarea rows={2} value={value} placeholder={field.dataType === "any" ? "文本或 JSON" : `${field.dataType} JSON`} onChange={(event) => onChange(event.target.value)} />
       ) : (
@@ -188,15 +189,15 @@ export function SopRunPanel(props: {
       <div className="sop-run-grid">
         <div className="sop-run-inputs">
           <div className="sop-run-section-title"><Braces aria-hidden="true" /><span>运行输入</span></div>
-          <label className="sop-run-field"><span>最近运行</span><select aria-label="最近运行" value={props.run?.id ?? ""} disabled={props.phase === "running" || props.phase === "starting"} onChange={(event) => { if (event.target.value) props.onSelectHistory(event.target.value); }}>
+          <label className="sop-run-field"><span>最近运行</span><WorkspaceSelect aria-label="最近运行" value={props.run?.id ?? ""} disabled={props.phase === "running" || props.phase === "starting"} onValueChange={(nextValue) => { if (nextValue) props.onSelectHistory(nextValue); }}>
             <option value="">选择历史记录…</option>
             {props.history.map((item) => <option key={item.id} value={item.id}>{new Date(item.createdAt).toLocaleString("zh-CN")} · {statusLabel[item.status]} · {item.id.slice(0, 8)}</option>)}
-          </select></label>
+          </WorkspaceSelect></label>
           {props.mode === "production" ? (
-            <label className="sop-run-field"><span>发布版本<b>*</b><code>immutable</code></span><select aria-label="发布版本" value={versionId} disabled={props.phase === "running" || props.phase === "starting" || props.phase === "preparing"} onChange={(event) => props.onSelectVersion?.(event.target.value)}>
+            <label className="sop-run-field"><span>发布版本<b>*</b><code>immutable</code></span><WorkspaceSelect aria-label="发布版本" value={versionId} disabled={props.phase === "running" || props.phase === "starting" || props.phase === "preparing"} onValueChange={(nextValue) => props.onSelectVersion?.(nextValue)}>
               <option value="">选择版本</option>
               {props.versions.map((version) => <option key={version.id} value={version.id}>v{version.version} · {version.contentHash.slice(0, 8)}</option>)}
-            </select></label>
+            </WorkspaceSelect></label>
           ) : null}
           {props.mode === "production" && props.versions.length === 0 ? <div className="sop-run-empty">还没有可运行的发布版本。请先在右上角「发布」中创建不可变版本。</div> : null}
           {workflowInputFields.map((field) => <InputControl key={`workflow-${field.id}`} field={field} value={inputs[field.id] ?? ""} onChange={(value) => setForms((current) => ({ ...current, [inputKey]: { ...current[inputKey], [field.id]: value } }))} />)}
@@ -228,7 +229,7 @@ export function SopRunPanel(props: {
 
         <div className="sop-run-trace">
           <div className="sop-run-section-title"><FlaskConical aria-hidden="true" /><span>节点 Trace</span></div>
-          {props.run ? <label className="sop-run-field"><span>查看节点</span><select aria-label="查看运行节点" value={trace?.key ?? ""} onChange={(event) => setTraceSelection(event.target.value)}>{traces.map((item) => <option key={item.key} value={item.key}>{item.label} · {statusLabel[item.status]}</option>)}</select></label> : null}
+          {props.run ? <label className="sop-run-field"><span>查看节点</span><WorkspaceSelect aria-label="查看运行节点" value={trace?.key ?? ""} onValueChange={(nextValue) => setTraceSelection(nextValue)}>{traces.map((item) => <option key={item.key} value={item.key}>{item.label} · {statusLabel[item.status]}</option>)}</WorkspaceSelect></label> : null}
           {!trace ? <div className="sop-run-empty">选择画布节点可查看本次输入、输出、日志、耗时与错误。</div> : (
             <>
               <div className="sop-run-trace-title"><strong>{trace.nodeId}</strong><span className={trace.status}>{statusLabel[trace.status] ?? trace.status}</span></div>

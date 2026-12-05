@@ -1,7 +1,6 @@
-import { fetchSopDrafts } from "../api/workflows";
 import { ErrorNotice } from "../components/feedback/ErrorNotice";
 import { getErrorMessage } from "../lib/errors/error-factory";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   appRouteFromPathname,
   appRoutePath,
@@ -20,11 +19,13 @@ import { useProfile } from "../features/settings/hooks/use-profile";
 import { LandingPage } from "../pages/LandingPage";
 import { AppSidebar } from "../components/layout/AppSidebar";
 import { WorkspaceTopBar } from "../components/layout/WorkspaceTopBar";
-import { ChatView } from "../pages/ChatView";
+import { AnimatedSidebarInset, AnimatedSidebarProvider } from "../components/beui/components/motion/animated-sidebar";
 import { AgentView } from "../pages/AgentView";
 import { SkillsView } from "../pages/SkillsView";
 import { SopBuilderView } from "../pages/SopBuilderView";
 import { SettingsView } from "../pages/SettingsView";
+
+const ChatView = lazy(() => import("../pages/ChatView").then(({ ChatView }) => ({ default: ChatView })));
 
 /** 装配工作台页面、路由和各领域状态。 */
 export function App() {
@@ -43,9 +44,6 @@ export function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialSettingsSection ?? "profile",
   );
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [workflowCount, setWorkflowCount] = useState<number | null>(null);
   const [topQuery, setTopQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const {
@@ -83,6 +81,7 @@ export function App() {
     health,
     sessions,
     visibleSessions,
+    sessionGroups,
     activeSession,
     activeSessionId,
     draft,
@@ -90,14 +89,15 @@ export function App() {
     setLoadState,
     streamState,
     isBusy,
-    canSend,
+    sessionSwitchLocked,
     textareaRef,
     refreshHealth,
     refreshSessions,
     handleCreateSession,
-    handleSend,
+    selectSession,
+    sendDraft,
     handleComposerKeyDown,
-  } = useChat(activeAgent, () => setView("chat"), setError);
+  } = useChat(activeAgent, () => navigate("chat"), setError);
   const {
     profile,
     profileDraft,
@@ -110,7 +110,6 @@ export function App() {
     cancelProfileEdit,
     saveProfile,
   } = useProfile(setError);
-  const installedSkillCount = installedSkills.length;
 
   async function bootstrap(): Promise<void> {
     setLoadState("loading");
@@ -125,7 +124,6 @@ export function App() {
       profileResult,
       agentResult,
       skillsResult,
-      fetchSopDrafts().then((drafts) => setWorkflowCount(drafts.length)),
     ]);
     const [runtimeResults, businessResults] = await Promise.all([
       runtimeResultsPromise,
@@ -153,7 +151,6 @@ export function App() {
   }
 
   function openSettings(section: SettingsSection): void {
-    setMobileNavOpen(false);
     setTopQuery("");
     setSettingsSection(section);
     setView("settings");
@@ -219,102 +216,91 @@ export function App() {
   function navigate(view: AppView): void {
     setView(view);
     setTopQuery("");
-    setMobileNavOpen(false);
     if (window.location.hash.startsWith("#settings")) {
       window.history.pushState("", document.title, window.location.pathname + window.location.search);
     }
   }
 
-  useEffect(() => {
-    if (!mobileNavOpen) return;
-    function closeOnEscape(event: KeyboardEvent): void {
-      if (event.key === "Escape") setMobileNavOpen(false);
-    }
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [mobileNavOpen]);
-
-  const topMeta = {
+  const topMeta: Record<AppView, { title: string; status?: string; search?: string; primary?: string; action?: () => void }> = {
     chat: {
-      title: activeAgent ? `与 ${activeAgent.name} 对话` : "对话",
-      sub: `${streamLabel(streamState)} · ${health?.ok ? "运行时已连接" : "运行时未连接"}`,
+      title: activeSession?.agent ? `与 ${activeSession.agent.name} 对话` : "对话",
+      status: streamLabel(streamState),
       primary: "新建会话",
-      onPrimary: () => void handleCreateSession(),
+      action: () => void handleCreateSession(),
     },
     agent: {
       title: "Agent",
-      sub: `${agents.length} 个草稿 · ${installedSkillCount} 个已安装技能`,
+      search: "搜索 Agent…",
       primary: "新建 Agent",
-      onPrimary: handleCreateAgent,
+      action: handleCreateAgent,
     },
     skills: {
       title: "技能",
-      sub: `${skillRegistry.length} 个技能 · ${installedSkillCount} 已安装`,
+      search: "搜索技能…",
       primary: "上传技能包",
-      onPrimary: () => setSkillUploadOpen(true),
+      action: () => setSkillUploadOpen(true),
     },
-    builder: { title: "工作流", sub: "流程编排 · 版本管理", primary: "", onPrimary: () => {} },
-    settings: { title: "设置", sub: "个人资料 · 偏好 · 系统", primary: "", onPrimary: () => {} },
-  }[view];
+    builder: { title: "工作流", search: "搜索工作流…" },
+    settings: { title: "设置" },
+  };
 
   if (route === "landing") {
     return <LandingPage />;
   }
 
   return (
-    <div className={`orbit-studio compact-console ${mobileNavOpen ? "mobile-nav-open" : ""}`}>
-      <div className={`shell ${isSidebarCollapsed ? "sidebar-collapsed" : ""}`}>
-        {mobileNavOpen ? <button type="button" className="sidebar-scrim" aria-label="关闭导航遮罩" onClick={() => setMobileNavOpen(false)} /> : null}
+    <div className="orbit-studio compact-console">
+      <AnimatedSidebarProvider className="workspace-frame h-full min-h-0" labels={{ toggle: "切换侧栏", close: "关闭侧栏" }}>
         <AppSidebar
           view={view}
+          settingsSection={settingsSection}
           health={health}
-          sessions={visibleSessions}
-          agents={agents}
-          installedSkills={installedSkills}
-          workflowCount={workflowCount}
-          collapsed={isSidebarCollapsed}
+          sessionGroups={sessionGroups}
+          activeSessionId={view === "chat" ? activeSessionId : null}
           profile={profile}
           theme={theme}
           onThemeToggle={handleThemeToggle}
           onNavigate={navigate}
-          onToggleCollapsed={() => setIsSidebarCollapsed((current) => !current)}
           onOpenSettings={openSettings}
+          onSelectSession={selectSession}
         />
-        <main className="main">
+        <AnimatedSidebarInset className="workspace-main min-h-0">
           <WorkspaceTopBar
-            title={topMeta.title}
-            sub={topMeta.sub}
-            primary={topMeta.primary}
-            searchPlaceholder={view === "agent" ? "搜索 Agent…" : view === "skills" ? "搜索技能…" : view === "builder" ? "搜索工作流…" : undefined}
-            mobileNavOpen={mobileNavOpen}
-            onToggleMobileNav={() => setMobileNavOpen((current) => !current)}
+            title={topMeta[view].title}
+            status={topMeta[view].status}
+            primary={topMeta[view].primary}
+            primaryDisabled={view === "chat" && sessionSwitchLocked}
+            searchPlaceholder={topMeta[view].search}
             query={topQuery}
             onQueryChange={setTopQuery}
-            onPrimary={topMeta.onPrimary}
+            onPrimary={topMeta[view].action}
           />
           <div className="view">
             {error && view !== "chat" && !(view === "agent" && error === agentError) ? (
               <ErrorNotice message={error} onRetry={() => void bootstrap()} />
             ) : null}
-            <ChatView
-              active={view === "chat"}
-              activeAgent={activeAgent}
-              activeSession={activeSession}
-              activeSessionId={activeSessionId}
-              messages={activeSession?.messages ?? []}
-              draft={draft}
-              canSend={canSend}
-              isBusy={isBusy}
-              error={error}
-              streamState={streamState}
-              health={health}
-              textareaRef={textareaRef}
-              onDraftChange={setDraft}
-              onSend={(event) => void handleSend(event)}
-              onComposerKeyDown={handleComposerKeyDown}
-              onCreateSession={() => void handleCreateSession()}
-              onBootstrap={() => void bootstrap()}
-            />
+            {view === "chat" ? (
+              <Suspense fallback={<p role="status">正在加载对话…</p>}>
+                <ChatView
+                  activeAgent={activeAgent}
+                  activeSession={activeSession}
+                  activeSessionId={activeSessionId}
+                  messages={activeSession?.messages ?? []}
+                  draft={draft}
+                  isBusy={isBusy}
+                  sessionSwitchLocked={sessionSwitchLocked}
+                  error={error}
+                  streamState={streamState}
+                  health={health}
+                  textareaRef={textareaRef}
+                  onDraftChange={setDraft}
+                  onSend={() => void sendDraft()}
+                  onComposerKeyDown={handleComposerKeyDown}
+                  onCreateSession={() => void handleCreateSession()}
+                  onBootstrap={() => void bootstrap()}
+                />
+              </Suspense>
+            ) : null}
             <AgentView
               active={view === "agent"}
               agents={agents}
@@ -328,7 +314,7 @@ export function App() {
               isNewDraft={isNewAgentDraft}
               error={agentError}
               saving={agentSaving}
-            installedSkills={installedSkills}
+              installedSkills={installedSkills}
               skillPreflight={agentSkillPreflight}
               skillPreflightLoading={agentSkillPreflightLoading}
               onDraftChange={handleAgentDraftChange}
@@ -352,7 +338,7 @@ export function App() {
               onUploadPackage={(input) => void handleUploadSkillPackage(input)}
               onRefreshRegistry={() => void handleRefreshSkillRegistry()}
             />
-            <SopBuilderView onDraftCountChange={setWorkflowCount} active={view === "builder"} query={topQuery} theme={theme} onThemeToggle={handleThemeToggle} />
+            <SopBuilderView active={view === "builder"} query={topQuery} theme={theme} onThemeToggle={handleThemeToggle} />
             <SettingsView
               active={view === "settings"}
               activeSection={settingsSection}
@@ -372,8 +358,8 @@ export function App() {
               onThemeToggle={handleThemeToggle}
             />
           </div>
-        </main>
-      </div>
+        </AnimatedSidebarInset>
+      </AnimatedSidebarProvider>
     </div>
   );
 }

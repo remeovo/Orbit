@@ -1,3 +1,6 @@
+import { WorkspaceSelect } from "../../../components/controls/WorkspaceSelect";
+import { Button } from "../../../components/beui/components/motion/button/base";
+import { Input } from "../../../components/beui/components/motion/input";
 import { useEffect, useState } from "react";
 import {
   fetchModelConnections,
@@ -51,11 +54,11 @@ export function AgentModelFields({
       </header>
       <div className="field">
         <label htmlFor="agent-model">使用模型</label>
-        <select
+        <WorkspaceSelect
           id="agent-model"
           className="input"
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onValueChange={(nextValue) => onChange(nextValue)}
         >
           <option value="">
             {catalog?.defaultModel
@@ -75,36 +78,36 @@ export function AgentModelFields({
           {value && !known ? (
             <option value={value}>{deleted ? `${deleted.name} · 已删除配置（保留当前绑定）` : revised ? `${revised.name} · 历史修订（保持原配置）` : `当前模型 · ${value}`}</option>
           ) : null}
-        </select>
+        </WorkspaceSelect>
         <p className="draft-sub">
           选择已保存的模型连接，多个 Agent 可复用同一连接。
         </p>
       </div>
       {deleted ? <p className="agent-model-empty" role="status">此模型配置已从目录删除，当前 Agent 仍可使用。可前往模型配置页恢复。</p> : null}
-      {revised ? <div className="agent-model-empty" role="status">此模型有新修订，当前 Agent 仍使用原配置。<button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange(revised.reference)}>使用最新配置</button></div> : null}
+      {revised ? <div className="agent-model-empty" role="status">此模型有新修订，当前 Agent 仍使用原配置。<Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={() => onChange(revised.reference)}>使用最新配置</Button></div> : null}
       <div className="ag-actions">
-        <button
+        <Button
           type="button"
-          className="btn btn-ghost btn-sm"
+          className="btn btn-ghost btn-sm" variant="outline" size="sm"
           onClick={() => setAdding(!adding)}
         >
           添加模型
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="btn btn-ghost btn-sm"
+          className="btn btn-ghost btn-sm" variant="outline" size="sm"
           onClick={() => void refresh()}
         >
           刷新模型
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="btn btn-ghost btn-sm"
+          className="btn btn-ghost btn-sm" variant="outline" size="sm"
           aria-expanded={advanced}
           onClick={() => setAdvanced(!advanced)}
         >
           高级：模型引用
-        </button>
+        </Button>
       </div>
       {!value && catalog && !catalog.defaultModel ? (
         <p className="agent-model-empty" role="status">
@@ -119,13 +122,13 @@ export function AgentModelFields({
       {advanced ? (
         <div className="field">
           <label htmlFor="agent-model-reference">模型引用</label>
-          <input
+          <Input
             id="agent-model-reference"
-            className="input"
+            classNames={{ field: "workspace-input-field", input: "" }}
             maxLength={160}
             value={value}
             placeholder="例如：anthropic/claude-sonnet-4-5"
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(nextValue) => onChange(nextValue)}
           />
           <p className="draft-sub">
             用于已有部署别名或供应商模型；凭据使用服务端配置。

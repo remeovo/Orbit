@@ -56,7 +56,7 @@ describe("模型接入方式", () => {
       <ModelConnectionForm onSaved={vi.fn()} onCancel={vi.fn()} />,
     );
     expect(html).toContain("接入方式");
-    expect(html).toContain('value="" selected=""');
+    expect(html).toContain("请选择接入方式");
     for (const format of ["其他服务 · OpenAI 兼容", "Anthropic", "Google", "DeepSeek"])
       expect(html).toContain(format);
     expect(html).not.toContain("供应商 ID");
@@ -70,7 +70,7 @@ describe("模型接入方式", () => {
     const render = () => { hooks.cursor = 0; return ModelConnectionForm({ connection, onSaved, onCancel: vi.fn() }); };
     expect(find(render(), "id", "connection-model").props.value).toBe("model-old");
     expect(find(render(), "id", "connection-key").props.value).toBe("");
-    find(render(), "id", "connection-model").props.onChange({ target: { value: "model-new" } });
+    find(render(), "id", "connection-model").props.onChange("model-new");
     await find(render(), "data-action", "save-connection").props.onClick();
     expect(updateModelConnection).toHaveBeenCalledWith("1", { name: "翻译", provider: "openai-compatible", modelId: "model-new", baseUrl: connection.baseUrl, apiKey: undefined, reference: connection.reference, clearApiKey: false });
     expect(createModelConnection).not.toHaveBeenCalled();
@@ -100,7 +100,7 @@ describe("模型接入方式", () => {
         ["connection-url", "https://example.com/v1"],
         ["connection-key", "test-key"],
       ]) {
-        find(render(), "id", id).props.onChange({ target: { value } });
+        find(render(), "id", id).props.onChange(value);
       }
       await find(render(), "data-action", "save-connection").props.onClick();
       expect(createModelConnection).toHaveBeenCalledWith({
@@ -117,7 +117,7 @@ describe("模型接入方式", () => {
   it("原生 DeepSeek 留空地址由框架解析，目录中的新供应商无需前端硬编码", async () => {
     const render = () => { hooks.cursor = 0; return ModelConnectionForm({ onSaved: vi.fn(), onCancel: vi.fn() }); };
     hooks.values[1] = "deepseek";
-    find(render(), "id", "connection-model").props.onChange({ target: { value: "deepseek-flash" } });
+    find(render(), "id", "connection-model").props.onChange("deepseek-flash");
     expect(find(render(), "id", "connection-url").props.placeholder).toContain("https://api.deepseek.com");
     await find(render(), "data-action", "save-connection").props.onClick();
     expect(createModelConnection).toHaveBeenCalledWith(expect.objectContaining({ provider: "deepseek", baseUrl: undefined }));
@@ -126,7 +126,7 @@ describe("模型接入方式", () => {
   it.each(["", "netlify", "missing-provider", "cloudflare-workers-ai", "openai-compatible"])("%s 缺少接入方式或必填地址时禁止保存", async (provider) => {
     hooks.values[1] = provider;
     const render = () => { hooks.cursor = 0; return ModelConnectionForm({ onSaved: vi.fn(), onCancel: vi.fn() }); };
-    find(render(), "id", "connection-model").props.onChange({ target: { value: "test-model" } });
+    find(render(), "id", "connection-model").props.onChange("test-model");
     await find(render(), "data-action", "save-connection").props.onClick();
     expect(createModelConnection).not.toHaveBeenCalled();
     expect(find(render(), "role", "alert")).toBeDefined();

@@ -1,0 +1,91 @@
+.compact-console .workspace-tabs {
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.compact-console .workspace-tabs button {
+  display: inline-flex;
+  gap: 8px;
+  color: var(--text-muted);
+}
+
+.compact-console .workspace-tabs button[aria-selected="true"],
+.compact-console .workspace-tabs button:hover {
+  color: var(--text-main);
+}
+
+.workspace-select {
+  min-width: 0;
+  padding: 0;
+}
+
+.workspace-select:has([aria-expanded="true"]) {
+  z-index: 20;
+}
+
+:is(.compact-console, .model-connection-dialog) .workspace-select-trigger,
+.workspace-input-field {
+  min-height: 36px;
+  height: 36px;
+  border: 1px solid var(--border-strong);
+  background: var(--composer-bg);
+}
+
+.workspace-select-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.workspace-select-options {
+  box-shadow: var(--shadow-panel);
+}
+
+.workspace-disclosure-trigger {
+  width: 100%;
+  text-align: left;
+}
+
+.compact-console .view-pad[data-view="chat"] {
+  height: 100%;
+  min-height: 0;
+}
+
+.compact-console .chat {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  margin-bottom: 12px;
+}
+
+.workspace-transcript {
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace-chat-details {
+  min-height: 0;
+  overflow: auto;
+}
+
+.compact-console .workspace-message {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.workspace-message pre {
+  white-space: pre;
+}
+
+.compact-console .workspace-prompt {
+  flex: 0 0 auto;
+  background: var(--composer-bg);
+}
+
+.compact-console .workspace-prompt textarea:focus-visible {
+  outline: none;
+}
+
+.compact-console .workspace-prompt:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

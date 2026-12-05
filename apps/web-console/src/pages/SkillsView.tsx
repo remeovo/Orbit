@@ -1,3 +1,5 @@
+import { Button } from "../components/beui/components/motion/button/base";
+import { WorkspaceSelect } from "../components/controls/WorkspaceSelect";
 import { useEffect, useRef, useState } from "react";
 import {
   BarChart3,
@@ -234,13 +236,13 @@ export function SkillsView({
 
           <div style={{ flex: 1 }} />
 
-          <button
+          <Button
             type="button"
-            className="btn btn-ghost btn-sm hub-upload-btn"
+            className="btn btn-ghost btn-sm hub-upload-btn" variant="outline" size="sm"
             onClick={() => onUploadOpenChange(!uploadOpen)}
           >
             <Upload aria-hidden="true" /> 私有发布
-          </button>
+          </Button>
         </div>
 
         {uploadOpen ? (
@@ -257,12 +259,12 @@ export function SkillsView({
               <small style={{ color: "var(--danger)", display: "block", marginTop: 6 }}>{uploadError}</small>
             ) : null}
             <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="btn btn-primary btn-sm" onClick={handleUpload}>
+              <Button type="button" className="btn btn-primary btn-sm" variant="primary" size="sm" onClick={handleUpload}>
                 <Upload aria-hidden="true" /> 发布 Skill
-              </button>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onUploadOpenChange(false)}>
+              </Button>
+              <Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={() => onUploadOpenChange(false)}>
                 取消
-              </button>
+              </Button>
             </div>
           </div>
         ) : null}
@@ -314,33 +316,31 @@ export function SkillsView({
                     <span className="sp" />
                     {!skill.installed ? (
                       skill.versions.length > 0 ? (
-                        <select
+                        <WorkspaceSelect
                           className="skill-ver-select"
                           value={installVersionFor(skill)}
-                          onChange={(e) =>
-                            setInstallVersions((prev) => ({ ...prev, [skill.id]: e.target.value }))
-                          }
+                          onValueChange={(nextValue) => setInstallVersions((prev) => ({ ...prev, [skill.id]: nextValue }))}
                           aria-label={`${skill.name} 安装版本`}
                         >
                           {skill.versions.map((v) => (
                             <option key={v} value={v}>v{v}</option>
                           ))}
-                        </select>
+                        </WorkspaceSelect>
                       ) : (
                         <span className="skill-target">v{displayVersion(skill)}</span>
                       )
                     ) : null}
-                    <button type="button" className="btn btn-ghost btn-sm" data-detail onClick={() => setOpenDetailId(open ? null : skill.id)}>
+                    <Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" data-detail onClick={() => setOpenDetailId(open ? null : skill.id)}>
                       {open ? "收起" : "详情"}
-                    </button>
+                    </Button>
                     {skill.status === "updateAvailable" ? (
-                      <button type="button" className="btn btn-primary btn-sm" onClick={() => onSkillAction(skill, installVersionFor(skill))}>
+                      <Button type="button" className="btn btn-primary btn-sm" variant="primary" size="sm" onClick={() => onSkillAction(skill, installVersionFor(skill))}>
                         <Download aria-hidden="true" /> 升级到 {installVersionFor(skill)}
-                      </button>
+                      </Button>
                     ) : (
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => onSkillAction(skill, installVersionFor(skill))}>
+                      <Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={() => onSkillAction(skill, installVersionFor(skill))}>
                         {action.label}
-                      </button>
+                      </Button>
                     )}
                   </div>
 

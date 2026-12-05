@@ -32,17 +32,17 @@ describe("Agent 试跑入口", () => {
     const tree = render();
     const input = find(tree, (item) => item.type?.name === "AgentJsonInput");
     expect(input.props.value).toBe("");
-    find(tree, (item) => item.type === "button" && item.props.children === "开始试跑").props.onClick();
+    find(tree, (item) => item.props?.children === "开始试跑").props.onClick();
     expect(state.workbench.test).not.toHaveBeenCalled();
     expect(state.workbench.setError).toHaveBeenCalled();
   });
   it("未保存草稿不可测试，切换页签保留输入；固定版本不受草稿修改阻止", () => {
     find(render(), (item) => item.type?.name === "AgentJsonInput").props.onChange('{"source":"Hello"}');
-    expect(find(render(true), (item) => item.type === "button" && item.props.children === "开始试跑").props.disabled).toBe(true);
+    expect(find(render(true), (item) => item.props?.children === "开始试跑").props.disabled).toBe(true);
     render(false, "versions");
     expect(find(render(), (item) => item.type?.name === "AgentJsonInput").props.value).toBe('{"source":"Hello"}');
-    find(render(), (item) => item.props?.id === "agent-test-version").props.onChange({ target: { value: "v1" } });
-    const button = find(render(true), (item) => item.type === "button" && item.props.children === "开始试跑");
+    find(render(), (item) => item.props?.id === "agent-test-version").props.onValueChange("v1");
+    const button = find(render(true), (item) => item.props?.children === "开始试跑");
     expect(button.props.disabled).toBe(false);
     button.props.onClick();
     expect(state.workbench.test).toHaveBeenCalledWith({ source: "Hello" }, "v1");
