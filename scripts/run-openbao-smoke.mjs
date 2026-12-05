@@ -29,11 +29,19 @@ try {
   }
   const configPath = join(root, "fixture.json");
   await writeFile(configPath, JSON.stringify({ baseURL, token }), { mode: 0o600 });
-  const result = await exec("pnpm", ["--filter", "agent-bff", "test", "test/live/openbao-model-connections.test.ts", "--maxWorkers=1", "--minWorkers=1"], {
-    env: { ...process.env, NODE_ENV: "test", ORBIT_OPENBAO_FIXTURE_PATH: configPath }, timeout: 120_000, maxBuffer: 2_097_152,
-  });
-  process.stdout.write(result.stdout); process.stderr.write(result.stderr);
-  if (process.argv.includes("--identity") || process.argv.includes("--chat") || process.argv.includes("--skills")) {
+  const personal = process.argv.includes("--personal");
+  if (!personal) {
+    const result = await exec("pnpm", ["--filter", "agent-bff", "test", "test/live/openbao-model-connections.test.ts", "--maxWorkers=1", "--minWorkers=1"], {
+      env: { ...process.env, NODE_ENV: "test", ORBIT_OPENBAO_FIXTURE_PATH: configPath }, timeout: 120_000, maxBuffer: 2_097_152,
+    });
+    process.stdout.write(result.stdout); process.stderr.write(result.stderr);
+  }
+  if (personal) {
+    const result = await exec("node", ["scripts/run-keycloak-smoke.mjs", "--personal"], {
+      env: { ...process.env, ORBIT_OPENBAO_FIXTURE_PATH: configPath }, timeout: 300_000, maxBuffer: 2_097_152,
+    });
+    process.stdout.write(result.stdout); process.stderr.write(result.stderr);
+  } else if (process.argv.includes("--identity") || process.argv.includes("--chat") || process.argv.includes("--skills")) {
     console.info("Verifying complete M2 identity and model execution path...");
     const identity = await exec("pnpm", ["exec", "node", "scripts/run-keycloak-smoke.mjs", "--models", ...((process.argv.includes("--chat") || process.argv.includes("--skills")) ? ["--chat"] : []), ...(process.argv.includes("--skills") ? ["--skills"] : []), ...(process.argv.includes("--skills-browser") ? ["--skills-browser"] : [])], {
       env: { ...process.env, ORBIT_OPENBAO_FIXTURE_PATH: configPath }, timeout: 600_000, maxBuffer: 4_194_304,

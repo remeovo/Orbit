@@ -2,11 +2,12 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import type { BrowserIdentityConfiguration, BrowserIdentitySession } from "@orbit/runtime-contracts";
 import { ApiRequestError } from "../../api/client";
 import { getErrorMessage } from "../../lib/errors/error-factory";
-import { fetchIdentityConfiguration, fetchIdentitySession, logoutIdentity, selectOrganization } from "./identity-api";
+import { fetchIdentityConfiguration, fetchIdentitySession, logoutIdentity, selectOrganization, selectPersonalScope } from "./identity-api";
 import "./identity-workspace.css";
 
 const LocalWorkspace = lazy(() => import("../../app/App").then((module) => ({ default: module.App })));
 const TenantWorkspace = lazy(() => import("../../pages/TenantSaasWorkspace").then((module) => ({ default: module.TenantSaasWorkspace })));
+const PersonalWorkspace = lazy(() => import("../../pages/PersonalWorkspace").then((module) => ({ default: module.PersonalWorkspace })));
 const channelName = "orbit-session-change-v1";
 
 type IdentityState = { phase: "loading" | "error" | "anonymous" | "ready"; config?: BrowserIdentityConfiguration; session?: BrowserIdentitySession; error?: string };
@@ -65,8 +66,8 @@ export function IdentityWorkspace() {
   };
   if (state.phase !== "ready") return <main className="tenant-entry">
     <a className="tenant-brand" href="/">Orbit</a>
-    <h1>{state.phase === "anonymous" ? "登录组织工作区" : state.phase === "error" ? "无法加载工作区" : "正在确认会话…"}</h1>
-    {state.phase === "anonymous" ? <><p>使用组织账户登录，访问授权的工作流。</p><a className="tenant-primary" href="/auth/login">登录</a></> : null}
+    <h1>{state.phase === "anonymous" ? "登录 Orbit" : state.phase === "error" ? "无法加载工作区" : "正在确认会话…"}</h1>
+    {state.phase === "anonymous" ? <><p>使用你的账户登录，访问个人工作台或组织工作台。</p><a className="tenant-primary" href="/auth/login">登录</a></> : null}
     {state.error ? <><p role="alert">{state.error}</p><button onClick={() => void refresh(true)}>重试</button></> : null}
   </main>;
   if (state.config?.mode === "local") return <Suspense fallback={<p role="status">正在加载工作台…</p>}><LocalWorkspace /></Suspense>;
@@ -74,14 +75,19 @@ export function IdentityWorkspace() {
   const scope = JSON.stringify([session.issuer, session.user.subject, session.tenantId, session.permissions]);
   return <div className="tenant-studio">
     <header className="tenant-topbar">
-      <a className="tenant-brand" href="/">Orbit</a><span>组织工作台</span>
-      <label>当前组织<select aria-label="当前组织" disabled={busy} value={session.tenantId} onChange={(event) => void change(() => selectOrganization(event.target.value, session))}>
+      <a className="tenant-brand" href="/">Orbit</a><span>{session.scope === "personal" ? "个人工作台" : "组织工作台"}</span>
+      <label>{session.scope === "personal" ? "当前归属" : "当前组织"}<select aria-label={session.scope === "personal" ? "当前归属" : "当前组织"}
+        disabled={busy || session.organizations.length === 0} value={session.scope === "personal" ? "" : session.tenantId}
+        onChange={(event) => { const value = event.target.value; void change(() => value ? selectOrganization(value, session) : selectPersonalScope(session)); }}>
+        {state.config?.personalAccess === "restricted" ? <option value="">个人</option> : null}
         {session.organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.alias}</option>)}
       </select></label>
       <span className="tenant-user">{session.user.subject}</span><button disabled={busy} onClick={() => void change(() => logoutIdentity(session))}>退出登录</button>
     </header>
     <Suspense fallback={<p role="status">正在加载工作流…</p>}>
-      <TenantWorkspace key={scope} config={state.config!} session={session} onSessionInvalid={() => void refresh(true)} />
+      {session.scope === "personal"
+        ? <PersonalWorkspace key={scope} session={session} onSessionInvalid={() => void refresh(true)} />
+        : <TenantWorkspace key={scope} config={state.config!} session={session} onSessionInvalid={() => void refresh(true)} />}
     </Suspense>
   </div>;
 }

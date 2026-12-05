@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { open } from "node:fs/promises";
 import { constants } from "node:fs";
-import { requireServiceTenant, type ServiceTenantIdentity } from "./tenant-context.js";
+import { PERSONAL_TENANT_PREFIX, requireServiceTenant, type ServiceTenantIdentity } from "./tenant-context.js";
 
 /** 仅由部署配置提供，Token 文件应由 OpenBao Agent 等成熟认证组件维护。 */
 export type OpenBaoModelOptions = { baseURL: string; mount: string; tokenFile: string };
@@ -19,6 +19,10 @@ export class OpenBaoModelError extends Error {
 /** 路径来自可信组织，subject 不参与共享组织凭据命名；ACL 仍需独立限制权限。 */
 export function organizationModelSecretPrefix(identity: Pick<ServiceTenantIdentity, "issuer" | "tenantId">) {
   return `organizations/${createHash("sha256").update(JSON.stringify([identity.issuer, identity.tenantId])).digest("hex")}/models`;
+}
+function modelSecretPrefix(identity: ServiceTenantIdentity) {
+  if (!identity.tenantId.startsWith(PERSONAL_TENANT_PREFIX)) return organizationModelSecretPrefix(identity);
+  return "personal/" + createHash("sha256").update(JSON.stringify([identity.issuer, identity.tenantId])).digest("hex") + "/models";
 }
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new OpenBaoModelError();
@@ -64,20 +68,31 @@ export class OpenBaoModelClient {
     return apiKey;
   }
 
-  private async request(kind: "metadata" | "data", reference: OpenBaoModelReference, signal?: AbortSignal) {
+  /** 个人连接的每个修订写入新路径。CAS 禁止覆盖任何既有密钥。 */
+  async createPersonalApiKey(reference: OpenBaoModelReference, apiKey: string): Promise<void> {
+    const identity = requireServiceTenant();
+    if (!identity.tenantId.startsWith(PERSONAL_TENANT_PREFIX) || reference.version !== 1 || !apiKey.trim()
+      || apiKey.length > 8192 || /[\u0000-\u001f\u007f]/.test(apiKey)) throw new OpenBaoModelError();
+    const body = await this.request("data", reference, undefined, apiKey);
+    if (object(body.data).version !== 1) throw new OpenBaoModelError();
+  }
+
+  private async request(kind: "metadata" | "data", reference: OpenBaoModelReference, signal?: AbortSignal, apiKey?: string) {
     let response: Response | undefined;
     try {
       if (signal?.aborted) throw new OpenBaoModelError("MODEL_CREDENTIAL_CANCELLED");
       const identity = requireServiceTenant();
       if (!reference || typeof reference.name !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(reference.name)
         || !Number.isSafeInteger(reference.version) || reference.version < 1) throw new OpenBaoModelError();
-      const path = `${organizationModelSecretPrefix(identity)}/${reference.name}`;
+      const path = `${modelSecretPrefix(identity)}/${reference.name}`;
       const token = await this.readToken();
       if (signal?.aborted) throw new OpenBaoModelError("MODEL_CREDENTIAL_CANCELLED");
       const deadline = AbortSignal.timeout(5_000);
       const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
-      response = await this.fetchImpl(`${this.baseURL}/v1/${this.options.mount}/${kind}/${path}${kind === "data" ? `?version=${reference.version}` : ""}`, {
-        headers: { "X-Vault-Token": token, Accept: "application/json" }, redirect: "error", signal: combined,
+      response = await this.fetchImpl(`${this.baseURL}/v1/${this.options.mount}/${kind}/${path}${kind === "data" && apiKey === undefined ? `?version=${reference.version}` : ""}`, {
+        headers: { "X-Vault-Token": token, Accept: "application/json", ...(apiKey === undefined ? {} : { "Content-Type": "application/json" }) },
+        ...(apiKey === undefined ? {} : { method: "POST", body: JSON.stringify({ options: { cas: 0 }, data: { apiKey } }) }),
+        redirect: "error", signal: combined,
       });
       if (!response.ok || !response.body) throw new OpenBaoModelError();
       const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let bytes = 0;

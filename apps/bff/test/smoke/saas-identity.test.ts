@@ -39,13 +39,13 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function fixture() {
+async function fixture(personalAccess?: "restricted") {
   const root = await mkdtemp(join(tmpdir(), "orbit-saas-identity-")); roots.push(root);
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const { privateKey: wrongPrivateKey } = await generateKeyPair("RS256");
   const jwk = { ...await exportJWK(publicKey), kid: "test-key", use: "sig", alg: "RS256" };
   const codes = new Map<string, { challenge: string; nonce: string }>();
-  const state = { tokenHits: 0, upstreamHits: 0, clientAuthValid: false, pkceValid: false, variant: "valid", audience: "orbit-web", organization: { alpha: { id: "org-a" }, beta: { id: "org-b" } } as Record<string, { id: string }>, organizationRoles: undefined as unknown };
+  const state = { tokenHits: 0, upstreamHits: 0, clientAuthValid: false, pkceValid: false, variant: "valid", subject: "user-1", audience: "orbit-web", organization: { alpha: { id: "org-a" }, beta: { id: "org-b" } } as Record<string, { id: string }>, organizationRoles: undefined as unknown };
   let issuer = "";
   const provider = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", issuer || "http://127.0.0.1");
@@ -83,11 +83,11 @@ async function fixture() {
         json(401, { error: "invalid_grant" }); return;
       }
       codes.delete(body.get("code") ?? "");
-      const id_token = await new SignJWT({ nonce: state.variant === "nonce" ? "wrong-nonce" : challenge.nonce, sid: "sid-1", organization: state.variant === "organization" ? {} : state.organization,
+      const id_token = await new SignJWT({ nonce: state.variant === "nonce" ? "wrong-nonce" : challenge.nonce, sid: "sid-1", organization: state.variant === "personal" ? undefined : state.variant === "organization" ? {} : state.organization,
         ...(state.organizationRoles === undefined ? {} : { orbit_org_roles: state.organizationRoles }) })
         .setProtectedHeader({ alg: "RS256", kid: "test-key" }).setIssuer(state.variant === "issuer" ? "https://wrong.example" : issuer)
         .setAudience(state.variant === "audience" ? "other-client" : state.audience)
-        .setSubject("user-1").setIssuedAt().setExpirationTime("5m").sign(state.variant === "signature" ? wrongPrivateKey : privateKey);
+        .setSubject(state.subject).setIssuedAt().setExpirationTime("5m").sign(state.variant === "signature" ? wrongPrivateKey : privateKey);
       json(200, { token_type: "Bearer", access_token: "access-secret-not-to-persist", refresh_token: "refresh-secret-not-to-persist", expires_in: 300, id_token });
       return;
     }
@@ -101,7 +101,7 @@ async function fixture() {
   const bff = await createBffHttpServer({
     agentBaseUrl: upstream, agentServiceToken: "test-service-token-0123456789abcdef",
     filePath: join(root, "business.json"), skillDataRoot: join(root, "skills"), sopDataRoot: join(root, "sops"),
-    identity: { mode: "saas", baseURL, issuerBaseURL: issuer, jwksURL: `${issuer}/jwks`, clientID: "orbit-web", clientSecret: "client-secret", sessionSecret: "a1".repeat(32), sessionStorePath },
+    identity: { mode: "saas", baseURL, issuerBaseURL: issuer, jwksURL: `${issuer}/jwks`, clientID: "orbit-web", clientSecret: "client-secret", sessionSecret: "a1".repeat(32), sessionStorePath, personalAccess },
   });
   await listen(bff, port);
   return { baseURL, issuer, privateKey, root, sessionStorePath, state };
@@ -137,6 +137,38 @@ async function login(baseURL: string, issuer: string) {
 }
 
 describe("SaaS identity and shared database boundary", () => {
+  it("authenticates an account without a membership and limits it to its personal resources", async () => {
+    const { baseURL, issuer, state } = await fixture("restricted");
+    state.variant = "personal";
+    const { jar, callback } = await login(baseURL, issuer);
+    expect(callback.status).toBe(302);
+    const headers = { Cookie: jar.header(), Origin: baseURL, "Content-Type": "application/json" };
+    const session = await (await fetch(baseURL + "/api/auth/session", { headers })).json();
+    expect(session).toMatchObject({ scope: "personal", organizations: [], permissions: expect.arrayContaining(["agent.edit", "model.manage"]) });
+    expect((await fetch(baseURL + "/api/organization-agents", { headers })).status).toBe(200);
+    expect((await fetch(baseURL + "/api/organization-model-connections", { headers })).status).toBe(200);
+    expect((await fetch(baseURL + "/api/organization-skills", { headers })).status).toBe(403);
+    expect((await fetch(baseURL + "/api/sops", { headers })).status).toBe(403);
+
+    state.subject = "user-2";
+    const second = await login(baseURL, issuer);
+    const secondHeaders = { ...headers, Cookie: second.jar.header() };
+    const secondSession = await (await fetch(baseURL + "/api/auth/session", { headers: secondHeaders })).json();
+    expect(secondSession.tenantId).not.toBe(session.tenantId);
+    expect((await fetch(baseURL + "/api/auth/tenant", { method: "POST", headers: secondHeaders, body: JSON.stringify({ tenantId: session.tenantId }) })).status).toBe(403);
+  }, 15_000);
+
+  it("switches between personal and organization ownership without carrying permissions", async () => {
+    const { baseURL, issuer, state } = await fixture("restricted");
+    const { jar } = await login(baseURL, issuer);
+    const headers = { Cookie: jar.header(), Origin: baseURL, "Content-Type": "application/json" };
+    expect((await fetch(baseURL + "/api/organization-agents", { headers })).status).toBe(403);
+    expect((await fetch(baseURL + "/api/auth/tenant", { method: "POST", headers, body: JSON.stringify({ scope: "personal" }) })).status).toBe(200);
+    expect((await fetch(baseURL + "/api/organization-agents", { headers })).status).toBe(200);
+    expect((await fetch(baseURL + "/api/auth/tenant", { method: "POST", headers, body: JSON.stringify({ tenantId: "org-b" }) })).status).toBe(200);
+    expect((await fetch(baseURL + "/api/organization-agents", { headers })).status).toBe(403);
+  }, 15_000);
+
   it("权限只来自签名组织声明，切换组织不能沿用权限或通过请求提权", async () => {
     const { baseURL, issuer, state } = await fixture();
     state.organizationRoles = { "org-a": ["admin"], "org-b": ["viewer"] };

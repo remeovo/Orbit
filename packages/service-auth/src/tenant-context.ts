@@ -51,6 +51,9 @@ export function decodeServiceTenant(raw: string): ServiceTenantIdentity {
   return Object.freeze({ issuer: identity.issuer, tenantId: identity.tenantId, subject: identity.subject });
 }
 
+/** 个人命名空间只由可信身份入口分配。 */
+export const PERSONAL_TENANT_PREFIX = "personal:";
+
 /** 组织级执行 owner；包含 issuer，避免不同 IdP 下相同组织 ID 碰撞。 */
 export function serviceTenantOwner(identity: ServiceTenantIdentity): string {
   return `tenant:${createHash("sha256").update(JSON.stringify([identity.issuer, identity.tenantId])).digest("hex")}`;

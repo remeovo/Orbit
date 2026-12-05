@@ -31,6 +31,9 @@ const context = new AsyncLocalStorage<{ readonly tenant: TenantContext; readonly
 
 /** 从服务端已验证身份计算当前组织权限；历史无角色会话默认无业务权限。 */
 export function organizationAccess(identity: VerifiedIdentity): OrganizationAccess {
+  if (identity.personalTenantId === identity.selectedTenantId) {
+    return { roles: [], permissions: ["agent.read", "agent.edit", "agent.publish", "model.read", "model.manage", "model.use"] };
+  }
   const membership = identity.organizations.find((organization) => organization.id === identity.selectedTenantId);
   if (!membership) throw new Error("Verified organization membership is required");
   const roles = Object.freeze([...(membership.roles ?? [])]);

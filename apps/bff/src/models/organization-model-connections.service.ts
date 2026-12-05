@@ -1,3 +1,5 @@
+import { PERSONAL_TENANT_PREFIX } from "@orbit/service-auth";
+import { requireTenantContext } from "../identity/tenant-context.js";
 import { randomUUID } from "node:crypto";
 import type { OrganizationModelCredential } from "@orbit/runtime-contracts";
 import { OrganizationOperationsService } from "../identity/organization-operations.service.js";
@@ -6,7 +8,7 @@ import { OrganizationModelConnectionsRepository } from "./organization-model-con
 import { OrganizationModelConnectionError, parseModelRevision, parseOrganizationModelInput } from "./organization-model-connection-input.js";
 
 /** 创建和更新只验证固定版本存在，不把密钥值带入产品服务。 */
-export interface OrganizationModelCredentials { verify(reference: OrganizationModelCredential): Promise<void> }
+export interface OrganizationModelCredentials { verify(reference: OrganizationModelCredential): Promise<void>; createPersonal?(reference: OrganizationModelCredential, apiKey: string): Promise<void> }
 
 /** 组织控制面规则；未接入浏览器白名单或 Runtime 执行，不回退本机模型目录。 */
 export class OrganizationModelConnectionsService {
@@ -26,9 +28,8 @@ export class OrganizationModelConnectionsService {
 
   async create(input: unknown) {
     this.require("model.manage");
-    const parsed = parseOrganizationModelInput(input);
     this.repository.assertCapacity(true);
-    await this.credentials.verify(parsed.credential);
+    const parsed = await this.prepareConnection(input);
     const id = randomUUID();
     return this.operations.mutate({ type: "model-connection", id }, "model.create", () => this.repository.create(parsed, id), "model.manage");
   }
@@ -38,9 +39,8 @@ export class OrganizationModelConnectionsService {
     const { expectedRevision, fields } = parseModelRevision(input);
     const current = this.repository.current(id, expectedRevision);
     if (current.deletedAt !== undefined) throw new OrganizationModelConnectionError(409, "MODEL_CONNECTION_DELETED", "模型连接已停用。");
-    const parsed = parseOrganizationModelInput(fields);
     this.repository.assertCapacity(false);
-    await this.credentials.verify(parsed.credential);
+    const parsed = await this.prepareConnection(fields);
     // 远端检查后再次在写事务内比较 revision，禁止异步窗口中的旧更新覆盖新配置。
     return this.operations.mutate({ type: "model-connection", id }, "model.update", () => this.repository.update(id, expectedRevision, parsed), "model.manage");
   }
@@ -52,6 +52,26 @@ export class OrganizationModelConnectionsService {
     this.repository.current(id, expectedRevision);
     return this.operations.mutate({ type: "model-connection", id }, deleted ? "model.delete" : "model.restore",
       () => this.repository.setDeleted(id, expectedRevision, deleted), "model.manage");
+  }
+
+  private async prepareConnection(input: unknown) {
+    if (!requireTenantContext().tenantId.startsWith(PERSONAL_TENANT_PREFIX)) {
+      const connection = parseOrganizationModelInput(input);
+      await this.credentials.verify(connection.credential);
+      return connection;
+    }
+    if (!input || typeof input !== "object" || Array.isArray(input) || Object.hasOwn(input, "credential")) {
+      throw new OrganizationModelConnectionError(400, "MODEL_CONNECTION_INVALID", "请输入个人模型的 API Key。");
+    }
+    const { apiKey, ...fields } = input as Record<string, unknown>;
+    if (typeof apiKey !== "string" || !apiKey.trim() || apiKey.length > 8192 || /[\u0000-\u001f\u007f]/.test(apiKey)) {
+      throw new OrganizationModelConnectionError(400, "MODEL_CONNECTION_INVALID", "个人模型的 API Key 无效。");
+    }
+    const credential = { name: randomUUID(), version: 1 };
+    const connection = parseOrganizationModelInput({ ...fields, credential });
+    if (!this.credentials.createPersonal) throw new OrganizationModelConnectionError(503, "MODEL_CREDENTIAL_UNAVAILABLE", "个人模型凭据服务尚未配置。");
+    await this.credentials.createPersonal(credential, apiKey);
+    return connection;
   }
 
   private require(permission: OrganizationPermission) {

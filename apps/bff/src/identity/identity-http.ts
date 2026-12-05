@@ -17,6 +17,20 @@ const identityAllowed = new Set([
 ]);
 const changes = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+function agentRoute(route: string) {
+  return (/^(GET|POST) \/api\/organization-agents$/.test(route)
+    || /^(PUT|GET) \/api\/organization-agents\/[^/%]+$/.test(route)
+    || /^GET \/api\/organization-agents\/[^/%]+\/versions$/.test(route)
+    || /^POST \/api\/organization-agents\/[^/%]+\/versions$/.test(route));
+}
+
+function modelRoute(route: string) {
+  return (/^(GET|POST) \/api\/organization-model-connections$/.test(route)
+    || /^(GET|PATCH|DELETE) \/api\/organization-model-connections\/[^/%]+$/.test(route)
+    || /^POST \/api\/organization-model-connections\/[^/%]+\/restore$/.test(route)
+    || route === "GET /api/organization-model-connections/usage/today");
+}
+
 /** 只开放已经完成组织归属、权限和运行隔离验收的纯数据 Workflow API。 */
 function isAllowedSaasRoute(method: string, pathname: string, workflowAccess: boolean, modelAccess: boolean, chatAccess: boolean, skillAccess: boolean): boolean {
   const route = `${method} ${pathname}`;
@@ -30,14 +44,7 @@ function isAllowedSaasRoute(method: string, pathname: string, workflowAccess: bo
     || /^PATCH \/api\/organization-sessions\/[^/%]+\/visibility$/.test(route)
     || /^GET \/api\/organization-sessions\/[^/%]+\/(?:history|runs\/[^/%]+(?:\/events)?)$/.test(route)
     || /^POST \/api\/organization-sessions\/[^/%]+\/(?:messages|compact|runs\/[^/%]+\/cancel)$/.test(route))) return true;
-  if (chatAccess && (/^(GET|POST) \/api\/organization-agents$/.test(route)
-    || /^(PUT|GET) \/api\/organization-agents\/[^/%]+$/.test(route)
-    || /^GET \/api\/organization-agents\/[^/%]+\/versions$/.test(route)
-    || /^POST \/api\/organization-agents\/[^/%]+\/versions$/.test(route))) return true;
-  if (modelAccess && (/^(GET|POST) \/api\/organization-model-connections$/.test(route)
-    || /^(GET|PATCH|DELETE) \/api\/organization-model-connections\/[^/%]+$/.test(route)
-    || /^POST \/api\/organization-model-connections\/[^/%]+\/restore$/.test(route)
-    || route === "GET /api/organization-model-connections/usage/today")) return true;
+  if (chatAccess && agentRoute(route) || modelAccess && modelRoute(route)) return true;
   if (/^(GET|POST) \/api\/sops$/.test(route)) return true;
   if (/^(GET|PUT) \/api\/sops\/(?!storage$|import$)[^/%]+$/.test(route)) return true;
   if (/^POST \/api\/sops\/[^/%]+\/(?:publish|autosave)$/.test(route)) return true;
@@ -80,7 +87,7 @@ export function createIdentityHttp(config: Extract<IdentityConfig, { mode: "saas
       const { payload } = await jwtVerify(session.id_token, jwks, {
         issuer: config.issuerBaseURL, audience: config.clientID, algorithms: ["RS256", "PS256", "ES256"],
       });
-      session.orbitIdentity = verifiedIdentityFromClaims(payload as Record<string, unknown>);
+      session.orbitIdentity = verifiedIdentityFromClaims(payload as Record<string, unknown>, config.personalAccess === "restricted");
       // 本应用不调用用户态上游 API，不需要长期保存 access/refresh token。
       session.access_token = "";
       session.refresh_token = "";
@@ -92,12 +99,18 @@ export function createIdentityHttp(config: Extract<IdentityConfig, { mode: "saas
     const url = new URL(req.originalUrl, config.baseURL);
     const route = `${req.method} ${url.pathname}`;
     const request = req as AuthenticatedRequest;
-    const identity = request.orbit_session?.orbitIdentity;
-    if (!req.oidc.isAuthenticated() || !identity || !identity.organizations.some((org) => org.id === identity.selectedTenantId)) {
+    const stored = request.orbit_session?.orbitIdentity;
+    const identity = stored?.personalTenantId && config.personalAccess !== "restricted"
+      ? { ...stored, personalTenantId: undefined } : stored;
+    const personal = !!identity?.personalTenantId && identity.personalTenantId === identity.selectedTenantId;
+    if (!req.oidc.isAuthenticated() || !identity || !personal && !identity.organizations.some((org) => org.id === identity.selectedTenantId)) {
       writeJson(res, 401, errorPayload("AUTH_REQUIRED", "Sign in is required"));
       return;
     }
-    if (!isAllowedSaasRoute(req.method, url.pathname, config.workflowAccess === "restricted", config.modelAccess === "restricted", config.chatAccess === "restricted", config.skillAccess === "restricted")) {
+    const allowed = personal
+      ? identityAllowed.has(route) || agentRoute(route) || modelRoute(route)
+      : isAllowedSaasRoute(req.method, url.pathname, config.workflowAccess === "restricted", config.modelAccess === "restricted", config.chatAccess === "restricted", config.skillAccess === "restricted");
+    if (!allowed) {
       writeJson(res, 403, errorPayload("SAAS_CAPABILITY_NOT_ISOLATED", "This capability is unavailable in shared SaaS mode"));
       return;
     }
@@ -120,6 +133,7 @@ export function createIdentityHttp(config: Extract<IdentityConfig, { mode: "saas
       writeJson(res, 401, errorPayload("AUTH_REQUIRED", "Sign in is required"));
       return;
     }
+    if (identity !== stored) request.orbit_session.orbitIdentity = identity;
     runWithOrganizationAuthorization(identity, next);
   };
 
