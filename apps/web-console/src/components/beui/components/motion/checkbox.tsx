@@ -19,6 +19,8 @@ const CHECK_PATH = "M5 13l4 4L19 7";
 const INDETERMINATE_PATH = "M6 12h12";
 
 export interface CheckboxProps {
+  /** Use a span when a form field already provides the wrapping label. */
+  as?: "label" | "span";
   /** Whether the box is checked. */
   checked: boolean;
   /** Called with the new state when the box is toggled. */
@@ -44,6 +46,7 @@ export interface CheckboxProps {
 }
 
 export function Checkbox({
+  as: Root = "label",
   checked,
   onCheckedChange,
   disabled,
@@ -69,8 +72,8 @@ export function Checkbox({
     [ariaDescribedBy, descriptionId].filter(Boolean).join(" ") || undefined;
 
   return (
-    <label
-      htmlFor={id}
+    <Root
+      htmlFor={Root === "label" ? id : undefined}
       className={cn(
         "inline-flex gap-3",
         description ? "items-start" : "items-center",
@@ -163,6 +166,6 @@ export function Checkbox({
           ) : null}
         </span>
       ) : null}
-    </label>
+    </Root>
   );
 }

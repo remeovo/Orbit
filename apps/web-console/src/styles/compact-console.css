@@ -1,6 +1,9 @@
 @import "./compact-collections.css";
 @import "./compact-surfaces.css";
+@import "./editing.css";
+@import "./select-controls.css";
 @import "./workspace-layout.css";
+@import "./focus-controls.css";
 @import "./workspace-controls.css";
 
 /* 首页沿用工作台的文字层级与连续目录。 */

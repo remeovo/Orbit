@@ -1,3 +1,6 @@
+import { WorkspaceSelect } from "../../../components/controls/WorkspaceSelect";
+import { WorkspaceInput } from "../../../components/controls/WorkspaceInput";
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { useState } from "react";
 import {
   ArrowDownLeft,
@@ -31,18 +34,18 @@ export function CanvasInspector({
   return (
     <aside className="wc-inspector" aria-label="节点属性">
       <div className="wc-panel-tabs">
-        <button
+        <Button variant="ghost" size="sm"
           aria-pressed={tab === "config"}
           onClick={() => setTab("config")}
         >
           配置
-        </button>
-        <button aria-pressed={tab === "ports"} onClick={() => setTab("ports")}>
+        </Button>
+        <Button variant="ghost" size="sm" aria-pressed={tab === "ports"} onClick={() => setTab("ports")}>
           输入输出
-        </button>
-        <button className="wc-icon" aria-label="关闭属性面板" onClick={onClose}>
+        </Button>
+        <Button variant="ghost" size="sm" className="wc-icon" aria-label="关闭属性面板" onClick={onClose}>
           <X size={14} />
-        </button>
+        </Button>
       </div>
       {!node || !meta ? (
         <div className="wc-inspector-empty">
@@ -75,7 +78,7 @@ export function CanvasInspector({
               <section className="wc-inspector-section">
                 <label className="wc-field">
                   节点名称
-                  <input
+                  <WorkspaceInput
                     aria-label="节点名称"
                     value={node.data.label}
                     onChange={(event) =>
@@ -85,7 +88,7 @@ export function CanvasInspector({
                 </label>
                 <label className="wc-field">
                   说明
-                  <input
+                  <WorkspaceInput
                     aria-label="节点说明"
                     value={node.data.description}
                     onChange={(event) =>
@@ -109,17 +112,15 @@ export function CanvasInspector({
                   </div>
                   <label className="wc-field">
                     模型
-                    <select
+                    <WorkspaceSelect
                       aria-label="节点模型"
                       value={node.data.model}
-                      onChange={(event) =>
-                        onChange({ model: event.target.value })
-                      }
+                      onValueChange={selectedValue => onChange({ model: selectedValue })}
                     >
                       <option>跟随 Agent 配置</option>
                       <option>通用模型</option>
                       <option>推理模型</option>
-                    </select>
+                    </WorkspaceSelect>
                   </label>
                   <div className="wc-field">
                     技能
@@ -196,13 +197,13 @@ export function CanvasInspector({
               <Copy size={11} />
               <code>{node.id}</code>
             </span>
-            <button
+            <Button variant="ghost" size="sm"
               aria-label="删除选中节点"
               title="删除选中节点"
               onClick={onDelete}
             >
               <Trash2 size={13} />
-            </button>
+            </Button>
           </div>
         </>
       )}

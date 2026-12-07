@@ -1,9 +1,10 @@
+import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
 import { WorkspaceSelect } from "../../../components/controls/WorkspaceSelect";
 import { Button } from "../../../components/beui/components/motion/button/base";
 import { Input } from "../../../components/beui/components/motion/input";
 import { AgentJsonInput, parseAgentTestInput } from "./AgentJsonInput";
 import { AgentJsonResult } from "./AgentJsonResult";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { useAgentWorkbench } from "../hooks/use-agent-workbench";
 import { agentRunErrorMessage } from "../lib/agent-run-error";
@@ -12,7 +13,7 @@ const STATUS_LABELS = {
   queued: "排队中",
   running: "运行中",
   waiting: "等待中",
-  succeeded: "通过",
+  succeeded: "运行成功",
   failed: "失败",
   cancelled: "已取消",
 };
@@ -32,6 +33,7 @@ export function AgentWorkbench({
   onTestStatus: (status: WorkflowRunSnapshot["status"]) => void;
 }) {
   const workbench = useAgentWorkbench(agentId, onTestStatus);
+  const resultRef = useRef<HTMLDivElement>(null);
   const [input, setInput] = useState("");
   const [versionId, setVersionId] = useState("");
   const [releaseNotes, setReleaseNotes] = useState("");
@@ -51,6 +53,7 @@ export function AgentWorkbench({
   function runTest() {
     try {
       const parsed = parseAgentTestInput(input);
+      resultRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       void workbench.test(
         parsed,
         versionId || undefined,
@@ -127,6 +130,9 @@ export function AgentWorkbench({
                 </Button>
               ) : null}
             </div>
+            {current ? <Button variant="ghost" size="sm" type="button" className="btn btn-ghost btn-sm" onClick={() => resultRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })}>查看结果 ↓</Button> : null}
+          </div>
+          <div ref={resultRef} className="agent-test-result" aria-live="polite">
             {workbench.history.length ? (
               <div className="field">
                 <label htmlFor="agent-test-history">最近测试</label>
@@ -157,8 +163,6 @@ export function AgentWorkbench({
                 </WorkspaceSelect>
               </div>
             ) : null}
-          </div>
-          <div className="agent-test-result" aria-live="polite">
             {current ? (
               <>
                 <div className="agent-run-heading">
@@ -173,8 +177,7 @@ export function AgentWorkbench({
                   {current.configuration.contentHash.slice(0, 10)}
                 </p>
                 <p className="draft-sub">输出约束：{current.configuration.outputMode === "native" ? "Mastra 结构化输出" : "兼容模式 · 提示词与结果校验"}</p>
-                <details>
-                  <summary>本次配置与输入</summary>
+                <WorkspaceDisclosure label={<>本次配置与输入</>}>
                   <pre>
                     {JSON.stringify(
                       {
@@ -185,14 +188,13 @@ export function AgentWorkbench({
                       2,
                     )}
                   </pre>
-                </details>
+                </WorkspaceDisclosure>
                 {error ? (
                   <div className="agent-field-error" role="alert">
                     <p>{agentRunErrorMessage(error.message)}</p>
-                    <details>
-                      <summary>原始错误详情</summary>
+                    <WorkspaceDisclosure label={<>原始错误详情</>}>
                       <pre>{JSON.stringify(error, null, 2)}</pre>
-                    </details>
+                    </WorkspaceDisclosure>
                   </div>
                 ) : null}
                 {output !== undefined ? (
@@ -204,10 +206,9 @@ export function AgentWorkbench({
                   </pre>
                 )}
                 {workbench.logs.length ? (
-                  <details open>
-                    <summary>工具调用与运行日志</summary>
+                  <WorkspaceDisclosure label={<>工具调用与运行日志</>} defaultOpen>
                     <pre>{workbench.logs.join("\n")}</pre>
-                  </details>
+                  </WorkspaceDisclosure>
                 ) : null}
               </>
             ) : (
@@ -262,12 +263,12 @@ export function AgentWorkbench({
             <p>尚未发布版本。建议先完成独立试跑。</p>
           ) : (
             workbench.versions.map((version) => (
-              <details className="agent-version" key={version.id}>
-                <summary>
+              <WorkspaceDisclosure label={<>
                   <b>v{version.version}</b> ·{" "}
                   {new Date(version.createdAt).toLocaleString("zh-CN")} ·{" "}
                   {version.releaseNotes || "无发布说明"}
-                </summary>
+                </>} className="agent-version" key={version.id}>
+
                 <pre>
                   {JSON.stringify(
                     {
@@ -283,7 +284,7 @@ export function AgentWorkbench({
                     2,
                   )}
                 </pre>
-              </details>
+              </WorkspaceDisclosure>
             ))
           )}
         </div>

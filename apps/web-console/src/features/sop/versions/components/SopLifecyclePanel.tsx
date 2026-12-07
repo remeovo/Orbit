@@ -1,3 +1,4 @@
+import { Button } from "../../../../components/beui/components/motion/button/base";
 import { Drawer } from "../../../../components/beui/components/motion/drawer";
 import { Clock3, GitCommitHorizontal, History, RefreshCw, Rocket, RotateCcw, X } from "lucide-react";
 import type { SopVersionSummary } from "../../../../api/index";
@@ -42,7 +43,7 @@ export function SopLifecyclePanel(props: {
             <h3>发布与版本</h3>
             <p>{props.draftName} · 草稿 rev {props.revision}</p>
           </div>
-          <button type="button" className="sop-lifecycle-close" aria-label="关闭" onClick={props.onClose}><X aria-hidden="true" /></button>
+          <Button variant="ghost" size="sm" type="button" className="sop-lifecycle-close" aria-label="关闭" onClick={props.onClose}><X aria-hidden="true" /></Button>
         </header>
 
         <section className="sop-release-card">
@@ -61,7 +62,7 @@ export function SopLifecyclePanel(props: {
               onChange={(event) => props.onReleaseNotesChange(event.target.value)}
             />
           </label>
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             className="sop-release-submit"
             disabled={!props.canPublish || props.state === "publishing"}
@@ -69,14 +70,14 @@ export function SopLifecyclePanel(props: {
           >
             <Rocket aria-hidden="true" />
             {props.state === "publishing" ? "正在发布…" : "发布新版本"}
-          </button>
+          </Button>
           {props.message ? <div className={`sop-lifecycle-message ${props.state === "error" ? "error" : ""}`}>{props.message}</div> : null}
         </section>
 
         <section className="sop-version-section">
           <div className="sop-version-section-head">
             <div><History aria-hidden="true" /><span>历史版本</span><strong>{props.versions.length}</strong></div>
-            <button type="button" aria-label="刷新版本列表" title="刷新版本列表" onClick={props.onRefresh}><RefreshCw aria-hidden="true" /></button>
+            <Button variant="ghost" size="sm" type="button" aria-label="刷新版本列表" title="刷新版本列表" onClick={props.onRefresh}><RefreshCw aria-hidden="true" /></Button>
           </div>
 
           {props.state === "loading" ? <div className="sop-version-empty">正在读取版本轨道…</div> : null}
@@ -99,12 +100,12 @@ export function SopLifecyclePanel(props: {
                     <span>{version.edgeCount} 连线</span>
                   </div>
                   <code title={version.contentHash}>{version.contentHash.slice(0, 12)}</code>
-                  <button
+                  <Button variant="ghost" size="sm"
                     type="button"
                     className="sop-version-restore"
                     disabled={props.state === "restoring"}
                     onClick={() => props.onRestore(version.id)}
-                  ><RotateCcw aria-hidden="true" />创建恢复草稿</button>
+                  ><RotateCcw aria-hidden="true" />创建恢复草稿</Button>
                 </div>
               </article>
             ))}

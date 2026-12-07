@@ -8,8 +8,8 @@
   --color-muted-foreground: var(--text-muted);
   --color-border: var(--border-subtle);
   --color-ring: var(--ring);
-  --color-primary: var(--text-main);
-  --color-primary-foreground: var(--app-bg);
+  --color-primary: var(--beui-primary, var(--text-main));
+  --color-primary-foreground: var(--beui-primary-foreground, var(--app-bg));
   --color-card: var(--panel-bg-strong);
   --color-card-foreground: var(--text-main);
   --color-destructive: var(--danger);
@@ -132,32 +132,6 @@ p {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-.app-shell {
-  display: grid;
-  height: 100dvh;
-  min-height: 0;
-  grid-template-columns: 248px minmax(0, 1fr);
-  overflow: hidden;
-  background: var(--app-bg);
-  transition: grid-template-columns 220ms ease;
-}
-
-.app-shell--sidebar-collapsed {
-  grid-template-columns: 0 minmax(0, 1fr);
-}
-
-.app-shell--settings {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.app-shell--sidebar-collapsed .sidebar {
-  transform: translateX(-12px);
-  border-right: 0;
-  opacity: 0;
-  padding-inline: 0;
-  pointer-events: none;
 }
 
 .sidebar {
@@ -5235,9 +5209,6 @@ button.settings-row:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .app-shell {
-    grid-template-columns: 78px minmax(0, 1fr);
-  }
 
   .profile-row strong,
   .app-shell .nav-item span:last-child,
@@ -5423,9 +5394,6 @@ button.settings-row:hover {
     padding: 12px 12px 18px;
   }
 
-  .app-shell {
-    grid-template-columns: 1fr;
-  }
 
   .sidebar {
     display: none;
@@ -5745,12 +5713,6 @@ button.settings-row:hover {
    原则：黑白为主，白色即主交互色；彩色（绿/琥珀/红）仅用于状态语义。
    对齐已审批预览与 Landing 视觉系统；不改动任何业务逻辑/类名结构。
    ═══════════════════════════════════════════════════════════════ */
-.app-shell {
-  background:
-    radial-gradient(1200px 600px at 82% -12%, rgba(255, 255, 255, 0.05), transparent 60%),
-    radial-gradient(900px 520px at 0% 4%, rgba(255, 255, 255, 0.03), transparent 55%),
-    var(--app-bg);
-}
 
 /* Chat 侧栏：半透明 + 毛玻璃 */
 .sidebar {

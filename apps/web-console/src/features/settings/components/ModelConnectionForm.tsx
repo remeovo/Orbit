@@ -1,7 +1,7 @@
 import { Checkbox } from "../../../components/beui/components/motion/checkbox";
 import { Input } from "../../../components/beui/components/motion/input";
 import { Button } from "../../../components/beui/components/motion/button/base";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useModelProviders } from "../hooks/use-model-providers";
 import { ModelProviderSelect } from "./ModelProviderSelect";
 import {
@@ -15,8 +15,11 @@ export function ModelConnectionForm({
   onSaved,
   onCancel,
   connection,
+  onStateChange, registerSave,
 }: {
   connection?: ModelConnectionSummary;
+  onStateChange?: (state: { dirty: boolean; saving: boolean }) => void;
+  registerSave?: (save: () => Promise<boolean>) => void;
   onSaved: (connection: ModelConnectionSummary) => void;
   onCancel: () => void;
 }) {
@@ -32,17 +35,21 @@ export function ModelConnectionForm({
   const directory = useModelProviders();
   const selected = directory.providers.find((item) => item.id === provider);
 
-  async function save() {
+  const dirty = name !== (connection?.name ?? "") || provider !== (connection?.provider ?? "") || modelId !== (connection?.modelId ?? "") || baseUrl !== (connection?.baseUrl ?? "") || Boolean(apiKey) || clearApiKey;
+  useEffect(() => { onStateChange?.({ dirty, saving }); }, [dirty, saving]);
+  useEffect(() => { registerSave?.(save); });
+
+  async function save(): Promise<boolean> {
     if (directory.loading || directory.error || !selected || selected.unavailableReason) {
       setError("请先加载供应商目录并选择可用的接入方式。");
-      return;
+      return false;
     }
     if (
       !modelId.trim() ||
       (selected.requiresBaseUrl && !baseUrl.trim())
     ) {
       setError("请填写模型 ID 和当前接入方式要求的完整 API 地址。");
-      return;
+      return false;
     }
     setSaving(true);
     setError("");
@@ -59,8 +66,10 @@ export function ModelConnectionForm({
         : await createModelConnection(input);
       setApiKey("");
       onSaved(saved);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "模型连接保存失败。");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -68,6 +77,7 @@ export function ModelConnectionForm({
 
   return (
     <section className="model-connection-form" aria-label={connection ? "编辑模型配置" : "添加模型配置"}>
+      <fieldset disabled={saving}>
       <ModelProviderSelect providers={directory.providers} value={provider} onChange={setProvider} loading={directory.loading} error={directory.error} onRetry={directory.retry} />
       <div className="field">
         <label htmlFor="connection-model">模型 ID</label>
@@ -126,6 +136,7 @@ export function ModelConnectionForm({
           onChange={(nextValue) => setName(nextValue)}
         />
       </div>
+      </fieldset>
       {error ? (
         <p role="alert" className="agent-field-error">
           {error}

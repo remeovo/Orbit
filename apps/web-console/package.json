@@ -14,6 +14,7 @@
     "@floating-ui/dom": "^1.8.0",
     "@orbit/runtime-contracts": "workspace:*",
     "@orbit/workflow-core": "workspace:*",
+    "@tanstack/react-virtual": "^3.14.32",
     "@xyflow/react": "^12.0.0",
     "clsx": "^2.1.1",
     "lucide-react": "^1.18.0",

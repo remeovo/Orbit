@@ -7,18 +7,17 @@ import { AppSidebar } from "./AppSidebar";
 
 function renderSidebar(sessionGroups = groupSessionResources([], {}, false), activeSessionId: string | null = null) {
   return renderToStaticMarkup(
-    <AnimatedSidebarProvider>
+    <AnimatedSidebarProvider labels={{ toggle: "切换侧栏" }}>
       <AppSidebar
-        view={activeSessionId ? "chat" : "agent"}
-        settingsSection="profile"
-        health={{ ok: true, connected: true, bffStatus: "ok", agentStatus: "ok" }}
+        current="agent"
+        theme="dark"
+        onNavigate={vi.fn()}
+        onSettings={vi.fn()}
+        onThemeToggle={vi.fn()}
+        newChatDisabled={false}
         sessionGroups={sessionGroups}
         activeSessionId={activeSessionId}
-        profile={{ displayName: "本地用户", description: "" }}
-        theme="dark"
-        onThemeToggle={vi.fn()}
-        onNavigate={vi.fn()}
-        onOpenSettings={vi.fn()}
+        onNewChat={vi.fn()}
         onSelectSession={vi.fn()}
       />
     </AnimatedSidebarProvider>,
@@ -28,10 +27,18 @@ function renderSidebar(sessionGroups = groupSessionResources([], {}, false), act
 describe("AppSidebar", () => {
   it("显示 Orbit 的工作台入口与独立的会话空状态", () => {
     const markup = renderSidebar();
-    for (const label of ["Agent", "对话", "工作流", "技能", "设置", "模型配置"]) {
-      expect(markup).toContain(`>${label}</span>`);
+    for (const label of ["新聊天", "Agent", "Workflow", "Skills", "设置"]) {
+      expect(markup).toContain(`aria-label="${label}"`);
+      expect(markup).not.toContain(`>${label}</span>`);
     }
     expect(markup).toContain('aria-current="page"');
+    expect(markup).toContain('aria-label="调整侧栏宽度"');
+    expect(markup).not.toContain("模型配置");
+    expect(markup).not.toContain("本地用户");
+    const footer = markup.indexOf('aria-label="外观与设置"');
+    expect(footer).toBeGreaterThan(markup.indexOf('aria-label="Skills"'));
+    expect(markup.indexOf('aria-label="切换浅色主题"')).toBeGreaterThan(footer);
+    expect(markup.indexOf('aria-label="设置"')).toBeGreaterThan(markup.indexOf('aria-label="切换浅色主题"'));
     expect(markup).toContain("还没有会话");
   });
 

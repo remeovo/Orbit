@@ -194,5 +194,5 @@ export function useSopRun(input: {
     finally { if (epoch === generation.current) setDecisionPending(false); }
   }, [run]);
 
-  return { open, mode, phase, run, events, versions, versionId, selectVersion, definition, history, message, decisionPending, prepare, start, cancel, resume, selectHistory, close: () => setOpen(false), show: () => setOpen(true) };
+  return { open, mode, phase, run, events, versions, versionId, selectVersion, definition, history, message, decisionPending, prepare, start, cancel, resume, selectHistory, close: () => setOpen(false), show: () => definition ? setOpen(true) : prepare("draft") };
 }

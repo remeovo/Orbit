@@ -1,3 +1,4 @@
+import { Button } from "../../../../components/beui/components/motion/button/base";
 import { useReactFlow } from "@xyflow/react";
 import { useEffect, useRef, useState } from "react";
 import type { WorkflowNode } from "@orbit/workflow-core";
@@ -32,6 +33,7 @@ export function SopCanvasShell({
   saveState,
   saveMessage,
 }: SopCanvasProps) {
+  const [fullscreen, setFullscreen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const editor = useSopEditor(initial, previewOpen);
   const workflowReferences = useSopWorkflowReferences(
@@ -118,8 +120,10 @@ export function SopCanvasShell({
   }, [editor.dirtyRevision]);
 
   return (
-    <div className={`sop-wrap sop-free-canvas${run.open ? " is-run-preview" : ""}`}>
-      {run.open ? <header className="sop-run-preview-heading"><strong>只读运行预览</strong><span>{run.mode === "production" ? `发布版本 · ${run.versionId}` : "本次执行快照"}</span><button type="button" onClick={run.close}>返回编辑草稿</button></header> : <SopToolbar
+    <div className={`sop-wrap sop-free-canvas${run.open ? " is-run-preview" : ""}${fullscreen ? " is-fullscreen" : ""}${inspectorOpen ? " has-inspector" : ""}`}>
+      {run.open ? <header className="sop-run-preview-heading"><strong>只读运行预览</strong><span>{run.mode === "production" ? `发布版本 · ${run.versionId}` : "本次执行快照"}</span><Button variant="ghost" size="sm" type="button" onClick={run.close}>返回编辑草稿</Button></header> : <SopToolbar
+        fullscreen={fullscreen}
+        onToggleFullscreen={() => setFullscreen(value => !value)}
         name={editor.name}
         summary={editor.summary}
         theme={theme}
@@ -254,6 +258,7 @@ export function SopCanvasShell({
               onDelete={editor.deleteSelected}
               onDuplicate={editor.duplicateSelected}
               onClearValidation={editor.clearValidation}
+              onValidate={editor.runValidation}
               onFocusNode={editor.focusNode}
               onToggleCollapsed={editor.toggleSelectedCollapsed}
               onEnterContainer={(nodeId) => {

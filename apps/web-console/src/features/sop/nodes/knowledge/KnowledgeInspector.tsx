@@ -1,3 +1,4 @@
+import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
 import type { NodeConfigInspectorProps } from "../types";
 import { ValueOrVariableInput } from "../shared/ValueOrVariableInput";
 
@@ -6,9 +7,9 @@ export function KnowledgeInspector({ node, onChange, availableVariables }: NodeC
   if (node.kind !== "builtin" || node.type !== "knowledge") return null;
   return (
     <>
-      <label className="sop-field"><span>知识库 ID</span><input value={node.config.knowledgeBaseId} onChange={(event) => onChange({ ...node, config: { ...node.config, knowledgeBaseId: event.target.value } })} /></label>
+      <label className="sop-field"><span>知识库 ID</span><WorkspaceInput value={node.config.knowledgeBaseId} onChange={(event) => onChange({ ...node, config: { ...node.config, knowledgeBaseId: event.target.value } })} /></label>
       <ValueOrVariableInput label="查询" value={node.config.query} variables={availableVariables} onChange={(query) => onChange({ ...node, config: { ...node.config, query } })} />
-      <label className="sop-field"><span>Top K</span><input type="number" min={1} max={50} value={node.config.topK} onChange={(event) => onChange({ ...node, config: { ...node.config, topK: Number(event.target.value) } })} /></label>
+      <label className="sop-field"><span>Top K</span><WorkspaceInput type="number" min={1} max={50} value={node.config.topK} onChange={(event) => onChange({ ...node, config: { ...node.config, topK: Number(event.target.value) } })} /></label>
     </>
   );
 }

@@ -60,7 +60,7 @@ export function useSkills(setError: (error: string | null) => void) {
     }
   }
 
-  async function handleSkillAction(skill: SkillRegistryItem): Promise<void> {
+  async function handleSkillAction(skill: SkillRegistryItem, version?: string): Promise<void> {
     if (operationInFlight.current) return;
     operationInFlight.current = true;
 
@@ -72,7 +72,7 @@ export function useSkills(setError: (error: string | null) => void) {
             ? await updateSkill(skill.id)
             : skill.installed
               ? await uninstallSkill(skill.id)
-              : await installSkill(skill.id);
+              : await installSkill(skill.id, version);
       setSkillRegistry((current) =>
         current.map((item) => (item.id === skill.id ? nextSkill : item)),
       );
@@ -102,6 +102,7 @@ export function useSkills(setError: (error: string | null) => void) {
       setError(null);
     } catch (err) {
       setError(getErrorMessage(err));
+      throw err;
     }
   }
 

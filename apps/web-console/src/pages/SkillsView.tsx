@@ -1,6 +1,11 @@
+import { Drawer } from "../components/beui/components/motion/drawer";
+import { Tabs, TabsList, TabsTrigger } from "../components/beui/components/motion/tabs";
+import { AnimatedBadge } from "../components/beui/components/motion/animated-badge";
+import { Card, CardHeader, CardTitle, CardDescription, CardAction, CardContent, CardFooter } from "../components/beui/components/motion/card";
 import { Button } from "../components/beui/components/motion/button/base";
 import { WorkspaceSelect } from "../components/controls/WorkspaceSelect";
-import { useEffect, useRef, useState } from "react";
+import { SkillPublishForm } from "../features/skills/components/SkillPublishForm";
+import { useState } from "react";
 import {
   BarChart3,
   BrainCircuit,
@@ -11,7 +16,10 @@ import {
   Server,
   ShieldCheck,
   Terminal,
-  Upload,
+  X,
+  Boxes,
+  Plus,
+  RefreshCw,
 } from "lucide-react";
 import type { AgentProfile, SkillAuditEvent, SkillPackageInput, SkillRegistryItem } from "../api/index";
 
@@ -88,43 +96,19 @@ export function SkillsView({
   uploadOpen: boolean;
   onUploadOpenChange: (open: boolean) => void;
   onSkillAction: (skill: SkillRegistryItem, version: string) => void;
-  onUploadPackage: (input: SkillPackageInput) => void;
+  onUploadPackage: (input: SkillPackageInput) => Promise<void>;
   onRefreshRegistry: () => void;
 }) {
   const [source, setSource] = useState<string>("all");
   const [status, setStatus] = useState<string>("all");
   const [maturity, setMaturity] = useState<string>("all");
   const [openDetailId, setOpenDetailId] = useState<string | null>(null);
-  const [uploadText, setUploadText] = useState("");
-  const [uploadError, setUploadError] = useState<string | null>(null);
   // Per-skill chosen install version (keyed by skill id); falls back to displayVersion.
   const [installVersions, setInstallVersions] = useState<Record<string, string>>({});
 
   function installVersionFor(skill: SkillRegistryItem): string {
     return installVersions[skill.id] ?? displayVersion(skill);
   }
-
-  // Popover anchor: only the open card carries the ref so outside-click closes it.
-  const cardRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    if (!openDetailId) return;
-    function onDown(e: MouseEvent): void {
-      const target = e.target as Node;
-      if (cardRef.current && !cardRef.current.contains(target)) {
-        setOpenDetailId(null);
-      }
-    }
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === "Escape") setOpenDetailId(null);
-    }
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [openDetailId]);
 
   const sources = Array.from(new Set(skills.map((s) => s.registrySource)));
   const maturities = Array.from(new Set(skills.map((s) => s.maturity)));
@@ -148,49 +132,10 @@ export function SkillsView({
     return true;
   });
 
-  function handleUpload(): void {
-    try {
-      const parsed = JSON.parse(uploadText) as unknown;
-      if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { files?: unknown }).files)) {
-        setUploadError("Skill package 必须是包含 files 的 JSON 对象。");
-        return;
-      }
-      setUploadError(null);
-      onUploadPackage(parsed as SkillPackageInput);
-      setUploadText("");
-      onUploadOpenChange(false);
-    } catch {
-      setUploadError("请输入合法的 Skill package JSON。");
-    }
-  }
-
   function statusPill(skill: SkillRegistryItem) {
-    if (skill.status === "updateAvailable") return <span className="pill amber"><span className="d" />可更新</span>;
-    if (skill.installed) return <span className="pill green"><span className="d" />已安装</span>;
-    return <span className="pill"><span className="d" />未安装</span>;
-  }
-
-  /** Render a single filter group as a row of pills inside the toolbar. */
-  function filterGroup(label: string, items: { key: string; label: string; count: number }[], activeKey: string, onSelect: (k: string) => void) {
-    return (
-      <div className="hub-filter-group">
-        <span className="hub-filter-label">{label}</span>
-        <div className="hub-filter-pills">
-          {items.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              aria-pressed={activeKey === item.key}
-              className={`hub-pill ${activeKey === item.key ? "on" : ""}`}
-              onClick={() => onSelect(item.key)}
-            >
-              {item.label}
-              <span className="c">{item.count}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-    );
+    if (skill.status === "updateAvailable") return <AnimatedBadge size="sm" status="warning">可更新</AnimatedBadge>;
+    if (skill.installed) return <AnimatedBadge size="sm" status="success">已安装</AnimatedBadge>;
+    return <AnimatedBadge size="sm" status="neutral">未安装</AnimatedBadge>;
   }
 
   const sourceItems = [
@@ -216,183 +161,107 @@ export function SkillsView({
     ...maturities.map((m) => ({ key: m, label: m, count: skills.filter((s) => s.maturity === m).length })),
   ];
 
+  const detail = skills.find(skill => skill.id === openDetailId);
+  const detailAgents = detail ? agents.filter(agent => agent.skills.some(binding => binding.skillId === detail.id)) : [];
+  const detailAudits = detail ? auditEvents.filter(event => event.skillId === detail.id).slice(0, 3) : [];
+
   return (
     <section className={`view-pad ${active ? "" : "view-hide"}`} data-view="skills">
       <div className="section-head">
-        <h1 className="h2">技能 <span className="heading-count">{skills.length}</span></h1>
-        <p className="sub">查找技能，管理安装版本与使用权限。</p>
+        <h1 className="h2">Skills <span className="heading-count">{skills.length}</span></h1>
       </div>
-
-      {/* ── Horizontal filter toolbar ─────────────────────── */}
-      <div className="hub">
-        <div className="hub-toolbar">
-          {registryRefreshing ? (
-            <span className="pill"><span className="d" /> 正在同步…</span>
-          ) : null}
-
-          {filterGroup("来源", sourceItems, source, setSource)}
-          {filterGroup("状态", statusItems, status, setStatus)}
-          {filterGroup("成熟度", maturityItems, maturity, setMaturity)}
-
-          <div style={{ flex: 1 }} />
-
-          <Button
-            type="button"
-            className="btn btn-ghost btn-sm hub-upload-btn" variant="outline" size="sm"
-            onClick={() => onUploadOpenChange(!uploadOpen)}
-          >
-            <Upload aria-hidden="true" /> 私有发布
+      <div className="orbit-skill-toolbar">
+        <Tabs value={status} onValueChange={setStatus} variant="underline">
+          <TabsList aria-label="技能状态">
+            {statusItems.map(item => <TabsTrigger key={item.key} value={item.key}>{item.label} {item.count}</TabsTrigger>)}
+          </TabsList>
+        </Tabs>
+        <div className="orbit-skill-filters">
+          {sourceItems.length > 1 ? <WorkspaceSelect aria-label="来源" value={source} onValueChange={setSource}>
+            {sourceItems.map(item => <option key={item.key} value={item.key}>{item.key === "all" ? "全部来源" : item.label} · {item.count}</option>)}
+          </WorkspaceSelect> : null}
+          {maturityItems.length > 1 ? <WorkspaceSelect aria-label="成熟度" value={maturity} onValueChange={setMaturity}>
+            {maturityItems.map(item => <option key={item.key} value={item.key}>{item.key === "all" ? "全部成熟度" : item.label} · {item.count}</option>)}
+          </WorkspaceSelect> : null}
+          <Button variant="ghost" size="icon" aria-label="刷新技能" title="刷新技能" disabled={registryRefreshing} onClick={onRefreshRegistry}><RefreshCw size={17} /></Button>
+          <Button type="button" className="btn btn-primary btn-sm" variant="primary" size="sm"
+            onClick={() => onUploadOpenChange(true)}>
+            <Plus aria-hidden="true" /> 发布私有技能
           </Button>
         </div>
-
-        {uploadOpen ? (
-          <div className="hub-upload-panel">
-            <textarea
-              className="input"
-              rows={4}
-              style={{ fontFamily: "var(--ff-mono)", fontSize: 12 }}
-              placeholder='{"files":[{"path":"SKILL.md","content":"..."}]}'
-              value={uploadText}
-              onChange={(e) => setUploadText(e.target.value)}
-            />
-            {uploadError ? (
-              <small style={{ color: "var(--danger)", display: "block", marginTop: 6 }}>{uploadError}</small>
-            ) : null}
-            <div style={{ display: "flex", gap: 8 }}>
-              <Button type="button" className="btn btn-primary btn-sm" variant="primary" size="sm" onClick={handleUpload}>
-                <Upload aria-hidden="true" /> 发布 Skill
-              </Button>
-              <Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={() => onUploadOpenChange(false)}>
-                取消
-              </Button>
-            </div>
-          </div>
-        ) : null}
-
-        {/* ── Skill card grid ─────────────────────────────── */}
-        <div className="skill-grid">
-          {filtered.length === 0 ? (
-            <div className="skill-empty">
-              没有匹配的 Skill
-            </div>
-          ) : (
-            filtered.map((skill) => {
-              const action = skillActionLabel(skill);
-              const IconComp = skillIcon(skill.category);
-              const skillAgents = agents.filter((agent) => agent.skills.some((b) => b.skillId === skill.id));
-              const skillAudits = auditEvents.filter((e) => e.skillId === skill.id).slice(0, 3);
-              const open = openDetailId === skill.id;
-              const ver = displayVersion(skill);
-
-              return (
-                <article
-                  key={skill.id}
-                  ref={open ? cardRef : undefined}
-                  className={`skill ${open ? "open" : ""}`}
-                >
-
-                  <div className="skill-top">
-                    <span className="icon-box skill-icon" aria-hidden="true">
-                      <IconComp width={18} height={18} />
-                    </span>
-                    <div>
-                      <div className="skill-name">{skill.name}</div>
-                      <div className="skill-ver">v{ver}</div>
-                    </div>
-                    <span style={{ marginLeft: "auto" }}>{statusPill(skill)}</span>
-                  </div>
-
-                  <div className="skill-meta">
-                    <span className="chip">{sourceLabel(skill.registrySource)}</span>
-                    <span className="chip">{skill.maturity}</span>
-                    {skill.deprecated ? <span className="chip chip--warn">弃用</span> : null}
-                  </div>
-
-                  <div className="skill-desc">{skill.summary || skill.description}</div>
-
-                  <div className="skill-foot">
-                    <span>{compactNumber(skill.downloads)} 下载</span>
-                    <span>★ {skill.rating === null ? "—" : skill.rating.toFixed(1)}</span>
-                    <span className="sp" />
-                    {!skill.installed ? (
-                      skill.versions.length > 0 ? (
-                        <WorkspaceSelect
-                          className="skill-ver-select"
-                          value={installVersionFor(skill)}
-                          onValueChange={(nextValue) => setInstallVersions((prev) => ({ ...prev, [skill.id]: nextValue }))}
-                          aria-label={`${skill.name} 安装版本`}
-                        >
-                          {skill.versions.map((v) => (
-                            <option key={v} value={v}>v{v}</option>
-                          ))}
-                        </WorkspaceSelect>
-                      ) : (
-                        <span className="skill-target">v{displayVersion(skill)}</span>
-                      )
-                    ) : null}
-                    <Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" data-detail onClick={() => setOpenDetailId(open ? null : skill.id)}>
-                      {open ? "收起" : "详情"}
-                    </Button>
-                    {skill.status === "updateAvailable" ? (
-                      <Button type="button" className="btn btn-primary btn-sm" variant="primary" size="sm" onClick={() => onSkillAction(skill, installVersionFor(skill))}>
-                        <Download aria-hidden="true" /> 升级到 {installVersionFor(skill)}
-                      </Button>
-                    ) : (
-                      <Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={() => onSkillAction(skill, installVersionFor(skill))}>
-                        {action.label}
-                      </Button>
-                    )}
-                  </div>
-
-                  {/* Detail popover — absolutely positioned, never reflows the grid */}
-                  {open ? (
-                    <div className="skill-pop">
-                      <div className="detail-h">权限</div>
-                      <div className="mini-list" style={{ marginBottom: 12 }}>
-                        {skill.permissions.length === 0 ? (
-                          <div className="mini" style={{ color: "var(--text-muted)" }}>无声明权限</div>
-                        ) : (
-                          skill.permissions.map((perm) => (
-                            <div className="mini" key={perm}><span className="d" />{perm}</div>
-                          ))
-                        )}
-                      </div>
-                      <div className="detail-h">校验</div>
-                      <div className="mini-list" style={{ marginBottom: 12 }}>
-                        <div className="mini"><span className="d" /> hash {skill.packageSha256 ? `sha256:${skill.packageSha256.slice(0, 8)}…` : "未提供"}</div>
-                        <div className="mini"><span className="d" />{skill.validationErrors.length === 0 ? "校验通过" : `${skill.validationErrors.length} 个校验错误`}</div>
-                      </div>
-                      <div className="detail-h">使用中的 Agent</div>
-                      <div className="mini-list" style={{ marginBottom: 12 }}>
-                        {skillAgents.length === 0 ? (
-                          <div className="mini" style={{ color: "var(--text-muted)" }}>当前没有 Agent 绑定</div>
-                        ) : (
-                          skillAgents.map((agent) => (
-                            <div className="mini" key={agent.id}><span className="d" />{agent.name}</div>
-                          ))
-                        )}
-                      </div>
-                      <div className="detail-h">审计日志</div>
-                      <div className="audit">
-                        {skillAudits.length === 0 ? (
-                          <div className="a" style={{ color: "var(--text-muted)" }}>当前没有审计事件</div>
-                        ) : (
-                          skillAudits.map((ev) => (
-                            <div className="a" key={ev.id}>
-                              <span className="ts">{eventTimeLabel(ev.at)}</span>
-                              {ev.action} · {ev.version || "—"}
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  ) : null}
-                </article>
-              );
-            })
-          )}
-        </div>
       </div>
+      {registryRefreshing ? <p role="status" className="draft-sub">正在同步技能…</p> : null}
+      <div hidden={!uploadOpen}><SkillPublishForm onPublish={onUploadPackage} onClose={() => onUploadOpenChange(false)} /></div>
+      {filtered.length === 0 ? (
+        <div className="collection-empty">
+          <Boxes size={24} aria-hidden="true" />
+          <strong>{skills.length ? "没有匹配的技能" : "暂无技能"}</strong>
+          {skills.length ? <Button variant="outline" size="sm" onClick={() => { setStatus("all"); setSource("all"); setMaturity("all"); }}>清除筛选</Button> : null}
+        </div>
+      ) : (
+        <div className="orbit-resource-grid">
+          {filtered.map(skill => {
+            const Icon = skillIcon(skill.category);
+            const version = installVersionFor(skill);
+            return (
+              <Card size="compact" key={skill.id} className="orbit-resource-card">
+                <CardHeader>
+                  <CardTitle as="h2">
+                    <Button variant="ghost" size="sm" className="orbit-resource-title" onClick={() => setOpenDetailId(skill.id)}>
+                      <Icon size={17} aria-hidden="true" />{skill.name}
+                    </Button>
+                  </CardTitle>
+                  <CardDescription>{sourceLabel(skill.registrySource)} · v{displayVersion(skill)}{skill.deprecated ? " · 已弃用" : ""}</CardDescription>
+                  <CardAction>{statusPill(skill)}</CardAction>
+                </CardHeader>
+                <CardContent className="orbit-resource-description">{skill.summary || skill.description}</CardContent>
+                <CardFooter className="orbit-resource-footer">
+                  <span>{compactNumber(skill.downloads)} 下载{skill.rating === null ? "" : ` · ★ ${skill.rating.toFixed(1)}`}</span>
+                  {!skill.installed && skill.versions.length ? (
+                    <WorkspaceSelect aria-label={`${skill.name} 安装版本`} value={version}
+                      onValueChange={next => setInstallVersions(current => ({ ...current, [skill.id]: next }))}>
+                      {skill.versions.map(item => <option key={item} value={item}>v{item}</option>)}
+                    </WorkspaceSelect>
+                  ) : null}
+                  <Button variant={skill.status === "updateAvailable" ? "primary" : "outline"} size="sm"
+                    onClick={() => onSkillAction(skill, version)}>
+                    {skill.status === "updateAvailable" ? <><Download size={15} />升级到 {version}</> : skillActionLabel(skill).label}
+                  </Button>
+                </CardFooter>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+      <Drawer open={active && Boolean(detail)} onOpenChange={open => { if (!open) setOpenDetailId(null); }}
+        ariaLabel="技能详情" labels={{ close: "关闭技能详情" }} className="orbit-detail-drawer">
+        {detail ? (
+          <>
+            <header className="orbit-drawer-header">
+              <h2>{detail.name}</h2>
+              {statusPill(detail)}
+              <Button variant="ghost" size="icon" aria-label="关闭技能详情" onClick={() => setOpenDetailId(null)}><X size={18} /></Button>
+            </header>
+            <div className="orbit-drawer-body">
+              <p>{detail.description || detail.summary}</p>
+              <dl className="orbit-detail-facts">
+                <dt>版本</dt><dd>{displayVersion(detail)}</dd>
+                <dt>成熟度</dt><dd>{detail.maturity || "未标注"}</dd>
+                <dt>权限</dt><dd>{detail.permissions.join("、") || "无声明权限"}</dd>
+                <dt>校验</dt><dd>{detail.validationErrors.join("；") || "校验通过"}</dd>
+                <dt>SHA-256</dt><dd>{detail.packageSha256 || "未提供"}</dd>
+                <dt>使用中的 Agent</dt><dd>{detailAgents.map(agent => agent.name).join("、") || "暂无绑定"}</dd>
+              </dl>
+              <Card size="compact" className="orbit-drawer-card">
+                <CardHeader><CardTitle as="h3">最近审计</CardTitle></CardHeader>
+                <CardContent>{detailAudits.length ? <ul>{detailAudits.map(event => (
+                  <li key={event.id}>{eventTimeLabel(event.at)} · {event.action} · {event.version || "—"}</li>
+                ))}</ul> : <p>暂无审计事件</p>}</CardContent>
+              </Card>
+            </div>
+          </>
+        ) : null}
+      </Drawer>
     </section>
   );
 }

@@ -18,6 +18,17 @@ vi.mock("react", () => ({
 vi.mock("../../../api/index", () => harness.api);
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
+it("首次打开运行控制台先准备当前草稿，不能进入空定义预览", async () => {
+  harness.values=[];harness.refs=[];
+  const draft = { id: "workflow", name: "当前流程", nodes: [], edges: [] } as unknown as WorkflowDraft;
+  const input = { draft: () => draft, onReset: vi.fn(), onEvent: vi.fn() };
+  function render() { harness.cursor=0;harness.refCursor=0;return useSopRun(input); }
+  await render().show();
+  expect(render().open).toBe(true);
+  expect(render().definition).toEqual(draft);
+  expect(render().mode).toBe("draft");
+});
+
 
 it("从服务端恢复历史 run，取消后旧查询不能回退状态", async () => {
   vi.useFakeTimers(); harness.values = []; harness.refs = [];

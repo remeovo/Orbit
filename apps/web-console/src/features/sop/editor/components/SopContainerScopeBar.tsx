@@ -1,3 +1,4 @@
+import { Button } from "../../../../components/beui/components/motion/button/base";
 import { ArrowLeft, Box, ChevronRight, Workflow } from "lucide-react";
 import type { SopScopeCrumb } from "../sop-subgraph-adapter";
 
@@ -12,9 +13,9 @@ export function SopContainerScopeBar({ crumbs, onNavigate, onExit }: {
   return (
     <nav className={`sop-scope-bar ${nested ? "is-nested" : ""}`} aria-label="流程编辑作用域">
       <div className="sop-scope-context">
-        <button type="button" className="sop-scope-back" disabled={!nested} onClick={onExit} aria-label="返回上层流程">
+        <Button variant="ghost" size="sm" type="button" className="sop-scope-back" disabled={!nested} onClick={onExit} aria-label="返回上层流程">
           <ArrowLeft aria-hidden="true" />
-        </button>
+        </Button>
         <span className="sop-scope-kicker">编辑作用域</span>
         <div className="sop-scope-crumbs">
           {crumbs.map((crumb, index) => {
@@ -22,10 +23,10 @@ export function SopContainerScopeBar({ crumbs, onNavigate, onExit }: {
             return (
               <span key={`${crumb.nodeId ?? "root"}-${index}`} className="sop-scope-crumb">
                 {index > 0 ? <ChevronRight aria-hidden="true" /> : null}
-                <button type="button" aria-current={current ? "page" : undefined} disabled={current} onClick={() => onNavigate(crumb.path)}>
+                <Button variant="ghost" size="sm" type="button" aria-current={current ? "page" : undefined} disabled={current} onClick={() => onNavigate(crumb.path)}>
                   {index === 0 ? <Workflow aria-hidden="true" /> : <Box aria-hidden="true" />}
                   <span>{index === 0 ? "主流程" : crumb.label}</span>
-                </button>
+                </Button>
               </span>
             );
           })}

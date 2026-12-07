@@ -1,3 +1,5 @@
+import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
+import { WorkspaceSelect } from "../../../../components/controls/WorkspaceSelect";
 import { Button } from "../../../../components/beui/components/motion/button/base";
 import { getErrorMessage } from "../../../../lib/errors/error-factory";
 import { Plus, Trash2 } from "lucide-react";
@@ -21,15 +23,15 @@ export function HumanApprovalInspector({ node, onChange, availableVariables }: N
   return (
     <>
       <StageECapabilityNotice type={node.type} />
-      <label className="sop-field"><span>审批方式</span><select value={node.config.policyId} onChange={(event) => updateConfig({ ...node.config, policyId: event.target.value })}>
+      <label className="sop-field"><span>审批方式</span><WorkspaceSelect value={node.config.policyId} onValueChange={selectedValue => updateConfig({ ...node.config, policyId: selectedValue })}>
         {node.config.policyId !== LOCAL_MANUAL_APPROVAL_POLICY_ID ? <option value={node.config.policyId}>原策略：{node.config.policyId || "未配置"}（不可发布）</option> : null}
         <option value={LOCAL_MANUAL_APPROVAL_POLICY_ID}>本地人工确认</option>
-      </select></label>
+      </WorkspaceSelect></label>
       <p className="sop-valid-item warn">在当前运行中确认或拒绝；适用于本地单用户工作台，不配置组织角色或多人审批。</p>
       <div className="sop-field-group-title">审批展示字段</div>
       {node.config.displayFields.map((field, index) => <div className="sop-approval-field-card" key={field.id}>
-        <div className="sop-loop-variable-head"><code>{field.id}</code><button type="button" aria-label={`删除展示字段 ${field.label}`} onClick={() => updateConfig({ ...node.config, displayFields: node.config.displayFields.filter((_, itemIndex) => itemIndex !== index) })}><Trash2 aria-hidden="true" /></button></div>
-        <label className="sop-field"><span>展示标签</span><input value={field.label} onChange={(event) => updateConfig({ ...node.config, displayFields: node.config.displayFields.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item) })} /></label>
+        <div className="sop-loop-variable-head"><code>{field.id}</code><Button variant="ghost" size="sm" type="button" aria-label={`删除展示字段 ${field.label}`} onClick={() => updateConfig({ ...node.config, displayFields: node.config.displayFields.filter((_, itemIndex) => itemIndex !== index) })}><Trash2 aria-hidden="true" /></Button></div>
+        <label className="sop-field"><span>展示标签</span><WorkspaceInput value={field.label} onChange={(event) => updateConfig({ ...node.config, displayFields: node.config.displayFields.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item) })} /></label>
         <TypedValueOrVariableInput label="展示值" value={field.value} dataType="any" variables={availableVariables} onChange={(value) => updateConfig({ ...node.config, displayFields: node.config.displayFields.map((item, itemIndex) => itemIndex === index ? { ...item, value } : item) })} />
       </div>)}
       <Button type="button" className="btn btn-ghost btn-sm sop-add-config" variant="outline" size="sm" onClick={() => updateConfig(appendApprovalDisplayField(node.config))}><Plus aria-hidden="true" />添加展示字段</Button>
@@ -46,9 +48,9 @@ export function HumanApprovalInspector({ node, onChange, availableVariables }: N
         }
       }} /></label>
       {schemaError ? <div className="sop-valid-item err">{schemaError}</div> : null}
-      <label className="sop-field"><span>审批期限（ms，最长 30 天）</span><input type="number" min={1} max={2592000000} value={node.config.deadlineMs} onChange={(event) => updateConfig({ ...node.config, deadlineMs: clampApprovalDeadlineMs(Number(event.target.value)) })} /></label>
+      <label className="sop-field"><span>审批期限（ms，最长 30 天）</span><WorkspaceInput type="number" min={1} max={2592000000} value={node.config.deadlineMs} onChange={(event) => updateConfig({ ...node.config, deadlineMs: clampApprovalDeadlineMs(Number(event.target.value)) })} /></label>
       <div className="sop-info-row"><span className="sop-info-label">约合</span><span className="sop-info-val">{(node.config.deadlineMs / 86400000).toFixed(2)} 天</span></div>
-      <label className="sop-field"><span>超时策略</span><select value={node.config.timeoutPolicy} onChange={(event) => updateConfig({ ...node.config, timeoutPolicy: event.target.value as typeof node.config.timeoutPolicy })}><option value="reject">自动拒绝</option><option value="fail">Workflow 失败</option><option value="error-route">进入 error route</option></select></label>
+      <label className="sop-field"><span>超时策略</span><WorkspaceSelect value={node.config.timeoutPolicy} onValueChange={selectedValue => updateConfig({ ...node.config, timeoutPolicy: selectedValue as typeof node.config.timeoutPolicy })}><option value="reject">自动拒绝</option><option value="fail">Workflow 失败</option><option value="error-route">进入 error route</option></WorkspaceSelect></label>
       <div className="sop-valid-item warn">运行时只暴露脱敏展示数据；resume token、用户凭据与历史决定不会写入 Workflow 定义。</div>
     </>
   );

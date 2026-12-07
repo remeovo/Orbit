@@ -1,3 +1,4 @@
+import { Button } from "../../components/beui/components/motion/button/base";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   addEdge,
@@ -258,7 +259,7 @@ export function WorkflowCanvasPreview({
             <small>研究简报</small>
           </div>
           <div className="wc-panel-controls">
-            <button
+            <Button variant="ghost" size="sm"
               className="wc-icon"
               aria-label="切换图层面板"
               title="图层面板"
@@ -266,8 +267,8 @@ export function WorkflowCanvasPreview({
               onClick={() => setLeftOpen((open) => !open)}
             >
               <PanelLeft size={15} />
-            </button>
-            <button
+            </Button>
+            <Button variant="ghost" size="sm"
               className="wc-icon"
               aria-label="切换节点属性"
               title="节点属性"
@@ -275,7 +276,7 @@ export function WorkflowCanvasPreview({
               onClick={() => setInspectorOpen((open) => !open)}
             >
               <PanelRight size={15} />
-            </button>
+            </Button>
           </div>
           <CanvasFlowSurface
             nodes={nodes}
@@ -300,13 +301,13 @@ export function WorkflowCanvasPreview({
             <div className="wc-notice" role="status">
               <Check size={13} />
               {notice}
-              <button
+              <Button variant="ghost" size="sm"
                 className="wc-icon"
                 aria-label="关闭提示"
                 onClick={() => setNotice("")}
               >
                 <X size={12} />
-              </button>
+              </Button>
             </div>
           )}
           <div className="wc-canvas-hint">

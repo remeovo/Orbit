@@ -4,6 +4,8 @@ import { AgentWorkbench } from "./AgentWorkbench";
 const state = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0, workbench: {} as any }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
+  useEffect: () => {},
+  useRef: (value: unknown) => ({ current: value }),
   useState: (initial: unknown) => {
     const index = state.cursor++;
     if (!(index in state.values)) state.values[index] = initial;

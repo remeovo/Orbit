@@ -119,6 +119,10 @@ export interface PromptInputProps extends Omit<
   onCommand?: (command: string) => void;
   /** Called with the trimmed prompt and selected model on Enter or the send button. */
   onSubmit?: (value: string, model?: string) => void | Promise<void>;
+  /** Whether the current form state allows submission independent of editing. */
+  submitDisabled?: boolean;
+  /** Modifier requirement for the submit shortcut. Defaults to Enter. */
+  submitShortcut?: "enter" | "modifier-enter";
   /** Swaps send for a stop button and blocks new prompts. Default: false */
   loading?: boolean;
   /** Called when the stop button is pressed while loading. */
@@ -150,6 +154,8 @@ export function PromptInput({
   commands = NO_COMMANDS,
   onCommand,
   onSubmit,
+  submitDisabled = false,
+  submitShortcut = "enter",
   loading = false,
   onStop,
   minRows = 2,
@@ -179,7 +185,7 @@ export function PromptInput({
   const currentModel = models.find(
     (option) => option.value === currentModelValue,
   );
-  const canSubmit = Boolean(currentValue.trim()) && !disabled && !loading;
+  const canSubmit = Boolean(currentValue.trim()) && !disabled && !loading && !submitDisabled;
 
   // Slash commands: the word before the caret, when it starts with `/`.
   const [caret, setCaret] = useState(currentValue.length);
@@ -261,7 +267,7 @@ export function PromptInput({
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     const prompt = currentValue.trim();
-    if (!prompt || disabled || loading) return;
+    if (!canSubmit) return;
 
     onSubmit?.(prompt, currentModelValue);
     if (value === undefined) setInternalValue("");
@@ -292,6 +298,7 @@ export function PromptInput({
       event.defaultPrevented ||
       event.key !== "Enter" ||
       event.shiftKey ||
+      (submitShortcut === "modifier-enter" && !event.metaKey && !event.ctrlKey) ||
       event.nativeEvent.isComposing
     ) {
       return;
@@ -422,7 +429,7 @@ export function PromptInput({
         className="scrollbar-hide block w-full resize-none overflow-y-auto bg-transparent px-2 pt-1.5 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/55"
       />
 
-      <div className="mt-1 flex min-h-8 items-center gap-1">
+      <div data-slot="prompt-actions" className="mt-1 flex min-h-8 items-center gap-1">
         {actions.length ? (
           // The library menu: arrow keys and typeahead, a highlight that
           // glides between rows, and no animation when the keyboard opens it.
@@ -471,6 +478,7 @@ export function PromptInput({
             <DropdownMenuTrigger disabled={disabled || loading}>
               <button
                 type="button"
+                data-slot="prompt-model"
                 disabled={disabled || loading}
                 className="inline-flex h-8 min-w-0 max-w-52 items-center gap-1.5 rounded-full px-3 text-xs text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
               >
@@ -513,7 +521,7 @@ export function PromptInput({
           </DropdownMenu>
         ) : null}
 
-        <span className="relative ml-auto flex">
+        <span data-slot="prompt-send" className="relative ml-auto flex">
           <Tooltip content={loading ? t("stop") : t("send")} side="top">
           <Button
             type={loading ? "button" : "submit"}

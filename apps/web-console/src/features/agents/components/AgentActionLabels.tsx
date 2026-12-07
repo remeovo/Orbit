@@ -1,3 +1,4 @@
+import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
 import { Input } from "../../../components/beui/components/motion/input";
 import { Button } from "../../../components/beui/components/motion/button/base";
 import { useState } from "react";
@@ -29,8 +30,7 @@ export function AgentActionLabels({
     setError("");
   }
   return (
-    <details className="ag-section agent-labels">
-      <summary>操作标签 · {value.length}</summary>
+    <WorkspaceDisclosure label={<>操作标签 · {value.length}</>} className="ag-section agent-labels">
       <p className="draft-sub">
         用于描述 Agent 的常见任务，仅作展示，不执行工具或流程。
       </p>
@@ -38,7 +38,7 @@ export function AgentActionLabels({
         {value.map((label, index) => (
           <li key={`${index}-${label}`}>
             <span>{label}</span>
-            <button
+            <Button variant="ghost" size="sm"
               type="button"
               aria-label={`移除标签 ${label}`}
               onClick={() => {
@@ -47,7 +47,7 @@ export function AgentActionLabels({
               }}
             >
               <X size={14} aria-hidden="true" />
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
@@ -84,6 +84,6 @@ export function AgentActionLabels({
           {error}
         </p>
       ) : null}
-    </details>
+    </WorkspaceDisclosure>
   );
 }

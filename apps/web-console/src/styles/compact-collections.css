@@ -1,11 +1,4 @@
 /* 连续列表共用的节奏：工具栏、对象行、右侧说明。 */
-.compact-console .collection-toolbar { display: flex; align-items: center; gap: 10px; padding-bottom: 13px; margin-bottom: 21px; border-bottom: 1px solid var(--border-subtle); }
-.compact-console .collection-filters { display: flex; gap: 6px; flex-wrap: wrap; }
-.compact-console .collection-filters button { display: flex; align-items: center; gap: 8px; padding: 5px 9px; font-size: 12px; border-radius: 8px; color: var(--text-soft); }
-.compact-console .collection-filters button.on { color: var(--text-main); background: var(--surface-hover); font-weight: 550; }
-.compact-console .collection-filters button span { color: var(--text-muted); font: 10px var(--ff-mono); }
-.compact-console .collection-sort { margin-left: auto; }
-.compact-console .collection-sort select { border: 0; padding: 5px; color: var(--text-soft); background: var(--app-bg); font-size: 10px; }
 .compact-console .collection-layout { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 30px; }
 .compact-console .collection-main { min-width: 0; }
 .compact-console .agent-table-wrap { width: 100%; overflow-x: auto; }
@@ -75,9 +68,6 @@
 .compact-console .hub-upload-panel { border-radius: 5px; background: var(--panel-bg-strong); }
 @media (max-width: 1200px) { .compact-console .collection-layout { grid-template-columns: minmax(0, 1fr); } .compact-console .collection-aside { display: none; } .compact-console .skill { grid-template-columns: minmax(200px, 1fr) auto; } .compact-console .skill-meta { grid-column: 1; } .compact-console .skill-foot { grid-column: 2; grid-row: 1 / 4; max-width: 260px; } .compact-console .skill-desc { grid-column: 1; grid-row: 3; } }
 @media (max-width: 760px) {
-  .compact-console .collection-toolbar { gap: 5px; flex-wrap: wrap; }
-  .compact-console .collection-filters { flex: 1 1 100%; gap: 3px; }
-  .compact-console .collection-filters button { font-size: 10px; padding-inline: 7px; }
   .compact-console .compact-agent-table th, .compact-console .compact-agent-table td { padding-inline: 9px; }
   .compact-console .compact-agent-table th:nth-child(2), .compact-console .compact-agent-table td:nth-child(2), .compact-console .compact-agent-table th:nth-child(4), .compact-console .compact-agent-table td:nth-child(4) { display: none; }
   .compact-console .agent-row-name { gap: 8px; }

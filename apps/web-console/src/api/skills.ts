@@ -250,11 +250,14 @@ export async function fetchSkillHubReadiness(): Promise<SkillHubReadiness> {
 /** Installs one local skill through the BFF business API. */
 export async function installSkill(
   skillId: string,
+  version?: string,
 ): Promise<SkillRegistryItem> {
   const response = await requestJson<JsonObject>(
     `/api/skills/${encodeURIComponent(skillId)}/install`,
     {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version }),
     },
   );
   return normalizeSkillRegistryItem(response.skill);

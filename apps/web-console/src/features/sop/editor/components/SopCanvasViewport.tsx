@@ -1,4 +1,5 @@
 import type { WorkflowRunSnapshot } from "@orbit/workflow-core";
+import { useCanvasResizeFit } from "../use-canvas-resize-fit";
 import { projectRunCanvas } from "../../runs/canvas-state";
 import { useEffect, useMemo, useRef } from "react";
 import {
@@ -45,6 +46,7 @@ export function SopCanvasViewport({
 }) {
   const lastCheck = useRef<{ valid: boolean; reason?: string } | null>(null);
   const initialized = useNodesInitialized();
+  const container = useCanvasResizeFit(initialized);
   const didFit = useRef(false);
   const flow = useReactFlow();
   useEffect(() => {
@@ -120,6 +122,7 @@ export function SopCanvasViewport({
   }));
   return (
     <div
+      ref={container}
       className={`sop-canvas ${panMode ? "is-pan-mode" : ""}`}
       onDragOver={readOnly ? undefined : editor.onDragOver}
       onDrop={readOnly ? undefined : editor.onDrop}

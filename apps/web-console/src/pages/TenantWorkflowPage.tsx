@@ -1,3 +1,5 @@
+import { WorkspaceInput } from "../components/controls/WorkspaceInput";
+import { Button } from "../components/beui/components/motion/button/base";
 import { useEffect, useRef, useState } from "react";
 import type { BrowserIdentitySession } from "@orbit/runtime-contracts";
 import type { WorkflowDraft } from "@orbit/workflow-core";
@@ -56,19 +58,19 @@ export function TenantWorkflowPage({ session, onSessionInvalid }: { session: Bro
   const draft = drafts.find((item) => item.id === selected);
   return <main className="tenant-layout">
     <aside aria-label="组织工作流列表">
-      <h1>工作流</h1><button disabled={loading || busy} onClick={() => void reload()}>刷新列表</button>
+      <h1>工作流</h1><Button variant="ghost" size="sm" disabled={loading || busy} onClick={() => void reload()}>刷新列表</Button>
       {loading ? <p role="status">正在读取工作流…</p> : null}
       {!loading && !drafts.length ? <p>当前组织暂无工作流。</p> : null}
-      {drafts.map((item) => <button key={item.id} aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}>{item.name}</button>)}
+      {drafts.map((item) => <Button variant="ghost" size="sm" key={item.id} aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}>{item.name}</Button>)}
     </aside>
     <div>
       {error ? <p className="tenant-error" role="alert">{error}</p> : null}
       {session.permissions.includes("workflow.edit") ? <section className="tenant-card">
         <h2>新建审批工作流</h2><p>准备文本 → 由组织内另一位成员审批 → 完成。发布与审批分别需要授权。</p>
         <form onSubmit={(event) => { event.preventDefault(); void create(); }}>
-          <label>工作流名称<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
+          <label>工作流名称<WorkspaceInput required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
           <label>待审批内容<textarea aria-label="待审批内容" required maxLength={20_000} rows={4} value={text} onChange={(event) => setText(event.target.value)} /></label>
-          <button className="tenant-primary" disabled={busy || loading}>{busy ? "正在创建…" : "创建草稿"}</button>
+          <Button variant="primary" size="sm" type="submit" className="tenant-primary" disabled={busy || loading}>{busy ? "正在创建…" : "创建草稿"}</Button>
         </form>
       </section> : null}
       {draft ? <TenantWorkflowDetail key={`${draft.id}:${draft.revision}`} draft={draft} session={session} onSessionInvalid={onSessionInvalid}

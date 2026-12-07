@@ -8,7 +8,7 @@ vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useState: (initial: unknown) => {
     const index = hooks.cursor++;
-    if (!(index in hooks.values)) hooks.values[index] = initial;
+    if (!(index in hooks.values)) hooks.values[index] = typeof initial === "function" ? initial() : initial;
     return [hooks.values[index], (value: unknown) => { hooks.values[index] = value; }];
   },
 }));

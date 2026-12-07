@@ -1,3 +1,5 @@
+import { WorkspaceInput } from "../../../components/controls/WorkspaceInput";
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { useState } from "react";
 import {
   ArrowRight,
@@ -116,10 +118,10 @@ export function PreviewScenes({
               "对比三个开源 Agent 框架",
               "帮我规划一个研究任务",
             ].map((text) => (
-              <button key={text} type="button" onClick={() => setDraft(text)}>
+              <Button variant="ghost" size="sm" key={text} type="button" onClick={() => setDraft(text)}>
                 {text}
                 <ArrowRight size={14} />
-              </button>
+              </Button>
             ))}
           </div>
         )}
@@ -151,26 +153,26 @@ export function PreviewScenes({
             }}
           />
           <div>
-            <button
+            <Button variant="ghost" size="sm"
               type="button"
               aria-label="了解附件预览"
               onClick={() => setAttachmentHint(!attachmentHint)}
             >
               <Paperclip size={18} />
-            </button>
+            </Button>
             <span>
               {attachmentHint
                 ? "文件上传请使用正式工作台，预览不上传文件。"
                 : "行业研究助手 · 演示模式"}
             </span>
-            <button
+            <Button variant="ghost" size="sm"
               className="chat-send"
               aria-label="发送预览消息"
               type="submit"
               disabled={!draft.trim()}
             >
               <ArrowUp size={18} />
-            </button>
+            </Button>
           </div>
         </form>
       </section>
@@ -185,7 +187,7 @@ export function PreviewScenes({
             <h1>每周行业简报</h1>
             <p>一套流程，从信息收集到内容交付。</p>
           </div>
-          <button
+          <Button variant="ghost" size="sm"
             className="workspace-primary"
             type="button"
             onClick={() => {
@@ -195,7 +197,7 @@ export function PreviewScenes({
           >
             {running ? <Check size={16} /> : <Play size={16} />}
             {running ? "结束演示" : "演示运行"}
-          </button>
+          </Button>
         </div>
         <div className="sop-preview-layout">
           <div className="sop-preview-canvas">
@@ -211,7 +213,7 @@ export function PreviewScenes({
                 <div className="sop-connector">
                   <ChevronRight size={12} />
                 </div>
-                <button
+                <Button variant="ghost" size="sm"
                   type="button"
                   className={`sop-preview-node ${step === index ? "active" : ""} ${running && index < step ? "complete" : ""}`}
                   aria-pressed={step === index}
@@ -225,7 +227,7 @@ export function PreviewScenes({
                     <small>{item.tool}</small>
                   </span>
                   <ChevronRight size={15} />
-                </button>
+                </Button>
               </div>
             ))}
             <span className="sop-end">完成</span>
@@ -248,14 +250,14 @@ export function PreviewScenes({
                 演示运行中 · 当前停在步骤 {step + 1}
               </p>
             )}
-            <button
+            <Button variant="ghost" size="sm"
               type="button"
               className="scene-secondary"
               onClick={() => setStep((step + 1) % steps.length)}
             >
               {step === steps.length - 1 ? "回到第一步" : "查看下一步"}
               <ArrowRight size={14} />
-            </button>
+            </Button>
             <p className="scene-muted">
               流程与运行均为示例，不会调用工具或发布内容。
             </p>
@@ -274,7 +276,7 @@ export function PreviewScenes({
       </div>
       <label className="preview-search skill-search">
         <Search size={17} />
-        <input
+        <WorkspaceInput
           aria-label="搜索技能"
           placeholder="搜索网页、文档、代码等技能"
           value={query}
@@ -303,14 +305,14 @@ export function PreviewScenes({
                 <h2>{item.name}</h2>
                 <p>{item.description}</p>
                 <div>
-                  <button
+                  <Button variant="ghost" size="sm"
                     type="button"
                     className="skill-detail-button"
                     onClick={() => setSelectedSkill(item.id)}
                   >
                     查看详情 <ArrowRight size={14} />
-                  </button>
-                  <button
+                  </Button>
+                  <Button variant="ghost" size="sm"
                     type="button"
                     className={`skill-install ${installed.includes(item.id) ? "installed" : ""}`}
                     onClick={() =>
@@ -329,7 +331,7 @@ export function PreviewScenes({
                     ) : (
                       "添加技能"
                     )}
-                  </button>
+                  </Button>
                 </div>
               </article>
             );
@@ -340,9 +342,9 @@ export function PreviewScenes({
       ) && (
         <div className="preview-empty">
           <h3>没有匹配的技能</h3>
-          <button type="button" onClick={() => onQueryChange("")}>
+          <Button variant="ghost" size="sm" type="button" onClick={() => onQueryChange("")}>
             清除搜索
-          </button>
+          </Button>
         </div>
       )}
       {skill && (
@@ -351,14 +353,14 @@ export function PreviewScenes({
           role="region"
           aria-label="技能详情"
         >
-          <button
+          <Button variant="ghost" size="sm"
             className="skill-close"
             type="button"
             aria-label="关闭技能详情"
             onClick={() => setSelectedSkill(null)}
           >
             <X size={18} />
-          </button>
+          </Button>
           <span className="hero-eyebrow">技能详情 · 官方技能</span>
           <h2>{skill.name}</h2>
           <p>{skill.description}</p>

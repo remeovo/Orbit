@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
 import { Input } from "../../../components/beui/components/motion/input";
 import { Check } from "lucide-react";
@@ -69,7 +70,7 @@ export function AgentIdentityFields({
         <div className="field">
           <label>主题色</label>
           <div className="color-picker">
-            <button
+            <Button variant="ghost" size="sm"
               type="button"
               className={`color-swatch color-swatch--auto ${draft.color === "" ? "is-active" : ""}`}
               aria-pressed={draft.color === ""}
@@ -77,9 +78,9 @@ export function AgentIdentityFields({
               onClick={() => onDraftChange({ ...draft, color: "" })}
             >
               自动
-            </button>
+            </Button>
             {ACCENT_PALETTE.map((c) => (
-              <button
+              <Button variant="ghost" size="sm"
                 key={c.value}
                 type="button"
                 className={`color-swatch ${draft.color === c.value ? "is-active" : ""}`}
@@ -92,7 +93,7 @@ export function AgentIdentityFields({
                 {draft.color === c.value ? (
                   <Check aria-hidden="true" width={14} height={14} />
                 ) : null}
-              </button>
+              </Button>
             ))}
           </div>
           <div className="draft-sub">选择卡片颜色，或使用自动配色。</div>

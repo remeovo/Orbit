@@ -1,3 +1,5 @@
+import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
+import { Button } from "../../../../components/beui/components/motion/button/base";
 import { useState } from "react";
 import { Search, X } from "lucide-react";
 import type { Node } from "@xyflow/react";
@@ -28,17 +30,17 @@ export function SopLayersPanel({
         <strong>
           图层 <small>{nodes.length}</small>
         </strong>
-        <button
+        <Button variant="ghost" size="sm"
           className="sop-float-icon"
           aria-label="关闭图层"
           onClick={onClose}
         >
           <X size={15} />
-        </button>
+        </Button>
       </header>
       <label className="sop-layer-search">
         <Search size={13} />
-        <input
+        <WorkspaceInput
           aria-label="筛选图层"
           placeholder="查找节点"
           value={query}
@@ -50,7 +52,7 @@ export function SopLayersPanel({
           const meta = getSopNodeMeta(node.data.node.type);
           const Icon = meta.icon;
           return (
-            <button
+            <Button variant="ghost" size="sm"
               key={node.id}
               aria-pressed={selectedIds.has(node.id)}
               onClick={() => onSelect(node.id)}
@@ -58,7 +60,7 @@ export function SopLayersPanel({
               <Icon size={14} />
               <span>{node.data.node.label}</span>
               <small>{meta.label}</small>
-            </button>
+            </Button>
           );
         })}
         {visible.length === 0 && <p>没有匹配的节点</p>}

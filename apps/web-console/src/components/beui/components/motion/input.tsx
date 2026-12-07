@@ -50,6 +50,8 @@ export interface InputProps extends Omit<
   defaultValue?: string;
   /** Called with the new text on every edit. */
   onChange?: (value: string) => void;
+  /** Native event for existing forms that use HTML input properties. */
+  onInputChange?: InputHTMLAttributes<HTMLInputElement>["onChange"];
   /** Truthy error triggers a shake, red border and (if a string) a message. */
   error?: string | boolean;
   /** Reserve one message line so validation does not shift nearby content. */
@@ -72,6 +74,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
     value: valueProp,
     defaultValue,
     onChange,
+    onInputChange,
     onFocus,
     onBlur,
     error,
@@ -98,7 +101,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 
   const [focused, setFocused] = useState(false);
 
-  const fieldRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLSpanElement>(null);
 
   const hasError = Boolean(error);
   const errorMessage = typeof error === "string" ? error : null;
@@ -122,7 +125,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   };
 
   return (
-    <div
+    <span
       className={cn("flex flex-col gap-1.5", className, classNames?.root)}
     >
       {label ? (
@@ -137,7 +140,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         </label>
       ) : null}
 
-      <div
+      <span
         ref={fieldRef}
         data-state={
           hasError
@@ -177,7 +180,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           aria-invalid={hasError || undefined}
           aria-describedby={errorMessage ? `${id}-error` : undefined}
           {...rest}
-          onChange={(e) => handleChange(e.target.value)}
+          onChange={(event) => {
+            handleChange(event.target.value);
+            onInputChange?.(event);
+          }}
           onFocus={(event) => {
             setFocused(true);
             onFocus?.(event);
@@ -226,12 +232,12 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
             {rightSlot}
           </span>
         ) : null}
-      </div>
+      </span>
 
-      <div className={reserveErrorLine ? "min-h-4" : "contents"}>
+      <span className={reserveErrorLine ? "min-h-4" : "contents"}>
         <AnimatePresence initial={false}>
           {errorMessage ? (
-            <motion.p
+            <motion.span
               id={`${id}-error`}
               role="alert"
               initial={
@@ -252,10 +258,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
               )}
             >
               {errorMessage}
-            </motion.p>
+            </motion.span>
           ) : null}
         </AnimatePresence>
-      </div>
-    </div>
+      </span>
+    </span>
   );
 });

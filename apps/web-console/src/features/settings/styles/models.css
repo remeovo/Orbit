@@ -25,3 +25,13 @@
 
 .orbit-studio .model-provider-select { display: grid; gap: 8px; }
 .orbit-studio .model-provider-select select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+
+.orbit-studio .model-connection-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.orbit-studio .model-provider-options { max-height: 240px; overflow-y: auto; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--panel-bg); }
+.orbit-studio .model-provider-options button { display: grid; width: 100%; text-align: left; padding: 10px 12px; gap: 4px; border: 0; color: var(--text-main); background: transparent; cursor: pointer; }
+.orbit-studio .model-provider-options button:is(:hover,.is-highlighted) { background: var(--surface-hover); }
+.orbit-studio .model-provider-options button[aria-selected=true] { background: var(--accent-soft); }
+.orbit-studio .model-provider-options button[aria-disabled=true] { color: var(--text-muted); cursor: not-allowed; }
+.orbit-studio .model-provider-options small { color: var(--text-soft); font-size: 12px; }
+.orbit-studio .model-agent-reference { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
+@media(max-width:600px){.orbit-studio .model-connection-heading{align-items:flex-start;flex-wrap:wrap}.orbit-studio .model-connection-actions{flex-wrap:wrap;flex-shrink:1}.orbit-studio .model-dialog-heading{padding:16px}.orbit-studio .model-connection-dialog .model-connection-form{padding:16px}}

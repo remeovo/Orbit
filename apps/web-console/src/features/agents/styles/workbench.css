@@ -8,7 +8,7 @@
 .orbit-studio .field .agent-tool-option, .orbit-studio .agent-tool-option { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; cursor: pointer; }
 .orbit-studio .agent-tool-option input { margin-top: 3px; accent-color: var(--accent); }
 .orbit-studio .agent-tool-option b { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
-.orbit-studio .agent-tool-option small { display: block; color: var(--text-muted); margin-top: 4px; font-size: 11px; line-height: 1.5; }
+.orbit-studio .agent-tool-option small { display: block; color: var(--text-muted); margin-top: 4px; font-size: 12px; line-height: 1.5; }
 .orbit-studio .agent-unavailable-tool, .orbit-studio .agent-action-row, .orbit-studio .agent-run-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
 .orbit-studio .agent-code-input, .orbit-studio .agent-workbench pre { font: 12px/1.7 var(--ff-mono, monospace); }
 .orbit-studio .agent-field-error { color: var(--danger); overflow-wrap: anywhere; font-size: 12px; }
@@ -19,7 +19,7 @@
 .orbit-studio .agent-workbench details { font-size: 12px; margin: 14px 0; }
 .orbit-studio .agent-workbench summary, .orbit-studio .agent-editor-config summary { cursor: pointer; padding: 8px 0; }
 .orbit-studio .agent-version { border-top: 1px solid var(--border-subtle); padding: 8px 0; }
-.orbit-studio .agent-editor-config .agent-save-actions { position: sticky; bottom: 0; z-index: 2; padding: 16px 0; margin-top: 12px; background: var(--app-bg); border-top: 1px solid var(--border-subtle); }
+.orbit-studio .agent-editor-config .agent-save-actions { position: sticky; bottom: 0; z-index: 2; padding: 12px; margin-top: 12px; background: var(--app-bg); border-top: 1px solid var(--border-subtle); }
 .orbit-studio .agent-action-row .input { min-width: 0; flex: 1; }
 .orbit-studio .agent-tool-group { min-width: 0; border: 0; margin: 12px 0; padding: 0; }
 .orbit-studio .agent-tool-group legend { padding: 0; color: var(--text-soft); font-size: 12px; font-weight: 600; }
@@ -40,37 +40,40 @@
 @media (max-width: 600px) { .orbit-studio .ag-detail-head { flex-wrap: wrap; } .orbit-studio .agent-editor-title { min-width: 100px; } }
 
 /* 工作区页签区分编辑、执行与发布；容器级标题高于字段标签。 */
+.orbit-studio .agent-editor-tabs { display: flex; gap: 28px; margin: 0 0 18px; border-bottom: 1px solid var(--border-subtle); }
+.orbit-studio .agent-editor-tabs button { border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-muted); padding: 16px 4px 12px; font-size: 13px; cursor: pointer; }
+.orbit-studio .agent-editor-tabs button[aria-selected="true"] { border-bottom-color: var(--text-main); color: var(--text-main); font-weight: 650; }
 .orbit-studio .agent-editor-layout [hidden] { display: none !important; }
-.orbit-studio .agent-config-card { padding: 24px; margin: 0 0 20px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--panel-bg); min-width: 0; }
-.orbit-studio .agent-config-heading { padding: 0 0 18px; margin: 0 0 20px; border-bottom: 1px solid var(--border-subtle); }
-.orbit-studio .agent-config-heading h2, .orbit-studio .agent-workspace-heading h2 { margin: 0; color: var(--text-main); font-size: 17px; font-weight: 650; line-height: 1.5; }
-.orbit-studio .agent-config-heading p, .orbit-studio .agent-workspace-heading p { margin: 6px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.7; }
-.orbit-studio .agent-config-card .field { margin-bottom: 18px; }
+.orbit-studio .agent-config-card { padding: 24px; margin: 0 0 20px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--panel-bg); min-width: 0; }
+.orbit-studio .agent-config-heading { padding: 0 0 10px; margin: 0 0 14px; border-bottom: 1px solid var(--border-subtle); }
+.orbit-studio .agent-config-heading h2, .orbit-studio .agent-workspace-heading h2 { margin: 0; color: var(--text-main); font-size: 18px; font-weight: 650; line-height: 1.5; }
+.orbit-studio .agent-config-heading p, .orbit-studio .agent-workspace-heading p { margin: 6px 0 0; color: var(--text-muted); font-size: 13px; line-height: 1.7; }
+.orbit-studio .agent-config-card .field { margin-bottom: 14px; }
 .orbit-studio .agent-config-card .field:last-child { margin-bottom: 0; }
-.orbit-studio .agent-config-card .field > label { display: flex; gap: 8px; align-items: baseline; color: var(--text-soft); font-size: 12px; }
-.orbit-studio .agent-required { font-size: 10px; font-weight: 400; color: var(--text-muted); }
-.orbit-studio .agent-display-settings { margin-top: 22px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
-.orbit-studio .agent-display-settings > .workspace-disclosure-trigger { color: var(--text-main); font-size: 12px; font-weight: 550; }
-.orbit-studio .agent-display-settings > .workspace-disclosure-trigger span { color: var(--text-muted); margin-left: 10px; font-size: 11px; font-weight: 400; }
-.orbit-studio .agent-display-settings [role="region"] .field { margin-top: 16px; }
+.orbit-studio .agent-config-card .field > label { display: flex; gap: 8px; align-items: baseline; color: var(--text-soft); font-size: 13px; }
+.orbit-studio .agent-required { font-size: 12px; font-weight: 400; color: var(--text-muted); }
+.orbit-studio .agent-display-settings { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+.orbit-studio .agent-display-settings > summary { color: var(--text-main); font-size: 12px; font-weight: 550; }
+.orbit-studio .agent-display-settings > summary span { color: var(--text-muted); margin-left: 10px; font-size: 12px; font-weight: 400; }
+.orbit-studio .agent-display-settings > .field { margin-top: 16px; }
 .orbit-studio .agent-display-settings .agent-labels { border: 0; border-top: 1px solid var(--border-subtle); border-radius: 0; margin: 0; padding: 12px 0 0; background: none; }
-.orbit-studio .agent-config-card .agent-capabilities, .orbit-studio .agent-skill-fields { border: 1px solid var(--border-subtle); padding: 8px 14px; border-radius: 6px; margin-top: 12px; background: var(--composer-bg); }
+.orbit-studio .agent-config-card .agent-capabilities, .orbit-studio .agent-skill-fields { border: 1px solid var(--border-subtle); padding: 8px 14px; border-radius: 10px; margin-top: 12px; background: var(--composer-bg); }
 .orbit-studio .agent-skill-fields > .field { margin-top: 12px; }
-.orbit-studio .agent-model-empty { margin: 14px 0 0; padding: 10px 12px; color: var(--text-soft); background: var(--composer-bg); border-left: 2px solid var(--border-strong); font-size: 12px; line-height: 1.7; }
+.orbit-studio .agent-model-empty { margin: 14px 0 0; padding: 10px 12px; color: var(--text-soft); background: var(--composer-bg); border-left: 2px solid var(--border-strong); font-size: 13px; line-height: 1.7; }
 .orbit-studio .agent-config-card .ag-actions { padding-top: 12px; background: transparent; }
-.orbit-studio .agent-workspace-heading { margin-bottom: 24px; }
-.orbit-studio .agent-test-layout { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 24px; align-items: start; }
-.orbit-studio .agent-test-inputs, .orbit-studio .agent-test-result { padding: 22px; border: 1px solid var(--border-subtle); background: var(--panel-bg); border-radius: 10px; min-width: 0; margin: 0; }
+.orbit-studio .agent-workspace-heading { margin-bottom: 16px; }
+.orbit-studio .agent-test-layout { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 20px; align-items: start; }
+.orbit-studio .agent-test-inputs, .orbit-studio .agent-test-result { padding: 24px; border: 1px solid var(--border-subtle); background: var(--panel-bg); border-radius: 16px; min-width: 0; margin: 0; }
 .orbit-studio .agent-version-panel { max-width: none; }
 @media (max-width: 900px) { .orbit-studio .agent-test-layout { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 600px) { .orbit-studio .agent-config-card { padding: 18px; } .orbit-studio .agent-display-settings > .workspace-disclosure-trigger span { display: block; margin: 4px 0 0; } }
-.orbit-studio .agent-editor-config { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: stretch; }
+@media (max-width: 600px) { .orbit-studio :is(.agent-config-card,.agent-test-inputs,.agent-test-result) { padding: 18px; } .orbit-studio .agent-display-settings > summary span { display: block; margin: 4px 0 0; } }
+.orbit-studio .agent-editor-config { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .orbit-studio .agent-editor-config > .agent-config-card { margin-bottom: 0; }
 .orbit-studio .agent-advanced-card, .orbit-studio .agent-editor-config > .agent-save-actions { grid-column: 1 / -1; }
 @media (max-width: 900px) { .orbit-studio .agent-editor-config { grid-template-columns: minmax(0, 1fr); } }
 
 .orbit-studio .json-toolbar { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
-.orbit-studio .json-toolbar button { padding: 5px 9px; border: 1px solid var(--border-subtle); border-radius: 5px; background: var(--composer-bg); color: var(--text-soft); font-size: 11px; cursor: pointer; }
+.orbit-studio .json-toolbar button { padding: 7px 10px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--composer-bg); color: var(--text-soft); font-size: 12px; cursor: pointer; }
 .orbit-studio .json-toolbar button:hover { background: var(--surface-hover); color: var(--text-main); }
 .orbit-studio .agent-json-input textarea { resize: vertical; tab-size: 2; }
 .orbit-studio .agent-json-result { margin-top: 20px; border-top: 1px solid var(--border-subtle); padding-top: 14px; }
@@ -82,3 +85,37 @@
 .orbit-studio .agent-workbench .json-string { margin: 0; font: 13px/1.8 var(--ff-sans, sans-serif); white-space: pre-wrap; }
 .orbit-studio .json-entry .json-branch { margin: 0; }
 .orbit-studio .json-scalar { color: var(--text-soft); font-size: 12px; }
+
+.orbit-studio .agent-text-result { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.85; margin: 16px 0; }
+.orbit-studio .agent-json-input textarea { min-height: 120px; max-height: 40dvh; }
+.orbit-studio .agent-test-inputs .ag-actions { padding-top: 8px; }
+
+/* 封装库自带的横向滚动保留，避免旧工作区的栅格规则参与页签布局。 */
+.orbit-studio .agent-editor-tablist {
+  display: flex;
+  flex-flow: row nowrap;
+  width: max-content;
+  min-height: 0;
+  gap: 14px;
+  padding: 0;
+  background: transparent;
+}
+.orbit-studio .agent-editor-tablist button { flex-shrink: 0; }
+
+.orbit-studio .agent-editor-config .agent-save-actions {
+  position: static;
+  z-index: auto;
+  margin-top: 0;
+}
+.orbit-studio .agent-config-card:has(.workspace-select [aria-expanded="true"]) {
+  position: relative;
+  z-index: 3;
+}
+.orbit-studio .agent-config-card .workspace-select-trigger {
+  border-radius: 8px;
+}
+@container workspace (max-width: 710px) {
+  .orbit-studio .agent-editor-config,
+  .orbit-studio .agent-test-layout { grid-template-columns: minmax(0, 1fr); }
+  .orbit-studio .agent-config-card { padding: 18px; }
+}

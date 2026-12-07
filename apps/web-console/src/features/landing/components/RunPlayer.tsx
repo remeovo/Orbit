@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { advance, snapshot, stages, timeLabel } from "../player-model";
 
@@ -190,7 +191,7 @@ export function RunPlayer() {
             </div>
             <div className="stage-tabs" role="tablist" aria-label="运行节点">
               {stages.map((item, index) => (
-                <button
+                <Button variant="ghost" size="sm"
                   key={item.title}
                   type="button"
                   ref={(element) => {
@@ -218,7 +219,7 @@ export function RunPlayer() {
                   </span>
                   <b>{item.title}</b>
                   <time className="mono">{timeLabel(item.start)}</time>
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -265,15 +266,15 @@ export function RunPlayer() {
               <div className="player-controls">
                 {timecode === 9 ? (
                   <>
-                    <button className="button primary resume" onClick={play}>
+                    <Button variant="ghost" size="sm" className="button primary resume" onClick={play}>
                       继续运行 →
-                    </button>
-                    <button className="button secondary back" onClick={() => jump(6)}>
+                    </Button>
+                    <Button variant="ghost" size="sm" className="button secondary back" onClick={() => jump(6)}>
                       退回上一步
-                    </button>
+                    </Button>
                   </>
                 ) : (
-                  <button
+                  <Button variant="ghost" size="sm"
                     className="button primary toggle"
                     onClick={() => {
                       if (playing) setPlaying(false);
@@ -281,10 +282,10 @@ export function RunPlayer() {
                     }}
                   >
                     {playing ? "Ⅱ 暂停" : timecode === 12 ? "▷ 再看一次" : "▷ 播放"}
-                  </button>
+                  </Button>
                 )}
                 {timecode === 12 && (
-                  <button
+                  <Button variant="ghost" size="sm"
                     className="button secondary replay"
                     onClick={() => {
                       setTimecode(0);
@@ -293,7 +294,7 @@ export function RunPlayer() {
                     }}
                   >
                     ↻ 重播
-                  </button>
+                  </Button>
                 )}
               </div>
               <p className="run-context mono">仅演示本次运行，不调用模型或外部工具</p>

@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { Check, ChevronRight, CircleCheck, X } from "lucide-react";
 
 const exampleSteps = [
@@ -26,9 +27,9 @@ export function CanvasRunExample({ onClose }: { onClose: () => void }) {
           运行记录
         </strong>
         <span>示例记录 · 未调用模型</span>
-        <button className="wc-icon" aria-label="关闭运行记录" onClick={onClose}>
+        <Button variant="ghost" size="sm" className="wc-icon" aria-label="关闭运行记录" onClick={onClose}>
           <X size={14} />
-        </button>
+        </Button>
       </div>
       <div className="wc-run-summary">
         <span>

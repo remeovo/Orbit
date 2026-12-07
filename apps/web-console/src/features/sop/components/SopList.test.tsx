@@ -4,10 +4,14 @@ import { SopList } from "./SopList";
 import { appendSopNode, createSopDraft } from "../lib/sop-store";
 
 const state = vi.hoisted(() => ({ filter: "all" }));
-vi.mock("react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("react")>()),
-  useState: () => [state.filter, vi.fn()],
-}));
+vi.mock("react", async (importOriginal) => {
+  const react = await importOriginal<typeof import("react")>();
+  return {
+    ...react,
+    useState: (initial: unknown) =>
+      react.useState(initial === "all" ? state.filter : initial),
+  };
+});
 
 const drafts = [
   appendSopNode(createSopDraft("Agent 流程"), "agent", { x: 0, y: 200 }),
@@ -25,7 +29,7 @@ describe("工作流 AI 节点筛选", () => {
   it("统计 Agent 和 LLM 流程，并在卡片上显示 AI 节点数量", () => {
     const html = render();
     expect(html).toContain('含 AI 节点<span class="c">2</span>');
-    expect(html.match(/class="chip">1 AI/g)).toHaveLength(2);
+    expect(html.match(/ · 1 个 AI 节点/g)).toHaveLength(2);
   });
 
   it("筛选时同时保留 Agent 和 LLM 流程", () => {

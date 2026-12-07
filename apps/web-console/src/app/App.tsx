@@ -1,25 +1,24 @@
+import { AgentEditor, type AgentEditorProps } from "../features/agents/components/AgentEditor";
+import { AgentBuilderDialog } from "../features/agent-builder/AgentBuilderDialog";
+import { ChatAgentDrawer } from "../features/chat/components/ChatAgentDrawer";
+import { fetchAgents, type AgentProfile } from "../api/index";
 import { ErrorNotice } from "../components/feedback/ErrorNotice";
 import { getErrorMessage } from "../lib/errors/error-factory";
-import { lazy, Suspense, useEffect, useState } from "react";
-import {
-  appRouteFromPathname,
-  appRoutePath,
-  type AppRoute,
-} from "./app-route";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   settingsSectionFromHash,
   type SettingsSection,
 } from "../features/settings/lib/settings-route";
 import type { AppView } from "./types";
-import { streamLabel } from "../features/chat/lib/chat-format";
 import { useChat } from "../features/chat/hooks/use-chat";
 import { useAgents } from "../features/agents/hooks/use-agents";
 import { useSkills } from "../features/skills/hooks/use-skills";
 import { useProfile } from "../features/settings/hooks/use-profile";
-import { LandingPage } from "../pages/LandingPage";
 import { AppSidebar } from "../components/layout/AppSidebar";
+import { ChatApp } from "../components/beui/components/agents/chat-app";
+import { WorkspaceSidebarTrigger } from "../components/layout/WorkspaceSidebarTrigger";
 import { WorkspaceTopBar } from "../components/layout/WorkspaceTopBar";
-import { AnimatedSidebarInset, AnimatedSidebarProvider } from "../components/beui/components/motion/animated-sidebar";
+import { AnimatedSidebarInset } from "../components/beui/components/motion/animated-sidebar";
 import { AgentView } from "../pages/AgentView";
 import { SkillsView } from "../pages/SkillsView";
 import { SopBuilderView } from "../pages/SopBuilderView";
@@ -33,17 +32,21 @@ export function App() {
     typeof window === "undefined"
       ? null
       : settingsSectionFromHash(window.location.hash);
-  const [route, setRoute] = useState<AppRoute>(() =>
-    typeof window === "undefined"
-      ? "workspace"
-      : appRouteFromPathname(window.location.pathname),
-  );
   const [view, setView] = useState<AppView>(
-    initialSettingsSection ? "settings" : "agent",
+    initialSettingsSection ? "settings" : "chat",
   );
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialSettingsSection ?? "profile",
   );
+  const [requestedAgentId, setRequestedAgentId] = useState<string | null>(null);
+  const [agentCreating, setAgentCreating] = useState(false);
+  const viewScroller = useRef<HTMLDivElement>(null);
+  useEffect(() => { viewScroller.current?.scrollTo({ top: 0 }); }, [view, agentCreating]);
+  const [builderMode, setBuilderMode] = useState<"closed" | "active" | "parked">("closed");
+  const [chatAgentId, setChatAgentId] = useState("");
+  const [configTarget, setConfigTarget] = useState<"manual" | "orbit" | { agentId: string } | null>(null);
+  const [agentRequest, setAgentRequest] = useState<string>();
+  const [workflowRequest, setWorkflowRequest] = useState<string>();
   const [topQuery, setTopQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const {
@@ -61,7 +64,6 @@ export function App() {
   const {
     agents,
     activeAgent,
-    activeAgentId,
     agentDraft,
     isNewAgentDraft,
     agentSaving,
@@ -76,11 +78,10 @@ export function App() {
     handleSaveAgent,
     handleDeleteAgent,
     discardAgentDraft,
-  } = useAgents(() => setView("agent"));
+  } = useAgents();
   const {
     health,
     sessions,
-    visibleSessions,
     sessionGroups,
     activeSession,
     activeSessionId,
@@ -89,15 +90,18 @@ export function App() {
     setLoadState,
     streamState,
     isBusy,
+    sending,
+    stop,
+    notice,
     sessionSwitchLocked,
     textareaRef,
     refreshHealth,
     refreshSessions,
-    handleCreateSession,
+    startNewChat,
+    loadState,
     selectSession,
     sendDraft,
-    handleComposerKeyDown,
-  } = useChat(activeAgent, () => navigate("chat"), setError);
+  } = useChat(() => navigate("chat"), setError);
   const {
     profile,
     profileDraft,
@@ -118,7 +122,7 @@ export function App() {
     const skillsResult = refreshSkills();
     const runtimeResultsPromise = Promise.allSettled([
       refreshHealth(),
-      refreshSessions(true),
+      refreshSessions(),
     ]);
     const businessResultsPromise = Promise.allSettled([
       profileResult,
@@ -154,15 +158,6 @@ export function App() {
     setTopQuery("");
     setSettingsSection(section);
     setView("settings");
-    setRoute("workspace");
-    if (window.location.pathname !== appRoutePath("workspace")) {
-      window.history.pushState(
-        "",
-        document.title,
-        `${appRoutePath("workspace")}#settings/${section}`,
-      );
-      return;
-    }
     window.location.hash = `settings/${section}`;
   }
 
@@ -182,24 +177,6 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    function handlePopState(): void {
-      const nextRoute = appRouteFromPathname(window.location.pathname);
-      setRoute(nextRoute);
-      if (nextRoute === "workspace") {
-        const nextSection = settingsSectionFromHash(window.location.hash);
-        if (nextSection) {
-          setSettingsSection(nextSection);
-          setView("settings");
-          return;
-        }
-        setView((current) => (current === "settings" ? "chat" : current));
-      }
-    }
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
-
-  useEffect(() => {
     function handleHashChange(): void {
       const nextSection = settingsSectionFromHash(window.location.hash);
       if (nextSection) {
@@ -210,120 +187,199 @@ export function App() {
       setView((current) => (current === "settings" ? "chat" : current));
     }
     window.addEventListener("hashchange", handleHashChange);
-    return () => window.removeEventListener("hashchange", handleHashChange);
+    window.addEventListener("popstate", handleHashChange);
+    return () => {
+      window.removeEventListener("hashchange", handleHashChange);
+      window.removeEventListener("popstate", handleHashChange);
+    };
   }, []);
 
   function navigate(view: AppView): void {
     setView(view);
+    setAgentCreating(false);
+    setConfigTarget(null);
+    setRequestedAgentId(null);
     setTopQuery("");
     if (window.location.hash.startsWith("#settings")) {
       window.history.pushState("", document.title, window.location.pathname + window.location.search);
     }
   }
 
-  const topMeta: Record<AppView, { title: string; status?: string; search?: string; primary?: string; action?: () => void }> = {
-    chat: {
-      title: activeSession?.agent ? `与 ${activeSession.agent.name} 对话` : "对话",
-      status: streamLabel(streamState),
-      primary: "新建会话",
-      action: () => void handleCreateSession(),
+  function openChatTask(task: "agent" | "builder", requirement: string) {
+    const input = requirement.trim();
+    if (task === "agent") {
+      setAgentRequest(input);
+      setBuilderMode("active");
+    } else {
+      setWorkflowRequest(input);
+      navigate("builder");
+    }
+  }
+
+  function openChatConfig(agent: AgentProfile | null) {
+    if (agent) selectAgent(agent);
+    setConfigTarget(agent ? { agentId: agent.id } : "orbit");
+  }
+
+  async function openBuiltAgent(id: string) {
+    const saved = (await fetchAgents()).find(agent => agent.id === id);
+    if (!saved) throw new Error("找不到刚保存的 Agent。");
+    await refreshAgentsSafely();
+    setChatAgentId(id);
+    setBuilderMode("parked");
+    openChatConfig(saved);
+  }
+
+  const editingAgent = configTarget && typeof configTarget === "object" && activeAgent?.id === configTarget.agentId
+    ? activeAgent
+    : null;
+  const editConfiguration = Boolean(editingAgent || (configTarget === "manual" && isNewAgentDraft));
+
+  const agentEditor: Omit<AgentEditorProps, "activeAgent" | "onBack" | "onTestStatus"> = {
+    draft: agentDraft,
+    isNewDraft: isNewAgentDraft,
+    saving: agentSaving,
+    error: agentError,
+    installedSkills,
+    skillPreflight: agentSkillPreflight,
+    skillPreflightLoading: agentSkillPreflightLoading,
+    onDraftChange: handleAgentDraftChange,
+    onResolveAgentSkills: () => void handleResolveAgentSkills(),
+    onSaveAgent: handleSaveAgent,
+    onDiscardDraft: discardAgentDraft,
+    onDeleteAgent: agent => {
+      void handleDeleteAgent(agent).then(deleted => {
+        if (!deleted) return;
+        setConfigTarget(null);
+        setChatAgentId(current => current === agent.id ? "" : current);
+      });
     },
+    onRefresh: () => void refreshAgentsSafely(),
+  };
+
+  const topMeta: Record<AppView, { title: string; search?: string }> = {
+    chat: { title: "对话" },
     agent: {
-      title: "Agent",
-      search: "搜索 Agent…",
-      primary: "新建 Agent",
-      action: handleCreateAgent,
+      title: agentCreating ? "新建 Agent" : "Agent",
+      search: agentCreating ? undefined : "搜索 Agent…",
     },
     skills: {
-      title: "技能",
+      title: "Skills",
       search: "搜索技能…",
-      primary: "上传技能包",
-      action: () => setSkillUploadOpen(true),
     },
-    builder: { title: "工作流", search: "搜索工作流…" },
+    builder: { title: "Workflow", search: "搜索工作流…" },
     settings: { title: "设置" },
   };
 
-  if (route === "landing") {
-    return <LandingPage />;
-  }
-
   return (
     <div className="orbit-studio compact-console">
-      <AnimatedSidebarProvider className="workspace-frame h-full min-h-0" labels={{ toggle: "切换侧栏", close: "关闭侧栏" }}>
+      <ChatApp sidebarWidth="var(--workspace-sidebar-width, 256px)" className="workspace-frame h-full border-foreground/[0.08]" labels={{ toggle: "切换侧栏", close: "关闭侧栏" }}>
         <AppSidebar
-          view={view}
-          settingsSection={settingsSection}
-          health={health}
+          current={view}
+          theme={theme}
+          onNavigate={navigate}
+          onSettings={() => openSettings("profile")}
+          onThemeToggle={handleThemeToggle}
+          newChatDisabled={sessionSwitchLocked}
           sessionGroups={sessionGroups}
           activeSessionId={view === "chat" ? activeSessionId : null}
-          profile={profile}
-          theme={theme}
-          onThemeToggle={handleThemeToggle}
-          onNavigate={navigate}
-          onOpenSettings={openSettings}
-          onSelectSession={selectSession}
+          onNewChat={() => { setBuilderMode(mode => mode === "closed" ? mode : "parked"); setChatAgentId(""); startNewChat(); }}
+          onSelectSession={id => { setBuilderMode(mode => mode === "closed" ? mode : "parked"); selectSession(id); }}
         />
-        <AnimatedSidebarInset className="workspace-main min-h-0">
-          <WorkspaceTopBar
+        <AnimatedSidebarInset className="workspace-main min-h-0 bg-background">
+          {view === "chat" ? null : <WorkspaceTopBar
             title={topMeta[view].title}
-            status={topMeta[view].status}
-            primary={topMeta[view].primary}
-            primaryDisabled={view === "chat" && sessionSwitchLocked}
             searchPlaceholder={topMeta[view].search}
             query={topQuery}
             onQueryChange={setTopQuery}
-            onPrimary={topMeta[view].action}
-          />
-          <div className="view">
+          />}
+          <div className={view === "chat" ? "view workspace-chat-view" : "view"} ref={viewScroller}>
             {error && view !== "chat" && !(view === "agent" && error === agentError) ? (
               <ErrorNotice message={error} onRetry={() => void bootstrap()} />
             ) : null}
-            {view === "chat" ? (
+            {view === "chat" && builderMode !== "active" ? (
               <Suspense fallback={<p role="status">正在加载对话…</p>}>
                 <ChatView
-                  activeAgent={activeAgent}
+                  agents={agents}
+                  selectedAgentId={chatAgentId}
+                  onConfig={openChatConfig}
+                  sending={sending}
+                  onStop={stop}
+                  notice={notice}
                   activeSession={activeSession}
                   activeSessionId={activeSessionId}
-                  messages={activeSession?.messages ?? []}
                   draft={draft}
                   isBusy={isBusy}
-                  sessionSwitchLocked={sessionSwitchLocked}
+                  loading={loadState === "loading"}
                   error={error}
-                  streamState={streamState}
-                  health={health}
                   textareaRef={textareaRef}
                   onDraftChange={setDraft}
-                  onSend={() => void sendDraft()}
-                  onComposerKeyDown={handleComposerKeyDown}
-                  onCreateSession={() => void handleCreateSession()}
+                  onSend={sendDraft}
+                  onTask={openChatTask}
                   onBootstrap={() => void bootstrap()}
                 />
               </Suspense>
             ) : null}
+            {builderMode !== "closed" ? (
+              <div className="home-agent-builder" hidden={view !== "chat" || builderMode !== "active"}>
+                <AgentBuilderDialog inline sidebarTrigger={<WorkspaceSidebarTrigger />} active={view === "chat" && builderMode === "active"} chatRequest={agentRequest} onConsumeChatRequest={() => setAgentRequest(undefined)}
+                  onClose={() => setBuilderMode("closed")} onManual={() => { handleCreateAgent(); setConfigTarget("manual"); }} onApplied={refreshAgentsSafely} onOpenAgent={openBuiltAgent} />
+              </div>
+            ) : null}
+            <ChatAgentDrawer open={view === "chat" && (configTarget === "orbit" || editConfiguration)} health={health}
+              onClose={() => setConfigTarget(null)} onModels={() => { setConfigTarget(null); openSettings("models"); }}
+              editor={editConfiguration ? {
+                ...agentEditor,
+                activeAgent: editingAgent,
+                onSaveAgent: async () => {
+                  const saved = await handleSaveAgent();
+                  if (saved && isNewAgentDraft) {
+                    setChatAgentId(saved.id);
+                    setBuilderMode("parked");
+                    setConfigTarget({ agentId: saved.id });
+                  }
+                  return saved;
+                },
+              } : undefined}
+            />
+            {view === "agent" && agentCreating ? (
+              <section className="view-pad" aria-label="新建 Agent">
+                <AgentEditor {...agentEditor} activeAgent={null}
+                  backLabel="返回 Agent 列表"
+                  onBack={() => setAgentCreating(false)}
+                  onTestStatus={() => {}}
+                  onSaveAgent={async () => {
+                    const saved = await handleSaveAgent();
+                    if (saved) {
+                      setAgentCreating(false);
+                      setTopQuery("");
+                      setRequestedAgentId(saved.id);
+                    }
+                    return saved;
+                  }}
+                />
+              </section>
+            ) : null}
             <AgentView
-              active={view === "agent"}
+              onCreate={() => {
+                handleCreateAgent();
+                setRequestedAgentId(null);
+                setAgentCreating(true);
+              }}
+              requestedAgentId={requestedAgentId}
+              onCloseRequestedAgent={() => setRequestedAgentId(null)}
+              onChat={agent => {
+                if (sessionSwitchLocked) return;
+                startNewChat();
+                setBuilderMode(mode => mode === "closed" ? mode : "parked");
+                setChatAgentId(agent.id);
+              }}
+              active={view === "agent" && !agentCreating}
               agents={agents}
               query={topQuery}
-              onClearQuery={() => setTopQuery("")}
-              sessions={visibleSessions}
-              activeAgentId={activeAgentId}
-              onSelectAgent={selectAgent}
-              draft={agentDraft}
-              activeAgent={activeAgent}
-              isNewDraft={isNewAgentDraft}
               error={agentError}
-              saving={agentSaving}
-              installedSkills={installedSkills}
-              skillPreflight={agentSkillPreflight}
-              skillPreflightLoading={agentSkillPreflightLoading}
-              onDraftChange={handleAgentDraftChange}
-              onResolveAgentSkills={() => void handleResolveAgentSkills()}
-              onSaveAgent={handleSaveAgent}
-              onDiscardDraft={discardAgentDraft}
-              onDeleteAgent={(agent) => void handleDeleteAgent(agent)}
-              onNewAgent={() => void handleCreateAgent()}
-              onRefresh={() => void refreshAgentsSafely(true)}
+              onClearQuery={() => setTopQuery("")}
+              onRefresh={() => refreshAgentsSafely(true)}
             />
             <SkillsView
               active={view === "skills"}
@@ -334,12 +390,18 @@ export function App() {
               registryRefreshing={skillRegistryRefreshing}
               uploadOpen={skillUploadOpen}
               onUploadOpenChange={setSkillUploadOpen}
-              onSkillAction={(skill) => void handleSkillAction(skill)}
-              onUploadPackage={(input) => void handleUploadSkillPackage(input)}
+              onSkillAction={(skill, version) => void handleSkillAction(skill, version)}
+              onUploadPackage={handleUploadSkillPackage}
               onRefreshRegistry={() => void handleRefreshSkillRegistry()}
             />
-            <SopBuilderView active={view === "builder"} query={topQuery} theme={theme} onThemeToggle={handleThemeToggle} />
+            <SopBuilderView chatRequest={workflowRequest} onConsumeChatRequest={() => setWorkflowRequest(undefined)} active={view === "builder"} query={topQuery} theme={theme} onThemeToggle={handleThemeToggle} />
             <SettingsView
+              onOpenAgent={id => {
+                const agent = agents.find(item => item.id === id);
+                if (!agent) return;
+                navigate("agent");
+                setRequestedAgentId(id);
+              }}
               active={view === "settings"}
               activeSection={settingsSection}
               health={health}
@@ -359,7 +421,7 @@ export function App() {
             />
           </div>
         </AnimatedSidebarInset>
-      </AnimatedSidebarProvider>
+      </ChatApp>
     </div>
   );
 }

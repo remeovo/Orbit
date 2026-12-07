@@ -28,7 +28,9 @@ export function SettingsView({
   onSectionChange,
   onToggleProfileEdit,
   onThemeToggle,
+  onOpenAgent,
 }: {
+  onOpenAgent?: (id: string) => void;
   active: boolean;
   activeSection: SettingsSection;
   health: HealthStatus | null;
@@ -60,7 +62,7 @@ export function SettingsView({
     <section className={`view-pad ${active ? "" : "view-hide"}`} data-view="settings">
       <div className="set">
         <Tabs value={activeSection} onValueChange={onSectionChange} variant="underline">
-          <TabsList className="workspace-tabs" aria-label="设置分类">
+          <TabsList className="settings-tab-list" aria-label="设置分类">
             {navItems.map(({ section, label, icon: Icon }) => (
               <TabsTrigger key={section} value={section} icon={<Icon size={16} aria-hidden="true" />} id={`settings-tab-${section}`} aria-controls="settings-panel">
                 {label}
@@ -143,12 +145,12 @@ export function SettingsView({
                   <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>深色 / 浅色</div>
                 </div>
                 <div className="seg">
-                  <button className={theme === "dark" ? "on" : ""} onClick={() => theme !== "dark" && onThemeToggle()}>
+                  <Button variant="ghost" size="sm" className={theme === "dark" ? "on" : ""} onClick={() => theme !== "dark" && onThemeToggle()}>
                     深色
-                  </button>
-                  <button className={theme === "light" ? "on" : ""} onClick={() => theme !== "light" && onThemeToggle()}>
+                  </Button>
+                  <Button variant="ghost" size="sm" className={theme === "light" ? "on" : ""} onClick={() => theme !== "light" && onThemeToggle()}>
                     浅色
-                  </button>
+                  </Button>
                 </div>
               </div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderBottom: "1px solid var(--border-subtle)" }}>
@@ -157,12 +159,12 @@ export function SettingsView({
                   <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>显示语言</div>
                 </div>
                 <div className="seg">
-                  <button className={language === "中文" ? "on" : ""} onClick={() => setLanguage("中文")}>
+                  <Button variant="ghost" size="sm" className={language === "中文" ? "on" : ""} onClick={() => setLanguage("中文")}>
                     中文
-                  </button>
-                  <button className={language === "EN" ? "on" : ""} onClick={() => setLanguage("EN")}>
+                  </Button>
+                  <Button variant="ghost" size="sm" className={language === "EN" ? "on" : ""} onClick={() => setLanguage("EN")}>
                     EN
-                  </button>
+                  </Button>
                 </div>
               </div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0" }}>
@@ -175,7 +177,7 @@ export function SettingsView({
             </div>
           ) : null}
 
-          {activeSection === "models" ? <ModelConnectionsPanel /> : null}
+          {activeSection === "models" ? <ModelConnectionsPanel onOpenAgent={onOpenAgent} /> : null}
           {activeSection === "system" ? (
             <div className="set-card">
               <div className="kv">

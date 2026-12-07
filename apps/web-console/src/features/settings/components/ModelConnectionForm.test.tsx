@@ -18,6 +18,8 @@ vi.mock("../hooks/use-model-providers", () => ({ useModelProviders: vi.fn() }));
 const hooks = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
+  useEffect: () => {},
+  useRef: (value: unknown) => ({ current: value }),
   useState: (initial: unknown) => {
     const index = hooks.cursor++;
     if (!(index in hooks.values)) hooks.values[index] = initial;

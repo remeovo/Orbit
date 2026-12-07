@@ -25,6 +25,7 @@ function find(element: any, key: string, value: string): any {
     if (found) return found;
   }
 }
+vi.mock("../../../api/index", () => ({ fetchAgents: vi.fn().mockResolvedValue([]) }));
 const connection = { id: "qa", reference: "connection:qa", name: "QA", provider: "openai-compatible", modelId: "qa", createdAt: 1, hasApiKey: false };
 const catalog = { connections: [connection], deletedConnections: [], configuredModels: [], defaultModel: "" };
 const hidden = { ...catalog, connections: [], deletedConnections: [{ ...connection, deletedAt: 2 }] };
@@ -32,7 +33,7 @@ const render = () => { hooks.cursor = 0; return ModelConnectionsPanel(); };
 const button = (text: string) => find(render(), "children", text);
 
 beforeEach(() => {
-  hooks.values = [catalog]; hooks.cursor = 0;
+  hooks.values = [[], null, "", catalog]; hooks.cursor = 0;
   vi.clearAllMocks();
   vi.mocked(fetchModelConnections).mockResolvedValue(catalog);
 });

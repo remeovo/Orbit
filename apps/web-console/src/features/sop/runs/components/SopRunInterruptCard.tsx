@@ -1,3 +1,5 @@
+import { Button } from "../../../../components/beui/components/motion/button/base";
+import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
 import { WorkspaceSelect } from "../../../../components/controls/WorkspaceSelect";
 import { getErrorMessage, UserInputError, createAppError } from "../../../../lib/errors/error-factory";
 import { useEffect, useRef, useState } from "react";
@@ -117,7 +119,7 @@ function DecisionField(props: {
       ) : multiline ? (
         <textarea rows={2} value={props.value} placeholder={`${type} JSON`} onChange={(event) => props.onChange(event.target.value)} />
       ) : (
-        <input
+        <WorkspaceInput
           type={type === "number" || type === "integer" ? "number" : "text"}
           step={type === "integer" ? 1 : undefined}
           min={props.schema.minimum}
@@ -200,8 +202,8 @@ export function SopRunInterruptCard(props: {
         </div> : null}
         {error ? <div className="sop-interrupt-error" role="alert">{error}</div> : null}
         <div className="sop-interrupt-actions">
-          <button type="button" className="reject" disabled={props.decisionPending} onClick={() => submit("reject")}><XCircle aria-hidden="true" />拒绝并继续</button>
-          <button type="button" className="approve" disabled={props.decisionPending} onClick={() => submit("approve")}><Check aria-hidden="true" />{props.decisionPending ? "正在恢复" : "同意并继续"}</button>
+          <Button variant="ghost" size="sm" type="button" className="reject" disabled={props.decisionPending} onClick={() => submit("reject")}><XCircle aria-hidden="true" />拒绝并继续</Button>
+          <Button variant="ghost" size="sm" type="button" className="approve" disabled={props.decisionPending} onClick={() => submit("approve")}><Check aria-hidden="true" />{props.decisionPending ? "正在恢复" : "同意并继续"}</Button>
         </div>
       </div>
     </aside>

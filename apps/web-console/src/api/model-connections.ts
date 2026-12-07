@@ -3,6 +3,11 @@ import { jsonRequest, requestJson } from "./client";
 
 export type { ModelConnectionCatalog, ModelConnectionInput, ModelConnectionUpdate, ModelConnectionSummary, ModelProviderSummary };
 
+/** 用户主动触发的小额文本请求；保存配置不会隐式执行此测试。 */
+export function testModelConnection(connection: ModelConnectionSummary) {
+  return requestJson<{ ok: boolean; durationMs: number; modelId: string }>(`/api/model-connections/${encodeURIComponent(connection.id)}/test`, jsonRequest("POST", { reference: connection.reference }));
+}
+
 /** 接入目录由 Agent 端框架提供，Web 不维护供应商或协议映射。 */
 export async function fetchModelProviders() {
   const result = await requestJson<{ providers: ModelProviderSummary[] }>("/api/model-connections/providers");
@@ -11,8 +16,15 @@ export async function fetchModelProviders() {
 }
 
 /** 读取无凭据的模型目录，供设置和 Agent 选择器共用。 */
-export function fetchModelConnections() {
-  return requestJson<ModelConnectionCatalog>("/api/model-connections");
+export async function fetchModelConnections() {
+  const catalog = await requestJson<ModelConnectionCatalog>("/api/model-connections");
+  if (!catalog || !Array.isArray(catalog.connections) || !Array.isArray(catalog.configuredModels)
+    || typeof catalog.defaultModel !== "string" || catalog.configuredModels.some(model => typeof model !== "string")
+    || (catalog.deletedConnections !== undefined && !Array.isArray(catalog.deletedConnections))) throw new Error("模型目录格式无效，请刷新或检查服务版本。");
+  if ([...catalog.connections, ...(catalog.deletedConnections ?? [])].some(connection => !connection
+    || typeof connection.id !== "string" || typeof connection.name !== "string" || typeof connection.reference !== "string"
+    || (connection.previousReferences !== undefined && (!Array.isArray(connection.previousReferences) || connection.previousReferences.some(reference => typeof reference !== "string"))))) throw new Error("模型目录配置格式无效，请刷新或检查服务版本。");
+  return catalog;
 }
 
 /** 密钥仅在提交时传给本机服务端，返回摘要不含密钥。 */

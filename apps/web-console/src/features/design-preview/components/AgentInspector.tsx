@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { ArrowRight, Check, Circle, FileText } from "lucide-react";
 import type { PreviewAgent } from "../design-data";
 
@@ -30,13 +31,13 @@ export function AgentInspector({
       <h2>{agent.name}</h2>
       <p className="inspector-description">{agent.description}</p>
       <div className="inspector-actions">
-        <button type="button" className="workspace-primary" onClick={onTest}>
+        <Button variant="ghost" size="sm" type="button" className="workspace-primary" onClick={onTest}>
           测试对话
           <ArrowRight size={14} />
-        </button>
-        <button type="button" className="scene-secondary" onClick={onOpen}>
+        </Button>
+        <Button variant="ghost" size="sm" type="button" className="scene-secondary" onClick={onOpen}>
           编辑配置
-        </button>
+        </Button>
       </div>
       <dl className="inspector-properties">
         {showVersions && (

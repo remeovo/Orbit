@@ -1,3 +1,4 @@
+import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
 import { Button } from "../../../../components/beui/components/motion/button/base";
 import { Box } from "lucide-react";
 import type { AvailableVariable, WorkflowDiagnostic, WorkflowNode } from "@orbit/workflow-core";
@@ -33,7 +34,7 @@ export function SopNodeInspector({ node, onChange, onDelete, onDuplicate, scopeN
       <div className="sop-info-row"><span className="sop-info-label">类型</span><span className="sop-info-val" style={{ color: meta.color }}>{meta.label}</span></div>
       <div className="sop-info-row"><span className="sop-info-label">ID</span><span className="sop-info-val sop-info-mono">{node.id}</span></div>
       <div className="sop-sep" />
-      <label className="sop-field"><span>名称</span><input value={node.label} onChange={(event) => onChange({ ...node, label: event.target.value })} /></label>
+      <label className="sop-field"><span>名称</span><WorkspaceInput value={node.label} onChange={(event) => onChange({ ...node, label: event.target.value })} /></label>
       <label className="sop-field"><span>备注</span><textarea rows={3} value={node.description ?? ""} onChange={(event) => onChange({ ...node, description: event.target.value })} /></label>
       {editableContainer ? <Button type="button" className="btn btn-primary btn-sm sop-enter-container" variant="primary" size="sm" onClick={() => onEnterContainer(node.id)}><Box aria-hidden="true" />编辑内部流程</Button> : null}
       <Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={onToggleCollapsed}>{collapsed ? "展开节点" : "折叠节点"}</Button>

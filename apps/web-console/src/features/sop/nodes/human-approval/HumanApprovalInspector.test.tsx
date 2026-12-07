@@ -16,5 +16,5 @@ it("新审批节点直接使用可发布的本地策略，旧策略保留且要�
   expect(html).not.toContain("审批策略 ID");
   const oldHtml = renderToStaticMarkup(<HumanApprovalInspector node={{ ...node, config: { ...config, policyId: "legacy-policy" } }} {...props} />);
   expect(oldHtml).toContain("原策略：legacy-policy（不可发布）");
-  expect(oldHtml).toContain('value="legacy-policy" selected=""');
+  expect(oldHtml).toMatch(/<button[^>]*aria-haspopup="listbox"[^>]*>.*原策略：legacy-policy（不可发布）/);
 });

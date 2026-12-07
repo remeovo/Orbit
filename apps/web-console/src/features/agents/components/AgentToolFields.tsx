@@ -1,3 +1,4 @@
+import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
 import { Checkbox } from "../../../components/beui/components/motion/checkbox";
 import { Input } from "../../../components/beui/components/motion/input";
 import { Button } from "../../../components/beui/components/motion/button/base";
@@ -56,8 +57,7 @@ export function AgentToolFields({
     );
   }
   return (
-    <details className="agent-capabilities">
-      <summary>工具授权 · 已授权 {value.length} 项</summary>
+    <WorkspaceDisclosure label={<>工具授权 · 已授权 {value.length} 项</>} className="agent-capabilities">
       <p className="draft-sub">
         控制这个 Agent
         能执行哪些操作。默认只生成回答；勾选后才能读取文件、执行命令等。绑定技能不会自动授权工具。
@@ -88,17 +88,17 @@ export function AgentToolFields({
       ) : null}
       <div className="agent-tool-list">
         {["文件", "命令", "记忆", "技能与任务"].map(group)}
-        <details className="agent-internal-tools">
-          <summary>
+        <WorkspaceDisclosure label={<>
             高级工具 ·{" "}
             {
               filtered.filter(
                 (tool) => agentToolGroup(tool.name) === "高级工具",
               ).length
             }
-          </summary>
+          </>} className="agent-internal-tools">
+
           {group("高级工具")}
-        </details>
+        </WorkspaceDisclosure>
       </div>
       {loaded
         ? value
@@ -116,6 +116,6 @@ export function AgentToolFields({
               </div>
             ))
         : null}
-    </details>
+    </WorkspaceDisclosure>
   );
 }
