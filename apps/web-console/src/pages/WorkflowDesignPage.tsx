@@ -1,3 +1,4 @@
+import { Button } from "../components/beui/components/motion/button/base";
 import { useEffect, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import {
@@ -68,20 +69,20 @@ export default function WorkflowDesignPage() {
           参考 {selected.reference}
           <ArrowUpRight size={12} />
         </a>
-        <button
+        <Button variant="ghost" size="sm"
           className="wl-theme"
           aria-label={theme === "light" ? "切换深色主题" : "切换浅色主题"}
           onClick={() => setTheme(theme === "light" ? "dark" : "light")}
         >
           {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
-        </button>
+        </Button>
       </header>
       <div className="wl-comparison">
         <div className="wl-directions" role="tablist" aria-label="画布重构方案">
           {canvasDirections.map((item, index) => {
             const Icon = directionIcons[item.id];
             return (
-              <button
+              <Button variant="ghost" size="sm"
                 key={item.id}
                 role="tab"
                 id={`wl-tab-${item.id}`}
@@ -123,11 +124,11 @@ export default function WorkflowDesignPage() {
                 {favorite === item.id && (
                   <Check size={13} aria-label="已记住偏好" />
                 )}
-              </button>
+              </Button>
             );
           })}
         </div>
-        <button
+        <Button variant="ghost" size="sm"
           className="wl-favorite"
           aria-pressed={favorite === direction}
           onClick={() => {
@@ -137,7 +138,7 @@ export default function WorkflowDesignPage() {
         >
           <Check size={13} />
           {favorite === direction ? "已记住偏好" : "记住这个方案"}
-        </button>
+        </Button>
       </div>
       <div className="wl-direction-description">
         <p>{selected.description}</p>

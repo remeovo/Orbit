@@ -1,3 +1,7 @@
+import { WorkspaceDisclosure } from "../../../../components/controls/WorkspaceDisclosure";
+import { Button } from "../../../../components/beui/components/motion/button/base";
+import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
+import { WorkspaceSelect } from "../../../../components/controls/WorkspaceSelect";
 import { getErrorMessage, UserInputError, createAppError } from "../../../../lib/errors/error-factory";
 import { useEffect, useMemo, useState } from "react";
 import { Ban, Braces, CircleStop, Clock3, FlaskConical, ListTree, Play, Radio, RotateCcw, X } from "lucide-react";
@@ -88,11 +92,11 @@ function InputControl({ field, value, onChange }: { field: InputField; value: st
     <label className="sop-run-field">
       <span>{field.name}{field.required ? <b>*</b> : null}<code>{field.dataType}</code></span>
       {field.dataType === "boolean" ? (
-        <select value={value} onChange={(event) => onChange(event.target.value)}><option value="">未设置</option><option value="true">true</option><option value="false">false</option></select>
+        <WorkspaceSelect value={value} onValueChange={(nextValue) => onChange(nextValue)}><option value="">未设置</option><option value="true">true</option><option value="false">false</option></WorkspaceSelect>
       ) : multiline ? (
         <textarea rows={2} value={value} placeholder={field.dataType === "any" ? "文本或 JSON" : `${field.dataType} JSON`} onChange={(event) => onChange(event.target.value)} />
       ) : (
-        <input type={field.dataType === "number" ? "number" : "text"} value={value} placeholder={field.defaultValue === undefined ? "输入测试值" : String(field.defaultValue)} onChange={(event) => onChange(event.target.value)} />
+        <WorkspaceInput type={field.dataType === "number" ? "number" : "text"} value={value} placeholder={field.defaultValue === undefined ? "输入测试值" : String(field.defaultValue)} onChange={(event) => onChange(event.target.value)} />
       )}
     </label>
   );
@@ -180,33 +184,33 @@ export function SopRunPanel(props: {
         </div>
         <div className="sop-run-head-actions">
           {props.run ? <span className={`sop-run-status ${props.run.status}`}>{statusLabel[props.run.status] ?? props.run.status}</span> : null}
-          {props.run && props.phase === "running" ? <button type="button" className="sop-run-cancel" onClick={props.onCancel}><CircleStop aria-hidden="true" />取消</button> : null}
-          <button type="button" className="sop-run-close" aria-label="关闭运行控制台" onClick={props.onClose}><X aria-hidden="true" /></button>
+          {props.run && props.phase === "running" ? <Button variant="ghost" size="sm" type="button" className="sop-run-cancel" onClick={props.onCancel}><CircleStop aria-hidden="true" />取消</Button> : null}
+          <Button variant="ghost" size="sm" type="button" className="sop-run-close" aria-label="关闭运行控制台" onClick={props.onClose}><X aria-hidden="true" /></Button>
         </div>
       </header>
 
       <div className="sop-run-grid">
         <div className="sop-run-inputs">
           <div className="sop-run-section-title"><Braces aria-hidden="true" /><span>运行输入</span></div>
-          <label className="sop-run-field"><span>最近运行</span><select aria-label="最近运行" value={props.run?.id ?? ""} disabled={props.phase === "running" || props.phase === "starting"} onChange={(event) => { if (event.target.value) props.onSelectHistory(event.target.value); }}>
+          <label className="sop-run-field"><span>最近运行</span><WorkspaceSelect aria-label="最近运行" value={props.run?.id ?? ""} disabled={props.phase === "running" || props.phase === "starting"} onValueChange={(nextValue) => { if (nextValue) props.onSelectHistory(nextValue); }}>
             <option value="">选择历史记录…</option>
             {props.history.map((item) => <option key={item.id} value={item.id}>{new Date(item.createdAt).toLocaleString("zh-CN")} · {statusLabel[item.status]} · {item.id.slice(0, 8)}</option>)}
-          </select></label>
+          </WorkspaceSelect></label>
           {props.mode === "production" ? (
-            <label className="sop-run-field"><span>发布版本<b>*</b><code>immutable</code></span><select aria-label="发布版本" value={versionId} disabled={props.phase === "running" || props.phase === "starting" || props.phase === "preparing"} onChange={(event) => props.onSelectVersion?.(event.target.value)}>
+            <label className="sop-run-field"><span>发布版本<b>*</b><code>immutable</code></span><WorkspaceSelect aria-label="发布版本" value={versionId} disabled={props.phase === "running" || props.phase === "starting" || props.phase === "preparing"} onValueChange={(nextValue) => props.onSelectVersion?.(nextValue)}>
               <option value="">选择版本</option>
               {props.versions.map((version) => <option key={version.id} value={version.id}>v{version.version} · {version.contentHash.slice(0, 8)}</option>)}
-            </select></label>
+            </WorkspaceSelect></label>
           ) : null}
           {props.mode === "production" && props.versions.length === 0 ? <div className="sop-run-empty">还没有可运行的发布版本。请先在右上角「发布」中创建不可变版本。</div> : null}
           {workflowInputFields.map((field) => <InputControl key={`workflow-${field.id}`} field={field} value={inputs[field.id] ?? ""} onChange={(value) => setForms((current) => ({ ...current, [inputKey]: { ...current[inputKey], [field.id]: value } }))} />)}
           {props.mode === "node-test" ? <div className="sop-run-node-input-title"><FlaskConical aria-hidden="true" />{props.selectedNode ? `${props.selectedNode.label} 的节点输入` : "尚未选择节点"}</div> : null}
           {nodeInputFields.map((field) => <InputControl key={`node-${field.id}`} field={field} value={nodeInputs[field.id] ?? ""} onChange={(value) => setForms((current) => ({ ...current, [nodeKey]: { ...current[nodeKey], [field.id]: value } }))} />)}
           {workflowInputFields.length === 0 && nodeInputFields.length === 0 && props.mode !== "production" ? <div className="sop-run-empty">当前运行不需要补充输入。</div> : null}
-          <button type="button" className="sop-run-start" disabled={!canStart || props.phase === "preparing"} onClick={start}>
+          <Button variant="ghost" size="sm" type="button" className="sop-run-start" disabled={!canStart || props.phase === "preparing"} onClick={start}>
             {props.phase === "starting" || props.phase === "preparing" ? <RotateCcw className="spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
             {props.phase === "starting" ? "正在启动" : props.phase === "preparing" ? "读取版本" : props.run ? "重新运行" : "开始运行"}
-          </button>
+          </Button>
           {localError || props.message ? <div className="sop-run-message">{localError || props.message}</div> : null}
         </div>
 
@@ -216,19 +220,19 @@ export function SopRunPanel(props: {
           {props.events.length === 0 ? <div className="sop-run-empty">运行事件会按顺序出现在这里；断线重连时相同事件不会重复。</div> : null}
           <div className="sop-run-event-list">
             {props.events.map((event) => (
-              <button key={event.id} type="button" className={`sop-run-event ${event.type.replace(".", "-")}`}>
+              <Button variant="ghost" size="sm" key={event.id} type="button" className={`sop-run-event ${event.type.replace(".", "-")}`}>
                 <span className="sop-run-event-id">{String(event.id).padStart(3, "0")}</span>
                 <span className="sop-run-event-dot" aria-hidden="true" />
                 <span className="sop-run-event-copy"><strong>{event.type}</strong><small>{eventSummary(event)}</small></span>
                 <time><Clock3 aria-hidden="true" />{new Date(event.at).toLocaleTimeString("zh-CN", { hour12: false })}</time>
-              </button>
+              </Button>
             ))}
           </div>
         </div>
 
         <div className="sop-run-trace">
           <div className="sop-run-section-title"><FlaskConical aria-hidden="true" /><span>节点 Trace</span></div>
-          {props.run ? <label className="sop-run-field"><span>查看节点</span><select aria-label="查看运行节点" value={trace?.key ?? ""} onChange={(event) => setTraceSelection(event.target.value)}>{traces.map((item) => <option key={item.key} value={item.key}>{item.label} · {statusLabel[item.status]}</option>)}</select></label> : null}
+          {props.run ? <label className="sop-run-field"><span>查看节点</span><WorkspaceSelect aria-label="查看运行节点" value={trace?.key ?? ""} onValueChange={(nextValue) => setTraceSelection(nextValue)}>{traces.map((item) => <option key={item.key} value={item.key}>{item.label} · {statusLabel[item.status]}</option>)}</WorkspaceSelect></label> : null}
           {!trace ? <div className="sop-run-empty">选择画布节点可查看本次输入、输出、日志、耗时与错误。</div> : (
             <>
               <div className="sop-run-trace-title"><strong>{trace.nodeId}</strong><span className={trace.status}>{statusLabel[trace.status] ?? trace.status}</span></div>
@@ -236,9 +240,9 @@ export function SopRunPanel(props: {
               {trace.agentVersion ? <label>Agent 固定版本<pre>{json(trace.agentVersion)}</pre></label> : null}
               <label>输入<pre>{json(trace.input)}</pre></label>
               <label>输出<pre>{json(trace.output)}</pre></label>
-              {failedResponse ? <details><summary>模型原始响应</summary><pre>{failedResponse}</pre></details> : null}
+              {failedResponse ? <WorkspaceDisclosure label={<>模型原始响应</>}><pre>{failedResponse}</pre></WorkspaceDisclosure> : null}
               {trace.events.filter((event) => event.type === "node.log").map((event) => event.type === "node.log" ? <pre key={event.id}>{event.message}</pre> : null)}
-              {trace.error ? <div className="sop-run-error"><Ban aria-hidden="true" /><div><strong>{createAppError(trace.error).title}</strong><span>{getErrorMessage(trace.error)}</span><details><summary>原始错误详情</summary><pre>{json(trace.error)}</pre></details><code>{trace.error.code} · node {trace.error.nodeId ?? trace.nodeId} · attempt {trace.error.attempt ?? trace.attempt}</code>{trace.error.details ? <details><summary>字段与运行诊断</summary><pre>{json(trace.error.details)}</pre></details> : null}</div></div> : null}
+              {trace.error ? <div className="sop-run-error"><Ban aria-hidden="true" /><div><strong>{createAppError(trace.error).title}</strong><span>{getErrorMessage(trace.error)}</span><WorkspaceDisclosure label={<>原始错误详情</>}><pre>{json(trace.error)}</pre></WorkspaceDisclosure><code>{trace.error.code} · node {trace.error.nodeId ?? trace.nodeId} · attempt {trace.error.attempt ?? trace.attempt}</code>{trace.error.details ? <WorkspaceDisclosure label={<>字段与运行诊断</>}><pre>{json(trace.error.details)}</pre></WorkspaceDisclosure> : null}</div></div> : null}
             </>
           )}
         </div>

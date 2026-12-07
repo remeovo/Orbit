@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 import type { CSSProperties } from "react";
 import { BrandMark } from "../../../components/BrandMark";
 
@@ -85,7 +86,7 @@ export function LandingHero() {
                   <animateMotion dur="3s" repeatCount="indefinite" path="M238 330 C275 330 255 347 295 347" />
                 </circle>
               </svg>
-              <button
+              <Button variant="ghost" size="sm"
                 className="flow-node done"
                 data-node="N-01"
                 style={{ "--x": "34px", "--y": "65px" } as CSSProperties}
@@ -105,8 +106,8 @@ export function LandingHero() {
                 </span>
                 <span className="node-sub">{"topic · Agent 运行反馈"}</span>
                 <span className="port out" />
-              </button>
-              <button
+              </Button>
+              <Button variant="ghost" size="sm"
                 className="flow-node done"
                 data-node="N-02"
                 style={{ "--x": "268px", "--y": "167px" } as CSSProperties}
@@ -126,8 +127,8 @@ export function LandingHero() {
                 </span>
                 <span className="node-sub">{"extract-entities · v4"}</span>
                 <span className="port out" />
-              </button>
-              <button
+              </Button>
+              <Button variant="ghost" size="sm"
                 className="flow-node active"
                 data-node="N-03"
                 style={{ "--x": "62px", "--y": "290px" } as CSSProperties}
@@ -147,8 +148,8 @@ export function LandingHero() {
                 </span>
                 <span className="node-sub">{"summarize-thread · v2"}</span>
                 <span className="port out" />
-              </button>
-              <button
+              </Button>
+              <Button variant="ghost" size="sm"
                 className="flow-node waiting"
                 data-node="N-04"
                 style={{ "--x": "295px", "--y": "307px" } as CSSProperties}
@@ -168,8 +169,8 @@ export function LandingHero() {
                 </span>
                 <span className="node-sub">{"等待本次运行确认"}</span>
                 <span className="port out" />
-              </button>
-              <button
+              </Button>
+              <Button variant="ghost" size="sm"
                 className="flow-node pending"
                 data-node="N-05"
                 style={{ "--x": "37px", "--y": "397px" } as CSSProperties}
@@ -189,7 +190,7 @@ export function LandingHero() {
                 </span>
                 <span className="node-sub">{"iteration-notes.md"}</span>
                 <span className="port out" />
-              </button>
+              </Button>
               <div className="canvas-bottom mono">
                 <span>
                   <i className="status-dot active" />

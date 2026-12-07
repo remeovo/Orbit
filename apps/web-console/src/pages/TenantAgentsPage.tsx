@@ -1,3 +1,6 @@
+import { WorkspaceDisclosure } from "../components/controls/WorkspaceDisclosure";
+import { Button } from "../components/beui/components/motion/button/base";
+import { WorkspaceSelect } from "../components/controls/WorkspaceSelect";
 import { useEffect, useRef, useState } from "react";
 import type { BrowserIdentitySession, OrganizationAgentProfile, OrganizationAgentInput } from "@orbit/runtime-contracts";
 import type { AgentVersion } from "@orbit/workflow-core";
@@ -15,11 +18,11 @@ function PublishedBindings({ value, session, onSessionInvalid, refresh }: { valu
   return <section className="tenant-card"><h2>历史发布绑定</h2><p className="tenant-caption">草稿与已发布版本分别记录。新技能版本需要重新选择、保存并发布。</p>
     {error ? <p className="tenant-error" role="alert">{error}</p> : null}
     {!versions.length ? <p>此 Agent 尚无发布版本。</p> : null}
-    {versions.map(version => <details key={version.id} open={version === versions[0]}><summary>发布 v{version.version} · {new Date(version.createdAt).toLocaleString()}</summary>
+    {versions.map(version => <WorkspaceDisclosure label={<>发布 v{version.version} · {new Date(version.createdAt).toLocaleString()}</>} key={version.id} defaultOpen={version === versions[0]}>
       <p>模型 {version.modelId}</p>{version.skillPolicy.bindings.length ? version.skillPolicy.bindings.map(binding => <div className="tenant-skill-binding" key={binding.skillId}><p>{binding.skillId} · {binding.version}</p><code>{binding.packageSha256}</code></div>) : <p>未绑定技能。</p>}
-    </details>)}
+    </WorkspaceDisclosure>)}
     {versions.length && session.permissions.includes("session.create") && session.permissions.includes("session.send") ? <>
-      <label>验证发布版本<select aria-label="验证发布版本" value={trial} onChange={event => setTrial(event.target.value)}><option value="">选择版本后验证</option>{versions.map(version => <option key={version.id} value={version.id}>v{version.version}</option>)}</select></label>
+      <label>验证发布版本<WorkspaceSelect aria-label="验证发布版本" value={trial} onValueChange={selectedValue => setTrial(selectedValue)}><option value="">选择版本后验证</option>{versions.map(version => <option key={version.id} value={version.id}>v{version.version}</option>)}</WorkspaceSelect></label>
       {versions.find(version => version.id === trial) ? <TenantAgentTrial key={trial} version={versions.find(version => version.id === trial)!} session={session} onSessionInvalid={onSessionInvalid} /> : null}
     </> : null}
   </section>;
@@ -47,17 +50,17 @@ export function TenantAgentsPage({ session, onSessionInvalid }: { session: Brows
     } catch (reason) { if (!signal.aborted && reason instanceof ApiRequestError && reason.status === 409) reload(); throw reason; }
   }, true);
   if (!canRead) return <main className="tenant-entry"><h1>尚无 Agent 访问权限</h1><p>请由组织管理员分配角色。</p></main>;
-  return <main className="tenant-layout"><aside aria-label="组织 Agent 列表"><h1>Agent 配置</h1><button disabled={busy} onClick={reload}>刷新 Agent 列表</button>
-    {canEdit ? <button disabled={busy} onClick={() => { reads.current++; setSelected(""); }}>新建 Agent</button> : null}
-    {items.map(item => <button key={item.id} disabled={busy} aria-pressed={item.id === selected} onClick={() => { reads.current++; setSelected(item.id); }}>{item.name}<span className="tenant-skill-row">草稿修订 {item.revision} · {item.skills.length} 个技能</span></button>)}
+  return <main className="tenant-layout"><aside aria-label="组织 Agent 列表"><h1>Agent 配置</h1><Button variant="ghost" size="sm" disabled={busy} onClick={reload}>刷新 Agent 列表</Button>
+    {canEdit ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => { reads.current++; setSelected(""); }}>新建 Agent</Button> : null}
+    {items.map(item => <Button variant="ghost" size="sm" key={item.id} disabled={busy} aria-pressed={item.id === selected} onClick={() => { reads.current++; setSelected(item.id); }}>{item.name}<span className="tenant-skill-row">草稿修订 {item.revision} · {item.skills.length} 个技能</span></Button>)}
     {!items.length ? <p>当前组织暂无 Agent。</p> : null}</aside>
     <div>{error ? <p className="tenant-error" role="alert">{error}</p> : null}
       {canEdit && session.permissions.includes("model.read") ? <TenantAgentEditor key={`${selected}:${value?.revision ?? 0}`} value={value} session={session} onSessionInvalid={onSessionInvalid} onSave={save} disabled={busy} />
         : value ? <section className="tenant-card"><h2>{value.name}</h2><pre>{value.systemPrompt}</pre><h3>当前草稿技能</h3>{value.skills.map(binding => <p key={binding.skillId}>{binding.skillId} · {binding.version}<br /><code>{binding.packageSha256}</code></p>)}</section> : null}
-      {value && session.permissions.includes("agent.publish") ? <section className="tenant-card"><p>发布当前草稿修订 {value.revision}，固定模型和技能绑定。</p><button className="tenant-primary" disabled={busy} onClick={() => void run(async signal => {
+      {value && session.permissions.includes("agent.publish") ? <section className="tenant-card"><p>发布当前草稿修订 {value.revision}，固定模型和技能绑定。</p><Button variant="primary" size="sm" className="tenant-primary" disabled={busy} onClick={() => void run(async signal => {
         try { await organizationAgentApi(session, signal).publish(value); if (!signal.aborted) setRefresh(current => current + 1); }
         catch (reason) { if (!signal.aborted && reason instanceof ApiRequestError && reason.status === 409) reload(); throw reason; }
-      }, true)}>发布 Agent 版本</button></section> : null}
+      }, true)}>发布 Agent 版本</Button></section> : null}
       {value ? <PublishedBindings key={value.id} value={value} session={session} onSessionInvalid={onSessionInvalid} refresh={refresh} /> : null}
     </div>
   </main>;

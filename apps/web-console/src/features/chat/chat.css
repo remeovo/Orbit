@@ -1,0 +1,22 @@
+.orbit-chat-messages pre,
+.orbit-chat-messages table {
+  max-width: 100%;
+  overflow: auto;
+}
+
+.orbit-chat-messages .markdown-body table {
+  display: block;
+}
+
+.orbit-chat-messages .chat-code-block > button {
+  float: right;
+  margin: 4px;
+}
+
+.orbit-chat-prompt {
+  box-shadow: 0 4px 18px rgb(0 0 0 / .08);
+}
+
+.compact-console .orbit-chat-prompt textarea {
+  scrollbar-width: none;
+}

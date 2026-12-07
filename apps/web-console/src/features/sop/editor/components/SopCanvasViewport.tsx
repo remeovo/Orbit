@@ -1,4 +1,5 @@
 import type { WorkflowRunSnapshot } from "@orbit/workflow-core";
+import { useCanvasResizeFit } from "../use-canvas-resize-fit";
 import { projectRunCanvas } from "../../runs/canvas-state";
 import { useEffect, useMemo, useRef } from "react";
 import {
@@ -45,11 +46,12 @@ export function SopCanvasViewport({
 }) {
   const lastCheck = useRef<{ valid: boolean; reason?: string } | null>(null);
   const initialized = useNodesInitialized();
+  const container = useCanvasResizeFit(initialized);
   const didFit = useRef(false);
   const flow = useReactFlow();
   useEffect(() => {
     if (!initialized || didFit.current) return;
-    // 全屏布局及真实节点尺寸就绪后再定位，避免旧草稿初次打开时落在窗口外。
+    // 画布布局及真实节点尺寸就绪后再定位，避免旧草稿初次打开时落在可见区域外。
     const frame = requestAnimationFrame(() => {
       didFit.current = true;
       void flow.fitView({ padding: 0.25, maxZoom: 0.9 });
@@ -120,6 +122,7 @@ export function SopCanvasViewport({
   }));
   return (
     <div
+      ref={container}
       className={`sop-canvas ${panMode ? "is-pan-mode" : ""}`}
       onDragOver={readOnly ? undefined : editor.onDragOver}
       onDrop={readOnly ? undefined : editor.onDrop}

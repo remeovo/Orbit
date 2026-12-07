@@ -1,0 +1,13 @@
+/* 可复用编辑组件；不覆盖领域布局。 */
+.orbit-studio .prompt-editor { min-width: 0; }
+.orbit-studio .prompt-editor textarea { width: 100%; resize: vertical; box-sizing: border-box; }
+.orbit-studio .prompt-editor-tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--text-soft); font-size: 12px; margin-top: 6px; }
+.orbit-studio :is(.prompt-editor-dialog,.unsaved-dialog) { position: fixed; inset: 0; margin: auto; overflow: auto; color: var(--text-main); background: var(--panel-bg); border: 1px solid var(--border-strong); border-radius: 10px; padding: 20px; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); box-shadow: var(--shadow-panel); }
+.orbit-studio :is(.prompt-editor-dialog,.unsaved-dialog)::backdrop { background: #0007; }
+.orbit-studio .prompt-editor-dialog { width: 850px; height: min(700px, 90dvh); }
+.orbit-studio .prompt-editor-dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+.orbit-studio .prompt-editor-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
+.orbit-studio .prompt-editor-dialog h2,.orbit-studio .unsaved-dialog h2 { font-size: 18px; margin: 0; }
+.orbit-studio .prompt-editor-dialog textarea { flex: 1; min-height: 80px; width: 100%; font: 14px/1.8 var(--ff-mono); }
+.orbit-studio .unsaved-dialog { width: 460px; font-size: 14px; }
+.orbit-studio .unsaved-dialog .ag-actions { display: flex; gap: 8px; flex-wrap: wrap; }

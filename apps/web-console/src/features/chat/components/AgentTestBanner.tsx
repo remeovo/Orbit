@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { ArrowLeft } from "lucide-react";
 import type { AgentProfile } from "../../../api/index";
 import { agentSkillName } from "../../agents/lib/agent-profile";
@@ -18,10 +19,10 @@ export function AgentTestBanner({ agent, onBack }: { agent: AgentProfile | null;
         <span>{agent.actions.length} actions</span>
         <span>{agent.skillIds.slice(0, 2).map(agentSkillName).join(" / ") || "未选择 skill"}</span>
       </div>
-      <button className="agent-secondary-action" type="button" onClick={onBack}>
+      <Button variant="ghost" size="sm" className="agent-secondary-action" type="button" onClick={onBack}>
         <ArrowLeft size={16} strokeWidth={2.2} aria-hidden="true" />
         <span>返回管理</span>
-      </button>
+      </Button>
     </section>
   );
 }

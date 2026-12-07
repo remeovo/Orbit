@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { BrandMark } from "../../../components/BrandMark";
 
 /** A 版落地页的页内导航。 */
@@ -11,10 +12,10 @@ export function LandingNavigation() {
           </span>
           <span>{"Orbit"}</span>
         </a>
-        <button className="menu-toggle" aria-label="展开导航" aria-expanded="false">
+        <Button variant="ghost" size="icon" className="menu-toggle" aria-label="展开导航" aria-expanded="false">
           <span />
           <span />
-        </button>
+        </Button>
         <nav className="nav-links" aria-label="主页导航">
           <a href="#use-cases">{"可以做什么"}</a>
           <a href="#demo">{"运行演示"}</a>

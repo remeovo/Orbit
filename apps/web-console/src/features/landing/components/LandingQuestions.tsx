@@ -1,3 +1,4 @@
+import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
 const questions = [
   {
     title: "第一次使用，需要准备什么？",
@@ -38,13 +39,9 @@ export function LandingQuestions() {
       </div>
       <div className="question-list">
         {questions.map((question) => (
-          <details className="landing-question" key={question.title}>
-            <summary>
-              {question.title}
-              <span aria-hidden="true">＋</span>
-            </summary>
+          <WorkspaceDisclosure label={question.title} className="landing-question" key={question.title}>
             <p>{question.answer}</p>
-          </details>
+          </WorkspaceDisclosure>
         ))}
       </div>
     </section>

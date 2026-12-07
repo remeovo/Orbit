@@ -3,7 +3,7 @@
 @import "./free-canvas-nodes.css";
 @import "./run-console.css";
 
-@media (max-width: 760px) {
+@container (max-width: 760px) {
   .compact-console .sop-free-canvas .sop-document-bar {
     padding: 7px 8px;
     gap: 5px;
@@ -38,10 +38,7 @@
     max-width: 90%;
     font-size: 8px;
   }
-  .compact-console .sop-free-canvas .sop-insp {
-    width: min(300px, calc(100% - 84px));
-    right: 10px;
-  }
+
   .compact-console .sop-free-canvas .sop-run-panel {
     inset: auto 10px 12px 10px;
     max-height: 60%;
@@ -52,9 +49,18 @@
   .compact-console .sop-free-canvas .react-flow__minimap {
     display: none;
   }
-  .sop-document-menu .sop-menu-content {
-    position: fixed;
-    top: 59px;
-    right: 8px;
-  }
+}
+
+/* 窄窗口将配置停靠到底部，保留上方画布用于对照，不覆盖节点。 */
+@media(max-width:900px){
+  .compact-console .sop-free-canvas.has-inspector .sop-workspace-body{flex-direction:column}
+  .compact-console .sop-free-canvas .sop-insp{width:100%;flex:0 1 48%;max-height:48%;border-width:1px 0 0;padding:16px;}
+  .compact-console .sop-free-canvas .sop-insp.is-summary{flex:0 0 auto;max-height:35%;align-self:stretch}
+}
+@media(pointer:coarse){
+  .compact-console .sop-free-canvas .sop-h{opacity:1}
+  .compact-console .sop-free-canvas .sop-h::before{width:32px;height:32px;inset:-14px}
+  .compact-console .sop-free-canvas .sop-float-icon{min-width:40px;min-height:40px}
+  .compact-console .sop-free-canvas .sop-panel-close{min-width:40px;min-height:40px}
+  .compact-console .sop-free-canvas .sop-canvas-dock{max-width:calc(100% - 16px);overflow-x:auto}
 }

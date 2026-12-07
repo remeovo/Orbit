@@ -278,10 +278,12 @@ export async function sendSessionMessageStream(
   message: string,
   onEvent: (event: StreamMessageEvent) => void,
   agent?: AgentRuntimeContext | null,
+  signal?: AbortSignal,
 ): Promise<void> {
   const response = await fetchResponse(
     `/api/sessions/${encodeURIComponent(sessionId)}/messages/stream`,
     {
+      signal,
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -299,6 +301,7 @@ export async function sendSessionMessageStream(
   try {
     await readSseResponse(response, onEvent);
   } catch (error) {
+    if (signal?.aborted) throw error;
     throw createAppError(error, { code: "CHAT_STREAM_FAILED" });
   }
 }

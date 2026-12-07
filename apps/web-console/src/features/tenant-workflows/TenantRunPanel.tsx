@@ -1,3 +1,4 @@
+import { Button } from "../../components/beui/components/motion/button/base";
 import { useEffect, useRef, useState } from "react";
 import type { BrowserIdentitySession, BrowserWorkflowRun } from "@orbit/runtime-contracts";
 import { isTerminalWorkflowRunStatus } from "@orbit/workflow-core";
@@ -61,13 +62,13 @@ export function TenantRunPanel({ runId, session, onSessionInvalid }: { runId: st
   };
   const canApprove = session.permissions.includes("workflow.approve") && !!run?.initiatedBy && run.initiatedBy !== session.user.subject;
   return <section className="tenant-card" aria-label="运行详情">
-    <div className="tenant-actions"><h2>运行详情</h2><button disabled={busy} onClick={() => setConnectionAttempt((value) => value + 1)}>刷新运行</button></div>
+    <div className="tenant-actions"><h2>运行详情</h2><Button variant="ghost" size="sm" disabled={busy} onClick={() => setConnectionAttempt((value) => value + 1)}>刷新运行</Button></div>
     <p className="tenant-caption">运行 ID：{runId}</p>
     {error ? <p className="tenant-error" role="alert">{error}</p> : null}
     {run ? <>
       <p className="tenant-caption">工作流 ID：{run.workflowId}</p>
       <p className="tenant-status">{labels[run.status]}</p>
-      {session.permissions.includes("workflow.cancel") && run.status !== "queued" && !isTerminalWorkflowRunStatus(run.status) ? <button disabled={busy} onClick={() => void perform(() => cancelWorkflowRun(runId, session))}>取消运行</button> : null}
+      {session.permissions.includes("workflow.cancel") && run.status !== "queued" && !isTerminalWorkflowRunStatus(run.status) ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => void perform(() => cancelWorkflowRun(runId, session))}>取消运行</Button> : null}
       {run.status === "waiting" && !canApprove ? <p>等待另一位具备审批权限的成员处理。发起人不能审批自己的运行。</p> : null}
       {canApprove ? <SopRunInterruptCard run={run} decisionPending={busy} onResume={(decision: SopRunInterruptDecision) => void perform(() => resumeWorkflowRun(runId, decision, session))} /> : null}
       {run.error ? <p role="alert">{run.error.message}</p> : null}

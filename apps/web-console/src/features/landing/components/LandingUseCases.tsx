@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { useRef, useState, type KeyboardEvent } from "react";
 
 const examples = [
@@ -82,7 +83,7 @@ export function LandingUseCases() {
       </div>
       <div className="example-tabs" role="tablist" aria-label="使用场景">
         {examples.map((item, index) => (
-          <button
+          <Button variant="ghost" size="sm"
             key={item.label}
             id={`use-case-tab-${index}`}
             role="tab"
@@ -97,7 +98,7 @@ export function LandingUseCases() {
           >
             {item.label}
             <span aria-hidden="true">↗</span>
-          </button>
+          </Button>
         ))}
       </div>
       <div

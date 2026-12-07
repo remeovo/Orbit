@@ -1,3 +1,4 @@
+import { Button } from "../../components/beui/components/motion/button/base";
 import { useRef, useState } from "react";
 import type { AgentVersion } from "@orbit/workflow-core";
 import type { BrowserIdentitySession, OrganizationSession, OrganizationChatRun, OrganizationChatCommand } from "@orbit/runtime-contracts";
@@ -41,15 +42,15 @@ export function TenantAgentTrial({ version, session, onSessionInvalid }: { versi
     {error ? <p className="tenant-error" role="alert">{error} 请求结果未知时，继续查询会沿用原请求，避免重复调用。</p> : null}
     {notice ? <p role="status">{notice}</p> : null}
     <label>验证消息<textarea rows={3} value={message} disabled={busy || !!command.current} maxLength={2000} onChange={event => setMessage(event.target.value)} /></label>
-    <div className="tenant-actions"><button disabled={busy || !message.trim()} onClick={send}>{command.current ? "继续查询原请求" : "发送验证消息"}</button>
-      {active && conversation ? <button onClick={() => void run(async signal => {
+    <div className="tenant-actions"><Button variant="ghost" size="sm" disabled={busy || !message.trim()} onClick={send}>{command.current ? "继续查询原请求" : "发送验证消息"}</Button>
+      {active && conversation ? <Button variant="ghost" size="sm" onClick={() => void run(async signal => {
         const cancelled = await call<OrganizationChatRun>(signal, `/${conversation.id}/runs/${result.id}/cancel`, "POST", {});
         if (!signal.aborted) setResult(cancelled);
-      })}>取消验证运行</button> : null}
-      {conversation && !busy && !active ? <button onClick={() => void run(async signal => {
+      })}>取消验证运行</Button> : null}
+      {conversation && !busy && !active ? <Button variant="ghost" size="sm" onClick={() => void run(async signal => {
         await call(signal, `/${conversation.id}`, "DELETE", { expectedRevision: conversation.revision });
         if (!signal.aborted) { setConversation(undefined); setResult(undefined); command.current = undefined; setMessage(""); setNotice("验证会话已删除，Memory 将按保留策略清理。"); }
-      }, true)}>删除验证会话</button> : null}
+      }, true)}>删除验证会话</Button> : null}
     </div>
     {result ? <div aria-live="polite"><p>运行状态：{result.status}</p>{result.text ? <pre>{result.text}</pre> : null}{result.error ? <p className="tenant-error">验证运行未成功：{result.error.code}</p> : null}</div> : null}
   </section>;

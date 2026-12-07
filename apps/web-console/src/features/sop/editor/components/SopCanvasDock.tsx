@@ -1,3 +1,4 @@
+import { Button } from "../../../../components/beui/components/motion/button/base";
 import { useReactFlow, useViewport } from "@xyflow/react";
 import {
   Focus,
@@ -34,7 +35,7 @@ export function SopCanvasDock({
   const { zoom } = useViewport();
   return (
     <div className="sop-canvas-dock" role="toolbar" aria-label="画布工具">
-      <button
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-pressed={mode === "select"}
         aria-label="选择工具"
@@ -43,8 +44,8 @@ export function SopCanvasDock({
         onClick={() => onModeChange("select")}
       >
         <MousePointer2 size={17} />
-      </button>
-      <button
+      </Button>
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-pressed={mode === "pan"}
         aria-label="平移工具"
@@ -53,17 +54,17 @@ export function SopCanvasDock({
         onClick={() => onModeChange("pan")}
       >
         <Hand size={17} />
-      </button>
+      </Button>
       <i />
-      <button
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-label="添加节点"
         title="添加节点"
         onClick={onAdd}
       >
         <Plus size={17} />
-      </button>
-      <button
+      </Button>
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-label="撤销"
         title="撤销 ⌘ / Ctrl Z"
@@ -71,8 +72,8 @@ export function SopCanvasDock({
         onClick={onUndo}
       >
         <Undo2 size={15} />
-      </button>
-      <button
+      </Button>
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-label="重做"
         title="重做"
@@ -80,17 +81,17 @@ export function SopCanvasDock({
         onClick={onRedo}
       >
         <Redo2 size={15} />
-      </button>
+      </Button>
       <i />
-      <button
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-label="定位选中"
         title="定位选中"
         onClick={onFitSelection}
       >
         <Focus size={16} />
-      </button>
-      <button
+      </Button>
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-label="适合窗口"
         title="适合窗口 Shift 1"
@@ -99,29 +100,29 @@ export function SopCanvasDock({
         }
       >
         <Maximize2 size={15} />
-      </button>
+      </Button>
       <i />
-      <button
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-label="缩小画布"
         onClick={() => void flow.zoomOut({ duration: 150 })}
       >
         <Minus size={15} />
-      </button>
-      <button
+      </Button>
+      <Button variant="ghost" size="sm"
         className="sop-zoom-value"
         aria-label="重置为100%缩放"
         onClick={() => void flow.zoomTo(1, { duration: 150 })}
       >
         {Math.round(zoom * 100)}%
-      </button>
-      <button
+      </Button>
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-label="放大画布"
         onClick={() => void flow.zoomIn({ duration: 150 })}
       >
         <Plus size={15} />
-      </button>
+      </Button>
     </div>
   );
 }

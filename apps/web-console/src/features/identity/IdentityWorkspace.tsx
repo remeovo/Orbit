@@ -1,3 +1,5 @@
+import { WorkspaceSelect } from "../../components/controls/WorkspaceSelect";
+import { Button } from "../../components/beui/components/motion/button/base";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { BrowserIdentityConfiguration, BrowserIdentitySession } from "@orbit/runtime-contracts";
 import { ApiRequestError } from "../../api/client";
@@ -67,7 +69,7 @@ export function IdentityWorkspace() {
     <a className="tenant-brand" href="/">Orbit</a>
     <h1>{state.phase === "anonymous" ? "登录组织工作区" : state.phase === "error" ? "无法加载工作区" : "正在确认会话…"}</h1>
     {state.phase === "anonymous" ? <><p>使用组织账户登录，访问授权的工作流。</p><a className="tenant-primary" href="/auth/login">登录</a></> : null}
-    {state.error ? <><p role="alert">{state.error}</p><button onClick={() => void refresh(true)}>重试</button></> : null}
+    {state.error ? <><p role="alert">{state.error}</p><Button variant="ghost" size="sm" onClick={() => void refresh(true)}>重试</Button></> : null}
   </main>;
   if (state.config?.mode === "local") return <Suspense fallback={<p role="status">正在加载工作台…</p>}><LocalWorkspace /></Suspense>;
   const session = state.session!;
@@ -75,10 +77,10 @@ export function IdentityWorkspace() {
   return <div className="tenant-studio">
     <header className="tenant-topbar">
       <a className="tenant-brand" href="/">Orbit</a><span>组织工作台</span>
-      <label>当前组织<select aria-label="当前组织" disabled={busy} value={session.tenantId} onChange={(event) => void change(() => selectOrganization(event.target.value, session))}>
+      <label>当前组织<WorkspaceSelect aria-label="当前组织" disabled={busy} value={session.tenantId} onValueChange={selectedValue => void change(() => selectOrganization(selectedValue, session))}>
         {session.organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.alias}</option>)}
-      </select></label>
-      <span className="tenant-user">{session.user.subject}</span><button disabled={busy} onClick={() => void change(() => logoutIdentity(session))}>退出登录</button>
+      </WorkspaceSelect></label>
+      <span className="tenant-user">{session.user.subject}</span><Button variant="ghost" size="sm" disabled={busy} onClick={() => void change(() => logoutIdentity(session))}>退出登录</Button>
     </header>
     <Suspense fallback={<p role="status">正在加载工作流…</p>}>
       <TenantWorkspace key={scope} config={state.config!} session={session} onSessionInvalid={() => void refresh(true)} />

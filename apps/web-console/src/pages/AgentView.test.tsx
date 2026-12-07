@@ -1,68 +1,43 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { AgentView } from "./AgentView";
-import { AgentEditor } from "../features/agents/components/AgentEditor";
 import { AgentList } from "../features/agents/components/AgentList";
+import { Drawer } from "../components/beui/components/motion/drawer";
 import { defaultAgentProfileInput, type AgentProfile } from "../api/index";
-import type { AgentViewProps } from "../features/agents/components/agent-view-types";
 
-const hooks = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0 }));
-
-// 保留页面状态，模拟父级在保存完成后把新建草稿替换为已保存配置。
-vi.mock("react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("react")>()),
-  useState: (initial: unknown) => {
-    const index = hooks.cursor++;
-    if (!(index in hooks.values)) hooks.values[index] = initial;
-    return [hooks.values[index], (value: unknown) => {
-      hooks.values[index] = typeof value === "function" ? value(hooks.values[index]) : value;
-    }];
-  },
+const hooks = vi.hoisted(() => ({ selected: null as string | null }));
+vi.mock("react", async original => ({
+  ...await original<typeof import("react")>(),
+  useState: () => [hooks.selected, (id: string | null) => { hooks.selected = id; }],
 }));
 
 const saved: AgentProfile = {
-  ...defaultAgentProfileInput,
-  id: "created-agent",
-  name: "新建 Agent",
-  createdAt: 1,
-  updatedAt: 1,
+  ...defaultAgentProfileInput, id: "qa-agent", name: "验收 Agent", systemPrompt: "测试职责",
+  createdAt: 1, updatedAt: 1,
+};
+const props = {
+  active: true, agents: [saved], error: null, query: "",
+  onCreate: vi.fn(), onClearQuery: vi.fn(), onRefresh: vi.fn(), onCloseRequestedAgent: vi.fn(), onChat: vi.fn(),
 };
 
-function props(): AgentViewProps {
-  return {
-    active: true, agents: [], activeAgentId: null, activeAgent: null,
-    draft: defaultAgentProfileInput, isNewDraft: true, error: null, saving: false,
-    installedSkills: [], skillPreflight: null, skillPreflightLoading: false,
-    onSelectAgent: vi.fn(), onDraftChange: vi.fn(), onResolveAgentSkills: vi.fn(),
-    onSaveAgent: vi.fn().mockResolvedValue(saved), onDiscardDraft: vi.fn(),
-    onDeleteAgent: vi.fn(), onNewAgent: vi.fn(), onRefresh: vi.fn(),
-    query: "", onClearQuery: vi.fn(), sessions: [],
-  };
-}
+beforeEach(() => { hooks.selected = null; vi.clearAllMocks(); });
 
-function render(input: AgentViewProps) {
-  hooks.cursor = 0;
-  return AgentView(input);
-}
+it("目录点击打开已保存配置的详情抽屉", () => {
+  const [list, closed] = AgentView(props).props.children;
+  expect(list.type).toBe(AgentList);
+  expect(closed.type).toBe(Drawer);
+  expect(closed.props.open).toBe(false);
+  list.props.onOpen(saved);
+  const [, drawer] = AgentView(props).props.children;
+  expect(drawer.props.open).toBe(true);
+  expect(drawer.props.ariaLabel).toBe("Agent 详情");
+  drawer.props.onOpenChange(false);
+  expect(AgentView(props).props.children[1].props.open).toBe(false);
+});
 
-beforeEach(() => { hooks.values = []; });
-
-describe("Agent 列表与编辑器衔接", () => {
-  it("创建成功后留在新 Agent 的编辑和试跑区，返回操作仍能回到列表", async () => {
-    const input = props();
-    const editor = render(input).props.children;
-    expect(editor.type).toBe(AgentEditor);
-    await editor.props.onSaveAgent();
-
-    const persisted = { ...input, agents: [saved], activeAgent: saved, activeAgentId: saved.id, isNewDraft: false };
-    const result = render(persisted);
-    expect(result.props.children?.type).toBe(AgentEditor);
-    result.props.children.props.onBack();
-    expect(render(persisted).type).toBe(AgentList);
-  });
-
-  it("创建失败时保留输入和编辑器，不跳到其他 Agent", async () => {
-    const input = { ...props(), onSaveAgent: vi.fn().mockResolvedValue(null) };
-    await render(input).props.children.props.onSaveAgent();
-    expect(render({ ...input, error: "保存失败" }).props.children.type).toBe(AgentEditor);
-  });
+it("详情可打开指定 Agent 对话，离开目录时隐藏抽屉", () => {
+  const [, drawer] = AgentView({ ...props, requestedAgentId: saved.id }).props.children;
+  const footer = drawer.props.children.props.children[2];
+  footer.props.children.props.onClick();
+  expect(props.onChat).toHaveBeenCalledWith(saved);
+  expect(AgentView({ ...props, active: false, requestedAgentId: saved.id }).props.children[1].props.open).toBe(false);
 });

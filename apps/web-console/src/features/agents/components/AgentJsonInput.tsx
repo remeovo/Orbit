@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { useState } from "react";
 
 /** 试跑只接受非空 JSON 对象，编辑器校验与执行入口共用同一规则。 */
@@ -29,12 +30,12 @@ export function AgentJsonInput({ value, onChange }: { value: string; onChange: (
     <div className="field agent-json-input">
       <label htmlFor="agent-test-input">测试输入 · JSON</label>
       <div className="json-toolbar" role="group" aria-label="JSON 输入操作">
-        <button type="button" data-action="format" onClick={() => process("format")}>格式化</button>
-        <button type="button" data-action="compact" onClick={() => process("compact")}>压缩</button>
-        <button type="button" data-action="validate" onClick={() => process("validate")}>校验</button>
-        <button type="button" data-action="clear" onClick={() => { onChange(""); setNotice(""); setInvalid(false); }}>清空</button>
+        <Button variant="ghost" size="sm" type="button" data-action="format" onClick={() => process("format")}>格式化</Button>
+        <Button variant="ghost" size="sm" type="button" data-action="compact" onClick={() => process("compact")}>压缩</Button>
+        <Button variant="ghost" size="sm" type="button" data-action="validate" onClick={() => process("validate")}>校验</Button>
+        <Button variant="ghost" size="sm" type="button" data-action="clear" onClick={() => { onChange(""); setNotice(""); setInvalid(false); }}>清空</Button>
       </div>
-      <textarea id="agent-test-input" className="input agent-code-input" rows={10} value={value} spellCheck={false}
+      <textarea id="agent-test-input" className="input agent-code-input" rows={Math.min(12, Math.max(4, value.split("\n").length))} value={value} spellCheck={false}
         placeholder={'{\n  "task": "输入要交给 Agent 的任务"\n}'}
         aria-invalid={invalid} aria-describedby="agent-json-notice"
         onChange={(event) => { onChange(event.target.value); setNotice(""); setInvalid(false); }}

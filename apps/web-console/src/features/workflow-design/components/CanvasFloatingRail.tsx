@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { Layers, PanelRight, Plus, Terminal } from "lucide-react";
 
 /** 自由画布的悬浮面板入口。 */
@@ -22,7 +23,7 @@ export function CanvasFloatingRail({
 }) {
   return (
     <nav className="wc-floating-rail" aria-label="画布面板">
-      <button
+      <Button variant="ghost" size="sm"
         className="wc-icon"
         title="图层"
         aria-label="打开图层"
@@ -30,8 +31,8 @@ export function CanvasFloatingRail({
         onClick={onToggleLayers}
       >
         <Layers size={17} />
-      </button>
-      <button
+      </Button>
+      <Button variant="ghost" size="sm"
         className="wc-icon"
         title="添加节点"
         aria-label="打开节点库"
@@ -39,9 +40,9 @@ export function CanvasFloatingRail({
         onClick={onToggleLibrary}
       >
         <Plus size={19} />
-      </button>
+      </Button>
       <div />
-      <button
+      <Button variant="ghost" size="sm"
         className="wc-icon"
         title="属性"
         aria-label="切换属性面板"
@@ -49,8 +50,8 @@ export function CanvasFloatingRail({
         onClick={() => onToggleInspector()}
       >
         <PanelRight size={17} />
-      </button>
-      <button
+      </Button>
+      <Button variant="ghost" size="sm"
         className="wc-icon"
         title="运行记录"
         aria-label="切换运行记录"
@@ -58,7 +59,7 @@ export function CanvasFloatingRail({
         onClick={() => onToggleRun()}
       >
         <Terminal size={17} />
-      </button>
+      </Button>
     </nav>
   );
 }

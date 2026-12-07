@@ -62,5 +62,5 @@ it("发布版输入使用发布定义，缺失历史快照时禁止误用当前�
   expect(markup).not.toContain("当前草稿字段");
   const missing = renderToStaticMarkup(<SopRunPanel {...props} definition={null} />);
   expect(missing).not.toContain("当前草稿字段");
-  expect(missing).toMatch(/class="sop-run-start" disabled/);
+  expect(missing).toMatch(/sop-run-start[^"]*"[^>]*disabled/);
 });

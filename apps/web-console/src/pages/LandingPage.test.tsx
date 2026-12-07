@@ -24,7 +24,7 @@ describe("正式落地页入口", () => {
     for (const label of ["整理反馈", "阅读提炼", "内容初稿", "交给 Orbit", "你得到", "第一次使用", "模型调用费用"])
       expect(html).toContain(label);
     expect(html).toContain('aria-controls="use-case-panel"');
-    expect(html.match(/class="landing-question"/g)).toHaveLength(4);
-    expect(html).not.toMatch(/<details[^>]*\bopen(?:[\s=>])/);
+    expect(html.match(/class="[^"]*\blanding-question"/g)).toHaveLength(4);
+    expect(html.match(/class="[^"]*workspace-disclosure-trigger[^"]*"/g)).toHaveLength(4);
   });
 });

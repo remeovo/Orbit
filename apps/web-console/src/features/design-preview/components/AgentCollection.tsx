@@ -1,3 +1,7 @@
+import { Table, type TableColumn } from "../../../components/beui/components/motion/table";
+import { Checkbox } from "../../../components/beui/components/motion/checkbox";
+import { WorkspaceInput } from "../../../components/controls/WorkspaceInput";
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { useState } from "react";
 import { AgentInspector } from "./AgentInspector";
 import {
@@ -66,19 +70,19 @@ export function AgentCollection({
               : "管理职责、技能与发布版本。"}
           </p>
         </div>
-        <button
+        <Button variant="ghost" size="sm"
           type="button"
           className="workspace-primary"
           onClick={() => onOpenAgent("new")}
         >
           <Plus size={15} />
           新建 Agent
-        </button>
+        </Button>
       </header>
       <div className="collection-toolbar">
         <nav className="agent-filters" aria-label="Agent 状态">
           {["全部", "已发布", "未发布"].map((item) => (
-            <button
+            <Button variant="ghost" size="sm"
               key={item}
               type="button"
               className={filter === item ? "active" : ""}
@@ -92,13 +96,13 @@ export function AgentCollection({
                   : sampleAgents.filter((agent) => agent.status === item)
                       .length}
               </span>
-            </button>
+            </Button>
           ))}
         </nav>
         <div className="collection-tools">
           <label className="preview-search">
             <Search size={14} />
-            <input
+            <WorkspaceInput
               id="agent-search"
               aria-label="搜索 Agent"
               placeholder="搜索 Agent…"
@@ -106,7 +110,7 @@ export function AgentCollection({
               onChange={(event) => onQueryChange(event.target.value)}
             />
           </label>
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             className="tool-button"
             aria-label={sortByName ? "按最近更新排序" : "按名称排序"}
@@ -114,9 +118,9 @@ export function AgentCollection({
             onClick={() => setSortByName(!sortByName)}
           >
             <ArrowDownUp size={14} />
-          </button>
+          </Button>
           <div className="display-options">
-            <button
+            <Button variant="ghost" size="sm"
               className="tool-button"
               type="button"
               aria-label="显示选项"
@@ -124,14 +128,13 @@ export function AgentCollection({
               onClick={() => setDisplayOptionsOpen(!displayOptionsOpen)}
             >
               <SlidersHorizontal size={14} />
-            </button>
+            </Button>
             {displayOptionsOpen && (
               <div className="display-options-popover">
                 <label>
-                  <input
-                    type="checkbox"
+                  <Checkbox as="span"
                     checked={showVersions}
-                    onChange={(event) => setShowVersions(event.target.checked)}
+                    onCheckedChange={checked => setShowVersions(checked)}
                   />
                   显示版本
                 </label>
@@ -145,7 +148,7 @@ export function AgentCollection({
           <Search size={22} />
           <h2>没有找到 Agent</h2>
           <p>尝试其他名称、职责，或清除筛选。</p>
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             onClick={() => {
               onQueryChange("");
@@ -153,7 +156,7 @@ export function AgentCollection({
             }}
           >
             清除筛选
-          </button>
+          </Button>
         </div>
       ) : direction === "desk" ? (
         <div className="agent-inspector-layout">
@@ -163,7 +166,7 @@ export function AgentCollection({
               <span>{sortByName ? "名称" : "最近更新"}</span>
             </div>
             {agents.map((agent) => (
-              <button
+              <Button variant="ghost" size="sm"
                 key={agent.id}
                 type="button"
                 className={`inspector-list-item ${selected.id === agent.id ? "selected" : ""}`}
@@ -180,7 +183,7 @@ export function AgentCollection({
                   </small>
                 </span>
                 <ChevronRight size={14} />
-              </button>
+              </Button>
             ))}
           </div>
           <AgentInspector
@@ -200,7 +203,7 @@ export function AgentCollection({
                   个人 Agent<span>由 Huayi 创建和维护</span>
                 </div>
                 {agents.map((agent) => (
-                  <button
+                  <Button variant="ghost" size="sm"
                     type="button"
                     key={agent.id}
                     className="directory-entry"
@@ -231,79 +234,46 @@ export function AgentCollection({
                       </span>
                     </span>
                     <ChevronRight size={15} />
-                  </button>
+                  </Button>
                 ))}
-                <button
+                <Button variant="ghost" size="sm"
                   type="button"
                   className="directory-new"
                   onClick={() => onOpenAgent("new")}
                 >
                   <Plus size={16} />
                   新建 Agent
-                </button>
+                </Button>
               </div>
             ) : (
               <div className="agent-table-scroll">
-                <table className="agent-table">
-                  <thead>
-                    <tr>
-                      <th>名称</th>
-                      <th>状态</th>
-                      {showVersions && <th>版本</th>}
-                      <th className="skills-column">技能</th>
-                      <th>最近更新</th>
-                      <th>
-                        <span className="sr-only">操作</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {agents.map((agent) => (
-                      <tr key={agent.id}>
-                        <td>
-                          <button
-                            type="button"
-                            className="agent-table-name"
-                            onClick={() => onOpenAgent(agent)}
-                          >
-                            <span className="agent-inline-icon">
-                              <agent.icon size={17} />
-                            </span>
-                            <span>
-                              <strong>{agent.name}</strong>
-                              <small>{agent.code}</small>
-                            </span>
-                          </button>
-                        </td>
-                        <td>
-                          <span
-                            className={`agent-state ${agent.status === "未发布" ? "draft" : ""}`}
-                          >
-                            <i />
-                            {agent.status}
-                          </span>
-                        </td>
-                        {showVersions && (
-                          <td className="mono">{agent.version}</td>
-                        )}
-                        <td className="skills-column">
-                          {agent.skills.length} 项技能
-                        </td>
-                        <td className="table-time">{agent.updated}</td>
-                        <td>
-                          <button
-                            className="table-open"
-                            type="button"
-                            aria-label={`打开${agent.name}`}
-                            onClick={() => onOpenAgent(agent)}
-                          >
-                            <ChevronRight size={15} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <Table
+                  className="agent-table"
+                  data={agents}
+                  getRowId={agent => agent.id}
+                  height={Math.min(440, 42 + agents.length * 62)}
+                  rowHeight={62}
+                  labels={{ empty: "没有匹配的 Agent" }}
+                  columns={[
+                    { key: "name", header: "名称", cell: agent => (
+                      <Button variant="ghost" size="sm" className="agent-table-name" onClick={() => onOpenAgent(agent)}>
+                        <span className="agent-inline-icon"><agent.icon size={17} /></span>
+                        <span><strong>{agent.name}</strong><small>{agent.code}</small></span>
+                      </Button>
+                    ) },
+                    { key: "status", header: "状态", cell: agent => (
+                      <span className={`agent-state ${agent.status === "未发布" ? "draft" : ""}`}><i />{agent.status}</span>
+                    ) },
+                    ...(showVersions ? [{ key: "version", header: "版本", cell: (agent: PreviewAgent) => <span className="mono">{agent.version}</span> }] satisfies TableColumn<PreviewAgent>[] : []),
+                    { key: "skills", header: "技能", cell: agent => `${agent.skills.length} 项技能` },
+                    { key: "updated", header: "最近更新", cell: agent => agent.updated },
+                    { key: "action", header: <span className="sr-only">操作</span>, width: "64px", cell: agent => (
+                      <Button variant="ghost" size="icon" className="table-open" aria-label={`打开${agent.name}`} onClick={() => onOpenAgent(agent)}>
+                        <ChevronRight size={15} />
+                      </Button>
+                    ) },
+                  ]}
+                />
                 <div className="table-footer">
                   {agents.length} 个 Agent<span>所有者：Huayi</span>
                 </div>
@@ -315,7 +285,7 @@ export function AgentCollection({
                 <span>示例记录</span>
               </div>
               {sampleRuns.map((run) => (
-                <button
+                <Button variant="ghost" size="sm"
                   type="button"
                   className="run-row"
                   key={run.id}
@@ -333,7 +303,7 @@ export function AgentCollection({
                   <span className="run-duration mono">{run.duration}</span>
                   <time>{run.time}</time>
                   <ChevronRight size={13} />
-                </button>
+                </Button>
               ))}
             </section>
           </div>
@@ -371,13 +341,13 @@ export function AgentCollection({
             </section>
             <section className="aside-workflow">
               <span className="aside-label">关联工作流</span>
-              <button type="button" onClick={onWorkflow}>
+              <Button variant="ghost" size="sm" type="button" onClick={onWorkflow}>
                 <span className="workflow-line-icon">↳</span>
                 <span>
                   每周行业简报<small>使用 行业研究助手 v1.2</small>
                 </span>
                 <ArrowRight size={13} />
-              </button>
+              </Button>
             </section>
           </aside>
         </div>

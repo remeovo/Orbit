@@ -240,7 +240,7 @@
 .orbit-landing .landing-question:last-child {
   border-bottom: 1px solid var(--line);
 }
-.orbit-landing .landing-question summary {
+.orbit-landing .landing-question .workspace-disclosure-trigger {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -249,18 +249,6 @@
   cursor: pointer;
   padding: 22px 0;
   font-size: 14px;
-}
-.orbit-landing .landing-question summary::-webkit-details-marker {
-  display: none;
-}
-.orbit-landing .landing-question summary > span {
-  color: var(--ink-3);
-  font-size: 20px;
-  font-weight: 400;
-  flex-shrink: 0;
-}
-.orbit-landing .landing-question[open] summary > span {
-  transform: rotate(45deg);
 }
 .orbit-landing .landing-question p {
   padding: 0 32px 24px 0;
@@ -348,7 +336,7 @@
   .orbit-landing .questions-intro h2 {
     font-size: 28px;
   }
-  .orbit-landing .landing-question summary {
+  .orbit-landing .landing-question .workspace-disclosure-trigger {
     font-size: 13px;
     padding-block: 20px;
   }

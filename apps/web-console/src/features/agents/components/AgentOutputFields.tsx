@@ -1,3 +1,6 @@
+import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
+import { Button } from "../../../components/beui/components/motion/button/base";
+import { WorkspaceSelect } from "../../../components/controls/WorkspaceSelect";
 import { useState } from "react";
 import {
   DEFAULT_AGENT_CONFIGURATION,
@@ -47,8 +50,7 @@ export function AgentOutputFields({
       <p className="draft-sub">
         默认返回文本结果，无需配置。给工作流传递指定字段时可自定义输出。
       </p>
-      <details className="agent-output-advanced">
-        <summary>高级输出配置{custom ? " · 已自定义" : ""}</summary>
+      <WorkspaceDisclosure label={<>高级输出配置{custom ? " · 已自定义" : ""}</>} className="agent-output-advanced">
         <div className="field">
           <label htmlFor="agent-output-schema">自定义输出 · JSON Schema</label>
           <textarea
@@ -68,9 +70,9 @@ export function AgentOutputFields({
             {error}
           </p>
         ) : null}
-        <button
+        <Button
           type="button"
-          className="btn btn-ghost btn-sm"
+          className="btn btn-ghost btn-sm" variant="outline" size="sm"
           onClick={() =>
             change(
               JSON.stringify(DEFAULT_AGENT_CONFIGURATION.outputSchema, null, 2),
@@ -78,17 +80,17 @@ export function AgentOutputFields({
           }
         >
           恢复内置文本格式
-        </button>
+        </Button>
         <div className="field agent-output-mode">
           <label htmlFor="agent-output-mode">输出约束方式</label>
-          <select id="agent-output-mode" className="input" value={configuration.outputMode ?? "prompt"}
-            onChange={(event) => onChange({ ...configuration, outputMode: event.target.value === "native" ? "native" : "prompt" })}>
+          <WorkspaceSelect id="agent-output-mode" className="input" value={configuration.outputMode ?? "prompt"}
+            onValueChange={(nextValue) => onChange({ ...configuration, outputMode: nextValue === "native" ? "native" : "prompt" })}>
             <option value="prompt">兼容模式 · 提示词与结果校验</option>
             <option value="native">Mastra 结构化输出</option>
-          </select>
+          </WorkspaceSelect>
           <p className="draft-sub">兼容模式沿用现有行为。Mastra 模式将格式要求下发给模型，可能使用 JSON Schema、JSON 模式或受约束工具调用，仍会校验最终结果；不支持时会报错，不自动降级。发布后固定此设置。</p>
         </div>
-      </details>
+      </WorkspaceDisclosure>
     </section>
   );
 }
