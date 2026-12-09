@@ -1,16 +1,13 @@
 import { createServer, type ServerResponse } from "node:http";
 
 /** 协议测试端点；只模拟供应商 HTTP，SDK、Mastra Agent 和工具执行使用真实实现。 */
-export async function startModelProvider(options: { tool?: { name: string; input: Record<string, unknown> }; textOnly?: boolean; repeatTool?: boolean; omitUsage?: boolean; text?: (body: Record<string, any>) => string | Promise<string> } = {}) {
+export async function startModelProvider(options: { tool?: { name: string; input: Record<string, unknown> }; selectTool?: (body: Record<string, any>) => { name: string; input: Record<string, unknown> } | undefined; textOnly?: boolean; repeatTool?: boolean; omitUsage?: boolean; text?: (body: Record<string, any>) => string | Promise<string> } = {}) {
   const requests: Array<{
     path: string;
     headers: Record<string, unknown>;
     body: Record<string, any>;
   }> = [];
-  const state = { statusCode: 200, hold: false, errorMessage: "fixture unavailable" };
-  const toolName = options.tool?.name ?? "echo";
-  const toolInput = options.tool?.input ?? { value: "hello" };
-  const input = JSON.stringify(toolInput);
+  const state = { statusCode: 200, hold: false, abortedHolds: 0, errorMessage: "fixture unavailable" };
   function wire(value: unknown) {
     return JSON.stringify(value, (key, item) => options.omitUsage && ["usage", "usageMetadata"].includes(key) ? undefined : item);
   }
@@ -42,12 +39,15 @@ export async function startModelProvider(options: { tool?: { name: string; input
     if (state.hold) {
       response.writeHead(200, { "Content-Type": "text/event-stream" });
       response.flushHeaders();
+      response.once("close", () => { if (!response.writableEnded) state.abortedHolds++; });
       return;
     }
     const toolResult = /tool_result|functionResponse|function_call_output|"role":"tool"/.test(raw);
     // Anthropic 的旧模型由 SDK 使用受约束 json 工具承载 structuredOutput。
     const jsonTool = path.includes("/messages") && body.tools?.find((tool: { name: string }) => tool.name === "json") && body.tool_choice?.type === "any";
-    const useTool = !options.textOnly && Boolean(body.tools?.length) && (!toolResult || options.repeatTool);
+    const tool = options.selectTool ? options.selectTool(body) : options.tool ?? { name: "echo", input: { value: "hello" } };
+    const toolName = tool?.name, toolInput = tool?.input, input = JSON.stringify(toolInput);
+    const useTool = !options.textOnly && Boolean(tool && body.tools?.length) && (!toolResult || options.repeatTool);
     const toolCallId = options.repeatTool ? `call_${requests.length}` : "call_1";
     const stream = body.stream || path.includes("streamGenerateContent");
     response.writeHead(200, { "Content-Type": stream ? "text/event-stream" : "application/json" });

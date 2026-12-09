@@ -6,7 +6,7 @@ import type {
   AgentInputMessage,
   AgentUsage,
 } from "@orbit/runtime-contracts";
-import type { Agent, ToolsInput, PublicStructuredOutputOptions } from "@mastra/core/agent";
+import type { Agent, DelegationConfig, SubAgent, ToolsInput, PublicStructuredOutputOptions } from "@mastra/core/agent";
 import { toStandardSchema, type PublicSchema } from "@mastra/core/schema";
 import type { MastraMemory } from "@mastra/core/memory";
 import {
@@ -61,6 +61,7 @@ export type MastraAgentExecutionOptions = {
   abortSignal: AbortSignal;
   requestContext: RequestContext;
   activeTools: string[];
+  delegation?: DelegationConfig;
   structuredOutput?: PublicStructuredOutputOptions<Record<string, unknown>>;
   providerOptions?: Awaited<ReturnType<typeof resolveMastraModel>>["providerOptions"];
   memory?: { resource: string; thread: string };
@@ -103,6 +104,7 @@ type ResolverOptions = {
   modelPolicyService: ModelPolicyServiceLike;
   defaultModel: string;
   promptSource: StaticPromptSource;
+  resolveSubagents?: (command: AgentExecutionContext, model: Awaited<ReturnType<typeof resolveMastraModel>>["model"]) => Record<string, SubAgent> | undefined;
   resolveTools?: (command: AgentExecutionContext) => Promise<ToolsInput>;
   resolveSkillInstructions?: (command: AgentExecutionContext) => Promise<string[]>;
   memory?: MastraMemory;
@@ -254,6 +256,7 @@ export class OrbitMastraAgentExecutionResolver implements MastraAgentExecutionRe
       model: resolvedModel.model,
       modelConfigKey: resolvedModel.modelConfigKey,
       tools,
+      agents: this.options.resolveSubagents?.(command, resolvedModel.model),
       toolIds: command.policy.allowedToolIds,
       skillIds: command.policy.allowedSkillIds,
       memory: command.memory === false ? undefined : this.options.memory,

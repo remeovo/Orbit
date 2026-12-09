@@ -87,7 +87,7 @@ it("真实 Mastra：主历史独立无工具归纳，摘要进入下轮上下文
 });
 
 it("失败工具立即终止当前回合，包含累计子任务用量时也不再次发模型请求", async () => {
-  const provider = await startModelProvider({ tool: { name: "design_agent", input: { message: "设计翻译" } }, text: () => "不应继续调用" });
+  const provider = await startModelProvider({ tool: { name: "agent-builder", input: { prompt: JSON.stringify({ goal: "设计翻译" }) } }, text: () => "不应继续调用" });
   const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }), logger: new ConsoleLogger({ name: "failed-budget", level: LogLevel.ERROR }) });
   let resultTurnId = "t";
   const adapter = new MastraWorkbenchAdapter({ mastra, env: {}, fetchImpl: async (_url, init) => Response.json({ ok: true, data: { id: resultTurnId === "t" ? JSON.parse(String(init?.body)).operationId : "old-operation", sessionId: "s", turnId: resultTurnId, tool: "design_agent", status: resultTurnId === "t" ? "failed" : "reconciliation_required", resources: [], result: { executionUsage: { calls: 15, reservedTokens: 120000, toolCalls: 3 } }, error: { code: "WORKBENCH_DESIGN_FAILED", message: "设计失败" } } }), catalog: new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } }), policy: { selectModel: async (_r, model) => ({ model, budgetAction: "allow" }), selectFallbackModel: vi.fn(), finalizeUsage: vi.fn() } });
@@ -97,6 +97,18 @@ it("失败工具立即终止当前回合，包含累计子任务用量时也不�
     resultTurnId = "previous";
     await expect(adapter.turn({ sessionId: "s", turnId: "current", sessionRevision: 2, modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["design_agent"], message: "核对旧操作", history: [], tasks: [], resources: [], operations: [] }, () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "WORKBENCH_TOOL_FAILED" });
     expect(provider.requests).toHaveLength(2);
+  } finally { await mastra.shutdown(); await provider.close(); }
+});
+
+it("原生配置委派的无效目标参数在启动专业任务之前被拒绝", async () => {
+  const provider = await startModelProvider({ tool: { name: "agent-builder", input: { prompt: JSON.stringify({ goal: "设计翻译", designSessionId: "foreign" }) } } });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }), logger: new ConsoleLogger({ name: "workbench", level: LogLevel.ERROR }) });
+  const fetchImpl = vi.fn<typeof fetch>();
+  const adapter = new MastraWorkbenchAdapter({ mastra, fetchImpl, env: {}, catalog: new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } }), policy: { selectModel: async (_r, model) => ({ model, budgetAction: "allow" }), selectFallbackModel: vi.fn(), finalizeUsage: vi.fn() } });
+  try {
+    await expect(adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["design_agent"], message: "设计翻译", sessionRevision: 1, history: [], tasks: [], resources: [], operations: [] }, () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "WORKBENCH_TOOL_FAILED", message: expect.stringContaining("配置委派的 prompt") });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(provider.requests).toHaveLength(1);
   } finally { await mastra.shutdown(); await provider.close(); }
 });
 

@@ -70,7 +70,7 @@ it.skipIf(!process.env.ORBIT_WORKBENCH_WORKFLOW_MISSING_LIVE)("云端主助手�
     expect(view.tasks).toHaveLength(1); const workflow = view.tasks[0]!;
     let design = await qa.api<AgentBuilderSession>(`/api/agent-builder/sessions/${workflow.designSessionId}`);
     expect(design.workflowDesign?.roles).toHaveLength(1); const role = design.workflowDesign!.roles[0]!; expect(role.plan).toBeDefined();
-    await turn(`我同意补齐流程任务 ${workflow.id} 的角色 ${role.id}。请通过 design_agent 并带 workflowTaskId/roleId，委派独立配置子 Agent 按已确定的角色需求设计。保留‘译文：’前缀、Orbit 和数字，先只保存方案不创建卡片，不试跑。`);
+    await turn(`我同意补齐流程任务 ${workflow.id} 的角色 ${role.id}。请通过配置子 Agent 并带 workflowTaskId/roleId，委派独立配置子 Agent 按已确定的角色需求设计。保留‘译文：’前缀、Orbit 和数字，先只保存方案不创建卡片，不试跑。`);
     expect(view.tasks).toHaveLength(2); const child = view.tasks.find(task => task.kind === "agent-design")!;
     expect(child.parentTaskId).toBe(workflow.id); expect(child.roleId).toBe(role.id);
     const configured = await qa.api<AgentBuilderSession>(`/api/agent-builder/sessions/${child.designSessionId}`);

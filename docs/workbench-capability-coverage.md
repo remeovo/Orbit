@@ -5,7 +5,7 @@
 | 板块 | 主助手入口 | 权限和副作用 | 验证 |
 | --- | --- | --- | --- |
 | 主会话、历史与恢复 | 首页对话、历史侧栏和停止按钮 | 主会话按回合及修订记录。有序事件与查询恢复共用同一记录。重启将未完成操作标为待核对 | 断流、刷新、重放、取消、重启 |
-| Agent 多轮设计 | `design_agent`、`get_agent_design`、`select_task`、`abandon_agent_design` | 当前主会话的独立设计任务。方案可在抽屉查看和编辑 | 多轮澄清、切换恢复、取消、手工冲突 |
+| Agent 多轮设计 | Mastra `agent-builder`、`get_agent_design`、`select_task`、`abandon_agent_design` | 原生委派经 `design_agent` 产品回调续接本会话的独立设计任务。方案可在抽屉查看和编辑 | 多轮澄清、切换恢复、取消、手工冲突 |
 | Agent 查询与保存 | `list_agents`、`get_agent`、`save_agent_design`、`create_agent`、`update_agent` | 用户要求时创建或按最新修订更新草稿。可直接修改的字段限于名称、描述、提示词和模型 | 真实创建与定向修改，重复请求幂等 |
 | Agent 试跑 | `test_agent`、`get_run` | 固定本次草稿配置并消耗模型额度。运行结果按会话归属查询 | 真实翻译、行动项提取与技能生效 |
 | Agent 固定版本 | `list_agent_versions`、`get_agent_version`、`bind_workflow_role` | 固定流程角色需已通过对应配置的独立试跑。常规发布、删除卡片、工具权限和输出契约在 Agent 页管理 | 旧修订、试跑失败和跨任务绑定拒绝 |

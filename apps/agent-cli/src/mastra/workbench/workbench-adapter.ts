@@ -13,9 +13,10 @@ import { BuilderRun } from "../builder/builder-run.js";
 import { builderTokens } from "../builder/builder-context.js";
 import { BuilderTextRedactor } from "../builder/builder-text-redactor.js";
 import { redactMastraBoundaryValue } from "../adapters/redaction.js";
-import { createWorkbenchTools } from "./workbench-tools.js";
+import { createWorkbenchToolClient, createWorkbenchTools } from "./workbench-tools.js";
 import { prepareWorkbenchContext } from "./workbench-context.js";
 import { summarizeBuilderHistory } from "../builder/builder-summary.js";
+import { BUILDER_DELEGATION_DESCRIPTION, BUILDER_DELEGATION_TOOL, BUILDER_SUBAGENT_NAME, createWorkbenchBuilderDelegation } from "./workbench-builder-delegation.js";
 import { WorkbenchRuntimeError } from "./workbench-runtime-error.js";
 
 /** Mastra 主助手适配：仅装配身份、有限上下文和产品工具，不包含产品业务写入。 */
@@ -39,22 +40,33 @@ export class MastraWorkbenchAdapter {
       const modelKey = catalog.resolve(input.modelId, { tools: true }).apiKey;
       if (modelKey) secrets.push(modelKey);
       let delegated = { calls: 0, reservedTokens: 0, toolCalls: 0 };
-      const tools = createWorkbenchTools(input, signal, { ...this.options, onDelegation: usage => { delegated = { calls: Math.max(delegated.calls, usage.calls), reservedTokens: Math.max(delegated.reservedTokens, usage.reservedTokens), toolCalls: Math.max(delegated.toolCalls, usage.toolCalls) }; } });
+      const invoke = createWorkbenchToolClient(input, signal, { ...this.options, onDelegation: usage => { delegated = { calls: Math.max(delegated.calls, usage.calls), reservedTokens: Math.max(delegated.reservedTokens, usage.reservedTokens), toolCalls: Math.max(delegated.toolCalls, usage.toolCalls) }; } });
+      const tools = createWorkbenchTools(input.toolIds, invoke);
+      let rejectedTool = false;
+      let delegationError: string | undefined;
+      const rejectedNames = new Set<string>();
+      const builder = input.toolIds.includes("design_agent") ? createWorkbenchBuilderDelegation(invoke, signal, message => {
+        delegationError ??= message;
+        rejectedTool = true;
+        rejectedNames.add(BUILDER_DELEGATION_TOOL);
+      }) : undefined;
+      const activeTools = [...Object.keys(tools), ...(builder ? [BUILDER_DELEGATION_TOOL] : [])];
+      const registeredTools = new Set(activeTools);
       const registry = new MastraAgentDefinitionRegistry({ mastra: { addAgent: (agent, key) => { const id = key ?? agent.id; if (!id) throw new Error("主助手注册缺少身份。"); registered.add(id); return this.options.mastra.addAgent(agent, key); } } });
       const resolver = new OrbitMastraAgentExecutionResolver({ registry, modelCatalog: catalog, modelPolicyService: this.options.policy ?? new ModelPolicyService(), defaultModel: input.modelId,
-        promptSource: { core: "", tools: [], skills: [], rules: [] }, resolveTools: async command => command.agentId.startsWith("orbit-builder-summary-") ? {} : tools });
+        promptSource: { core: "", tools: [], skills: [], rules: [] }, resolveTools: async command => command.agentId.startsWith("orbit-builder-summary-") ? {} : tools,
+        resolveSubagents: (command, model) => builder && !command.agentId.startsWith("orbit-builder-summary-") ? { [BUILDER_SUBAGENT_NAME]: builder.subagent(model) } : undefined });
       const contextWindow = Math.min(limits.maxContextTokens, catalog.describe(input.modelId).contextWindowTokens ?? limits.maxContextTokens);
       const outputTokens = Math.min(limits.maxOutputTokens, Math.floor(contextWindow / 4));
       const run = new BuilderRun(event => { if (event.type === "progress") emit(event); }, signal, contextWindow, { maxModelCalls: limits.maxModelCalls, maxReservedTokens: limits.maxReservedTokens });
-      const toolCost = builderTokens(Object.entries(tools).map(([name, tool]) => ({ name, description: tool.description, schema: standardSchemaToJSONSchema(tool.inputSchema!) })));
-      let rejectedTool = false;
-      const rejectedNames = new Set<string>();
+      const toolCost = builderTokens(Object.entries(tools).map(([name, tool]) => ({ name, description: tool.description, schema: standardSchemaToJSONSchema(tool.inputSchema!) })))
+        + (builder ? builderTokens(BUILDER_DELEGATION_DESCRIPTION) + 512 : 0);
       let budgetError: Error | undefined;
       const guard = (phase: "generation" | "summary") => ({ id: "orbit-workbench-budget", processInputStep: async ({ messages, systemMessages, abort }) => {
         const cost = builderTokens({ systemMessages, messages: messages.map(({ role, content }) => ({ role, content: content.parts })) }) + (phase === "generation" ? toolCost : 0);
         const reserve = phase === "generation" ? outputTokens : BUILDER_RUN_LIMITS.summaryOutputTokens;
         try {
-          if (rejectedTool) throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", `产品操作未完成${rejectedNames.size ? `（参数或工具错误：${[...rejectedNames].join("、")}）` : ""}，请核对操作记录；当前回合不自动重试。`);
+          if (rejectedTool) throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", `产品操作未完成${delegationError ? `（${delegationError}）` : ""}${rejectedNames.size ? `（参数或工具错误：${[...rejectedNames].join("、")}）` : ""}，请核对操作记录；当前回合不自动重试。`);
           if (cost + reserve > contextWindow || run.snapshot().generation.calls + run.snapshot().summary.calls + delegated.calls >= limits.maxModelCalls || run.snapshot().reservedTokens + delegated.reservedTokens + cost + reserve > limits.maxReservedTokens) throw new WorkbenchRuntimeError("WORKBENCH_CONTEXT_LIMIT", "本轮上下文或累计预算已达到上限。");
           run.begin(phase, cost, reserve);
         } catch (error) { budgetError = error instanceof Error ? error : new Error("预算无效"); abort(budgetError.message); }
@@ -67,13 +79,13 @@ export class MastraWorkbenchAdapter {
 
       const resolution = await resolver.resolve(command, { mastraResourceId: command.resourceId, mastraThreadId: command.threadId });
       const started = Date.now(), redactor = new BuilderTextRedactor(secrets.filter(Boolean));
-      const output = await resolution.executor.stream(command.messages, { ...resolution.executionOptions, maxSteps: limits.maxSteps, inputProcessors: [guard("generation")], modelSettings: { maxOutputTokens: outputTokens, maxRetries: 0 }, runId: randomUUID(), abortSignal: signal });
+      const output = await resolution.executor.stream(command.messages, { ...resolution.executionOptions, activeTools, delegation: builder?.delegation, maxSteps: limits.maxSteps, inputProcessors: [guard("generation")], modelSettings: { maxOutputTokens: outputTokens, maxRetries: 0 }, runId: randomUUID(), abortSignal: signal });
       const completion = Promise.allSettled([output.text, output.finishReason, output.totalUsage]);
       let chars = 0;
       for await (const chunk of output.fullStream) {
         signal.throwIfAborted();
         if (["tool-error", "tool-call-input-error"].includes(chunk.type)) { rejectedTool = true; const name = String(chunk.payload?.toolName ?? "unknown"); if (/^[a-zA-Z0-9_.-]{1,80}$/.test(name)) rejectedNames.add(name); }
-        if (chunk.type === "tool-call" && !Object.hasOwn(tools, String(chunk.payload?.toolName))) { rejectedTool = true; const name = String(chunk.payload?.toolName ?? "unknown"); rejectedNames.add(`unauthorized-${/^[a-zA-Z0-9_.-]{1,80}$/.test(name) ? name : "unknown"}`); }
+        if (chunk.type === "tool-call" && !registeredTools.has(String(chunk.payload?.toolName))) { rejectedTool = true; const name = String(chunk.payload?.toolName ?? "unknown"); rejectedNames.add(`unauthorized-${/^[a-zA-Z0-9_.-]{1,80}$/.test(name) ? name : "unknown"}`); }
         const toolResult = chunk.payload?.result;
         if (chunk.type === "tool-result" && (chunk.payload?.isError === true || toolResult && typeof toolResult === "object" && (
           "error" in toolResult && toolResult.error === true || "status" in toolResult && toolResult.status !== "succeeded"
@@ -88,7 +100,7 @@ export class MastraWorkbenchAdapter {
       const [text, finish, usage] = await completion;
       signal.throwIfAborted();
       if (budgetError) throw budgetError;
-      if (rejectedTool) throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", `本轮包含未完成的工具调用${rejectedNames.size ? `：${[...rejectedNames].join("、")}` : ""}，请核对操作记录。`);
+      if (rejectedTool) throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", `本轮包含未完成的工具调用${delegationError ? `（${delegationError}）` : ""}${rejectedNames.size ? `：${[...rejectedNames].join("、")}` : ""}，请核对操作记录。`);
       if (text.status !== "fulfilled" || finish.status !== "fulfilled" || output.error || output.tripwire || !text.value.trim() || ["error", "length", "tool-calls"].includes(finish.value ?? "")) throw new WorkbenchRuntimeError("WORKBENCH_MODEL_FAILED", "主助手未完整完成本轮，请查询已产生的操作和资源。");
       if (usage.status === "fulfilled") await resolution.finalizeUsage(usage.value, Date.now() - started);
       const tail = redactor.push("", true); if (tail) emit({ type: "text", delta: tail });

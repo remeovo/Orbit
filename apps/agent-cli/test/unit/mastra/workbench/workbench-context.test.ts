@@ -32,7 +32,7 @@ it("任务目录不注入专业方案和问题全文，长目标明确预览，�
 it("多轮操作索引保留近期结果和待核对项，省略完成项显式计数，不重复注入预留身份", async () => {
   const operations = Array.from({ length: 30 }, (_, i) => ({ id: `op${i}`, tool: "get_agent", status: i === 0 ? "reconciliation_required" as const : "succeeded" as const, reservedId: `reserved${i}`, resources: [] }));
   const result = await prepareWorkbenchContext({ ...input, history: [], operations }, budget, vi.fn(), new AbortController().signal);
-  const index = result.messages.find(m => String(m.content).includes("当前任务索引"))!.content;
+  const index = result.messages.find(m => String(m.content).startsWith("当前任务索引与产物引用"))!.content;
   expect(index).toContain('"omittedCompleted":23'); expect(index).toContain('"id":"op0"'); expect(index).toContain('"id":"op29"');
   expect(index).not.toContain('"id":"op1"'); expect(index).not.toContain("reserved29"); expect(operations).toHaveLength(30);
 });

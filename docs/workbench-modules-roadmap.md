@@ -1,6 +1,6 @@
 # Orbit 主 Agent 模块化路线图
 
-更新于 2026-12-09。阶段 1 已完成。下一阶段迁移配置子 Agent 的 Mastra 原生委派。首页主对话、两类专业设计、Agent 独立试跑、Workflow 运行和 Skill 导入已有本地验收，作为本轮迁移基线。[现有能力及入口](workbench-capability-coverage.md) · [既有实现与验收记录](workbench-assistant-roadmap.md)
+更新于 2026-12-09。阶段 1、2 已完成。下一阶段迁移 Workflow 设计子 Agent 的 Mastra 原生委派。首页主对话、两类专业设计、Agent 独立试跑、Workflow 运行和 Skill 导入已有本地验收，作为本轮迁移基线。[现有能力及入口](workbench-capability-coverage.md) · [既有实现与验收记录](workbench-assistant-roadmap.md)
 
 ## 目标架构
 
@@ -33,7 +33,7 @@
 | 阶段 | 可交付结果 | 依赖 |
 | --- | --- | --- |
 | 1. 模块注册（已完成） | 已有 Agent、Workflow、Skill 和模型工具通过注册执行 | 当前主助手闭环 |
-| 2. 原生配置子 Agent | 首页可通过 Mastra 原生委派完成多轮配置、保存和试跑 | 阶段 1 |
+| 2. 原生配置子 Agent（已完成） | 首页可通过 Mastra 原生委派完成多轮配置、保存和试跑 | 阶段 1 |
 | 3. 原生 Workflow 设计子 Agent | 首页可通过原生委派复用或补齐角色，保存并执行 Workflow | 阶段 2 |
 | 4. 账号与个人设置 | 首页可查当前账号资料、读偏好、更新允许的字段 | 阶段 1，可与阶段 2、3 并行 |
 | 5. Workflow 附件与导入 | 首页可上传、预览、导入草稿，并打开画布或继续设计 | 导入依赖阶段 1，续接原生设计依赖阶段 3 |
@@ -53,12 +53,18 @@
 
 ### 2. 迁移配置子 Agent
 
-- [ ] 先在锁定的 Mastra 版本证明 `agents` 注册、委派开始与完成钩子、上下文过滤和取消传播。用一次真实委派测清事件顺序、每次模型调用的用量以及结构化结果如何回到主回合。
-- [ ] 把配置子 Agent 注册到主 Agent。委派开始时由 BFF 建立或续接设计会话，校验其归属与当前修订；子 Agent 使用设计会话和本轮需求，沿用已验收的配置方法与 Skill 版本。
-- [ ] 子 Agent 的进度、问题和方案修订映射到现有任务及设计抽屉。将委派工具纳入 Runtime 的工具检查和父回合预算，验证停止操作能取消活动子任务。
-- [ ] 原生链路通过后，将首页配置任务切到原生委派。过往任务可继续使用原 `taskId` 和 `designSessionId`。手动配置页和独立配置入口继续使用领域服务。
+- [x] 先在锁定的 Mastra 版本证明 `agents` 注册、委派开始与完成钩子、上下文过滤和取消传播。用一次真实委派测清事件顺序、每次模型调用的用量以及结构化结果如何回到主回合。
+- [x] 把配置子 Agent 注册到主 Agent。委派开始时由 BFF 建立或续接设计会话，校验其归属与当前修订；子 Agent 使用设计会话和本轮需求，沿用已验收的配置方法与 Skill 版本。
+- [x] 子 Agent 的进度、问题和方案修订映射到现有任务及设计抽屉。将委派工具纳入 Runtime 的工具检查和父回合预算，验证停止操作能取消活动子任务。
+- [x] 原生链路通过后，将首页配置任务切到原生委派。过往任务可继续使用原 `taskId` 和 `designSessionId`。手动配置页和独立配置入口继续使用领域服务。
 
 **验收。** 分别用术语翻译、行动项提取完成多轮配置。第二轮只改指定偏好，刷新后接续原方案，保存后试跑输出体现新偏好。验证并发修改冲突、取消、预算耗尽和服务重启后的可恢复状态，同时检查重复提交只生成一张卡片。框架约束通过实测确认后才切换入口。
+
+首页通过 Mastra `agents` 注册 `agent-builder`。Mastra 委派适配器只提交任务目标和目标 ID，经现有 `design_agent` 回调进入 BFF。BFF 继续使用已有设计会话、修订校验、版本、预算、进度与操作记录。子 Agent Context 从设计会话构建，主会话的消息由委派钩子过滤。停止回合时取消信号传递到实际子模型请求。
+
+DeepSeek Flash 完成术语翻译和行动项提取两个独立用例，分别通过多轮修改偏好、保存和独立试跑。初次验收发现模型偶尔提交无效委派参数、重复读取方案而耗尽上下文，以及两场景共享测试进程时触达运行服务预算。已明确委派参数和续接步骤，缩短返回主 Agent 的回执，云端用例各用独立测试进程，复测两项通过。本地专项覆盖刷新续接、预算耗尽、取消、重启、参数错误和修订冲突。[HTTP 集成测试](../apps/agent-cli/test/smoke/workbench-native-delegation-http.test.ts)
+
+追加复验连续运行三批本地 Runtime 专项，每批 23 项通过，另有 37 项 BFF 专项通过。DeepSeek Flash 复测术语翻译和行动项提取，并新增发票字段提取与客服工单分类，四条链路均完成多轮设计、仅修改偏好、保存和独立试跑。四个用例分别使用隔离的服务进程与测试数据。
 
 [主 Agent Runtime](../apps/agent-cli/src/mastra/workbench/workbench-adapter.ts) · [设计任务与父回合预算](../apps/bff/src/workbench/workbench-design-runner.service.ts) · [配置委派真实验收用例](../apps/agent-cli/test/smoke/workbench-delegation-live.test.ts) · [Mastra 子 Agent](https://mastra.ai/docs/agents/supervisor-agents)
 
