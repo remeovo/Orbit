@@ -7,6 +7,8 @@ import { WorkbenchGrants } from "../../../bff/src/workbench/workbench-grants.ser
 import { WorkbenchDesignRunner } from "../../../bff/src/workbench/workbench-design-runner.service.js";
 import { WorkbenchTaskTools } from "../../../bff/src/workbench/workbench-task-tools.service.js";
 import { WorkbenchWorkflowTools } from "../../../bff/src/workbench/workbench-workflow-tools.service.js";
+import { createWorkbenchToolRegistry } from "../../../bff/src/workbench/workbench.module.js";
+import { WorkbenchModelTools } from "../../../bff/src/workbench/workbench-model-tools.service.js";
 import { WorkbenchAgentTools } from "../../../bff/src/workbench/workbench-agent-tools.service.js";
 import { WorkbenchOperations } from "../../../bff/src/workbench/workbench-operations.service.js";
 import { createBuilderProductRuntime } from "./builder-product-runtime.js";
@@ -19,8 +21,9 @@ export async function createWorkbenchProduct() {
   const workflowTools = new WorkbenchWorkflowTools(qa.builder, qa.workflow, state, runner, qa.workflows, qa.runs, qa.versions);
   const attachments = new WorkbenchAttachments(qa.store, state, new SkillValidatorService());
   const skillTools = new WorkbenchSkillTools(qa.skills, attachments, qa.agents, state);
-  const tools = new WorkbenchAgentTools(qa.agents, qa.versions, qa.workbench, qa.runs, qa.proxy);
-  const operations = new WorkbenchOperations(repository, state, grants, tools, tasks, workflowTools, skillTools);
+  const models = new WorkbenchModelTools(qa.proxy), tools = new WorkbenchAgentTools(qa.agents, qa.versions, qa.workbench, qa.runs, models);
+  const registry = createWorkbenchToolRegistry(tools, tasks, workflowTools, skillTools, models);
+  const operations = new WorkbenchOperations(repository, state, grants, registry);
   const session = state.create({ modelId: "qa" }); let index = 0;
   function begin(message: string) { const turnId = `turn${++index}`; state.begin(session.id, { turnId, revision: state.get(session.id).revision, message }); const scope = grants.open(session.id, turnId); scope.grant.mainProgress = { generation: { calls: 1, completedCalls: 0, knownUsageCalls: 0 }, summary: { calls: 0, completedCalls: 0, knownUsageCalls: 0 }, reservedTokens: 5000, contextWindowTokens: 16000 }; return { ...scope, turnId }; }
   return { ...qa, attachments, repository, state, grants, session, begin, operations, call: (token: string, tool: string, args: Record<string, unknown>) => operations.call(token, "Bearer workbench-product-service-token-0123456789", { operationId: crypto.randomUUID(), tool, arguments: args }) };

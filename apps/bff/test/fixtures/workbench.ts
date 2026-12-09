@@ -30,6 +30,8 @@ import { WorkbenchGrants } from "../../src/workbench/workbench-grants.service.js
 import { WorkbenchOperations } from "../../src/workbench/workbench-operations.service.js";
 import { AgentBuilderService } from "../../src/agent-builder/agent-builder.service.js";
 import { WorkbenchTaskTools } from "../../src/workbench/workbench-task-tools.service.js";
+import { createWorkbenchToolRegistry } from "../../src/workbench/workbench.module.js";
+import { WorkbenchModelTools } from "../../src/workbench/workbench-model-tools.service.js";
 import { WorkbenchAgentTools } from "../../src/workbench/workbench-agent-tools.service.js";
 
 /** 真实本地产品服务与两份 SQLite；只替换 Runtime HTTP 出口。 */
@@ -45,7 +47,7 @@ export async function createWorkbenchFixture(fetchImpl?: typeof fetch) {
   const tests = new AgentWorkbenchService(versions, runs, proxy);
   const repository = new WorkbenchRepository(db), state = new WorkbenchStateService(repository);
   const grants = new WorkbenchGrants("service-token-for-test-0123456789abcdef");
-  const tools = new WorkbenchAgentTools(agents, versions, tests, runs, proxy);
+  const models = new WorkbenchModelTools(proxy), tools = new WorkbenchAgentTools(agents, versions, tests, runs, models);
   const builder = new AgentBuilderService(store, agents, skills, proxy, versions);
   const runner = new WorkbenchDesignRunner(builder, state);
   const workflows = new WorkflowsService(new SqliteWorkflowsRepository(db), db, new OrganizationOperationsService(db), versionRepository, resolveWorkflowStageECapabilities());
@@ -53,7 +55,8 @@ export async function createWorkbenchFixture(fetchImpl?: typeof fetch) {
   const workflowTools = new WorkbenchWorkflowTools(builder, workflowDesigns, state, runner, workflows, runs, versions);
   const taskTools = new WorkbenchTaskTools(builder, state, agents, runner);
   const attachments = new WorkbenchAttachments(store, state, validator), skillTools = new WorkbenchSkillTools(skills, attachments, agents, state);
-  const operations = new WorkbenchOperations(repository, state, grants, tools, taskTools, workflowTools, skillTools);
-  return { attachments, skills, skillTools, root, db, store, proxy, agents, versions, runs, tests, repository, state, grants, tools, operations, builder, taskTools, workflowTools, workflows, workflowDesigns,
+  const registry = createWorkbenchToolRegistry(tools, taskTools, workflowTools, skillTools, models);
+  const operations = new WorkbenchOperations(repository, state, grants, registry);
+  return { attachments, skills, skillTools, root, db, store, proxy, agents, versions, runs, tests, repository, state, grants, tools, registry, operations, builder, taskTools, workflowTools, workflows, workflowDesigns,
     close: async () => { db.onModuleDestroy(); store.onModuleDestroy(); await rm(root, { recursive: true, force: true }); } };
 }

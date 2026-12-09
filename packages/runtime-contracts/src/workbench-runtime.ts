@@ -1,3 +1,4 @@
+import type { WorkbenchToolId } from "./workbench-tools.js";
 import type { WorkbenchAttachment } from "./workbench-attachments.js";
 import { parseBuilderMemory, parseBuilderContextSnapshot, type BuilderDesignMemory, type BuilderContextSnapshot } from "./agent-builder-memory.js";
 import type { BuilderRunProgress } from "./agent-builder-run.js";
@@ -9,6 +10,8 @@ export const WORKBENCH_RUN_LIMITS = Object.freeze({ timeoutMs: 60_000, maxSteps:
 /** 受信 BFF 构建的有限上下文；grant 只由工具客户端读取，不能进入模型消息或日志。 */
 export type WorkbenchRuntimeInput = {
   sessionId: string; turnId: string; modelId: string; grant: string;
+  /** BFF 已注册并准许用于本轮的工具。 */
+  toolIds: readonly WorkbenchToolId[];
   attachments?: WorkbenchAttachment[];
   sessionRevision: number; memory?: BuilderDesignMemory; currentTaskId?: string;
   message: string; history: Array<{ ordinal: number; message: string; reply: string }>;

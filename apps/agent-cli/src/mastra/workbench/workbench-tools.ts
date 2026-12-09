@@ -17,7 +17,8 @@ export function createWorkbenchTools(input: WorkbenchRuntimeInput, signal: Abort
   const endpoint = workbenchProductEndpoint(options.env);
   const token = resolveAgentServiceToken({}, options.env);
   let calls = 0;
-  return Object.fromEntries(Object.entries(WORKBENCH_TOOLS).map(([name, definition]) => {
+  return Object.fromEntries(input.toolIds.map(name => {
+    const definition = WORKBENCH_TOOLS[name];
     return [name, createTool({
       id: name, description: definition.description, inputSchema: toStandardSchema<Record<string, unknown>>(definition.schema as PublicSchema<Record<string, unknown>>),
       execute: async (args, context) => {
@@ -36,8 +37,16 @@ export function createWorkbenchTools(input: WorkbenchRuntimeInput, signal: Abort
         if (raw.length > 64000) throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "产品工具结果超过预算，请缩小查询。");
         let payload;
         try { payload = JSON.parse(raw); } catch { throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "产品工具返回格式无效。"); }
-        if (!response.ok || !payload.ok || !payload.data || typeof payload.data.status !== "string") throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "产品工具拒绝调用，请核对当前回合与参数。");
+        if (!response.ok || payload?.ok !== true) throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "产品工具拒绝调用，请核对当前回合与参数。");
         const operation = payload.data;
+        if (!operation || typeof operation.id !== "string" || !operation.id || operation.sessionId !== input.sessionId || operation.tool !== call.tool
+          || typeof operation.turnId !== "string" || !operation.turnId || typeof operation.status !== "string" || !Array.isArray(operation.resources)) {
+          throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "产品工具回执无效，请核对操作记录。");
+        }
+        // 待核对可引用此前的操作。其他结果必须确认本次调用的身份。
+        if (operation.status !== "reconciliation_required" && (operation.id !== call.operationId || operation.turnId !== input.turnId)) {
+          throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "产品工具回执与本次调用不一致，请核对操作记录。");
+        }
         // 跨回合待核对操作属于原回合，不能把旧用量重复算到当前回合。
         const usage = operation.turnId === input.turnId ? operation.result?.executionUsage : undefined;
         if (usage && [usage.calls, usage.reservedTokens, usage.toolCalls].every(value => Number.isSafeInteger(value) && value >= 0)) options.onDelegation?.(usage);

@@ -16,6 +16,7 @@ it("主会话 HTTP 启动幂等、真实工具回调授权、刷新查询与停�
     if (path !== "/workbench/turn") throw new Error(`Unexpected ${path}`);
     modelCalls++;
     const input: WorkbenchRuntimeInput = JSON.parse(String(init?.body)); grant = input.grant;
+    expect(input.toolIds).toEqual(expect.arrayContaining(["create_agent", "design_agent", "run_workflow", "import_skill_attachment", "list_models"]));
     const activeMode = mode;
     if (activeMode === "hold") {
       let ended = false;
@@ -46,6 +47,7 @@ it("主会话 HTTP 启动幂等、真实工具回调授权、刷新查询与停�
     const request = { turnId: "first", revision: 0, message: "创建译者" };
     expect((await api(path + "/messages", request)).data.replayed).toBe(false);
     const finished = await done(created.id); expect(finished.turns[0]?.status).toBe("succeeded"); expect(finished.operations).toHaveLength(1);
+    expect(finished.resources).toEqual([{ type: "agent", id: finished.operations[0]?.reservedId, revision: 0 }]);
     expect((await api(path + "/messages", request)).data.replayed).toBe(true); expect(modelCalls).toBe(1);
     expect((await api(path + "/messages", { ...request, message: "篡改" })).status).toBe(409);
     expect((await api(path + "/events?after=0")).data.items.length).toBeGreaterThan(2); expect(modelCalls).toBe(1);

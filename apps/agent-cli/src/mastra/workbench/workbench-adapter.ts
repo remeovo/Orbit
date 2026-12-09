@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Mastra } from "@mastra/core/mastra";
 import type { Processor } from "@mastra/core/processors";
 import { standardSchemaToJSONSchema } from "@mastra/core/schema";
-import { WORKBENCH_RUN_LIMITS as limits, BUILDER_RUN_LIMITS, builderModelBlockedReason, type WorkbenchRuntimeInput, type WorkbenchRuntimeEvent, type AgentExecutionContext } from "@orbit/runtime-contracts";
+import { WORKBENCH_RUN_LIMITS as limits, BUILDER_RUN_LIMITS, builderModelBlockedReason, isWorkbenchToolId, type WorkbenchRuntimeInput, type WorkbenchRuntimeEvent, type AgentExecutionContext } from "@orbit/runtime-contracts";
 import { ModelCatalog } from "../models/model-catalog.js";
 import { MastraAgentDefinitionRegistry } from "../agents/definition-registry.js";
 import { OrbitMastraAgentExecutionResolver } from "../agents/execution-resolver.js";
@@ -26,6 +26,7 @@ export class MastraWorkbenchAdapter {
       || !Number.isSafeInteger(input.sessionRevision) || input.sessionRevision < 0
       || typeof input.grant !== "string" || !/^[\w-]{64}$/.test(input.grant) || typeof input.message !== "string" || !input.message.trim() || input.message.length > 4000
       || input.attachments !== undefined && (!Array.isArray(input.attachments) || input.attachments.length > 8)
+      || !Array.isArray(input.toolIds) || !input.toolIds.every(isWorkbenchToolId) || new Set(input.toolIds).size !== input.toolIds.length
       || !Array.isArray(input.operations) || input.operations.length > 50 || !Array.isArray(input.history) || input.history.length > 500 || !Array.isArray(input.tasks) || input.tasks.length > 24 || !Array.isArray(input.resources) || input.resources.length > 100 || JSON.stringify(input).length > 1000000) throw new WorkbenchRuntimeError("WORKBENCH_INPUT_INVALID", "主助手上下文无效或超限。");
     const timeout = new AbortController(), timer = setTimeout(() => timeout.abort(), limits.timeoutMs);
     const signal = AbortSignal.any([originalSignal, timeout.signal]);

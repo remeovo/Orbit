@@ -5,6 +5,7 @@ import { AgentProxyService } from "../runtime-connection/agent-proxy.service.js"
 import { validateBuilderProgress } from "../agent-builder/builder-run-state.js";
 import { WorkbenchStateService } from "./workbench-state.service.js";
 import { WorkbenchGrants } from "./workbench-grants.service.js";
+import { WorkbenchToolRegistry } from "./workbench-tool-registry.js";
 import { WorkbenchError } from "./workbench.errors.js";
 
 /** 主回合的异步执行生命周期；断开查询不会重发或取消，停止显式传播到 Runtime。 */
@@ -17,6 +18,7 @@ export class WorkbenchExecution implements OnModuleDestroy {
     @Inject(WorkbenchGrants) private readonly grants: WorkbenchGrants,
     @Inject(AgentProxyService) private readonly runtime: AgentProxyService,
     @Inject(WorkbenchAttachments) private readonly attachments: WorkbenchAttachments,
+    @Inject(WorkbenchToolRegistry) private readonly tools: WorkbenchToolRegistry,
   ) {}
   start(id: string, input: WorkbenchMessageInput) {
     if (this.closing) throw new WorkbenchError("WORKBENCH_UNAVAILABLE", "主助手正在停止。", 503);
@@ -51,7 +53,7 @@ export class WorkbenchExecution implements OnModuleDestroy {
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, WORKBENCH_RUN_LIMITS.timeoutMs + 5000);
     try {
       const view = this.state.get(id), turn = view.turns.find(item => item.id === turnId)!;
-      const response = await this.runtime.workbenchTurnStream({ sessionId: id, turnId, modelId: view.modelId, grant: token, message: turn.message,
+      const response = await this.runtime.workbenchTurnStream({ sessionId: id, turnId, modelId: view.modelId, grant: token, toolIds: this.tools.toolIds, message: turn.message,
         ...this.state.context(id, turnId), attachments: await this.attachments.list(id), tasks: view.tasks, resources: view.resources, operations: view.operations.map(({ id, tool, status, reservedId, resources, error }) => ({ id, tool, status, reservedId, resources, error })) }, controller.signal);
       if (!response.ok || !response.body) throw new WorkbenchError("WORKBENCH_UNAVAILABLE", "主助手运行服务未连接。", 502);
       let result: Extract<WorkbenchRuntimeEvent, { type: "result" }> | undefined;

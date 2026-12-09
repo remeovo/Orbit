@@ -6,6 +6,8 @@
 
 工作台板块的当前能力、产品入口与验收记录见[能力覆盖表](workbench-capability-coverage.md)和[实现路线](workbench-assistant-roadmap.md)。
 
+主 Agent 后续开发按[模块化路线图](workbench-modules-roadmap.md)推进，涵盖统一注册协议、Mastra 原生子 Agent、账号设置与 Workflow 导入。
+
 ## 1. 我们要做的产品
 
 **一个多 Agent 工作台：把职责明确、可配置、可测试的 Agent 组合成 Workflow，由主 Agent 通过多轮对话协助设计 Agent 与流程草稿。**

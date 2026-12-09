@@ -18,7 +18,7 @@ for (const protocol of ["openai-compatible", "anthropic", "google"]) {
       return Response.json({ ok: true, data: { id: operationId, tool, sessionId: input.sessionId, turnId: input.turnId, status: "succeeded", result: { agent: { id: "created", revision: 0 } }, resources: [{ type: "agent", id: "created" }] } });
     });
     const adapter = new MastraWorkbenchAdapter({ mastra, catalog, fetchImpl, env: { ORBIT_WORKBENCH_BFF_URL: "http://127.0.0.1:9998", AGENT_SERVICE_TOKEN: "service-token-for-test-0123456789abcdef" }, policy: { selectModel: async (_role, model) => ({ model, budgetAction: "allow" }), selectFallbackModel: vi.fn(), finalizeUsage: vi.fn() } });
-    const input: WorkbenchRuntimeInput = { sessionId: randomUUID(), turnId: randomUUID(), modelId: "fixture/test-model", grant: "g".repeat(64), sessionRevision: 1, message: "创建翻译助手", history: [{ ordinal: 1, message: "保留术语", reply: "好的" }], tasks: [], resources: [], operations: [] };
+    const input: WorkbenchRuntimeInput = { sessionId: randomUUID(), turnId: randomUUID(), modelId: "fixture/test-model", grant: "g".repeat(64), toolIds: ["create_agent"], sessionRevision: 1, message: "创建翻译助手", history: [{ ordinal: 1, message: "保留术语", reply: "好的" }], tasks: [], resources: [], operations: [] };
     try {
       const events: WorkbenchRuntimeEvent[] = [];
       const result = await adapter.turn(input, event => events.push(event), new AbortController().signal);
@@ -30,7 +30,7 @@ for (const protocol of ["openai-compatible", "anthropic", "google"]) {
       expect(new Headers(request?.headers).get("Authorization")).toContain("service-token-for-test-");
       expect(JSON.parse(String(request?.body))).toMatchObject({ tool: "create_agent", operationId: expect.stringMatching(/^[a-f0-9]{64}$/) });
       const body = JSON.stringify(provider.requests.map(request => request.body));
-      for (const forbidden of [input.grant, "service-token-for-test-", "subagent_spawn", "bash", "http://127.0.0.1:9998"]) expect(body).not.toContain(forbidden);
+      for (const forbidden of [input.grant, "service-token-for-test-", "subagent_spawn", "bash", "list_skills", "run_workflow", "http://127.0.0.1:9998"]) expect(body).not.toContain(forbidden);
       expect(body).toContain("保留术语"); expect(body).toContain("Orbit 工作台主助手");
       expect(events.filter(event => event.type === "text").map(event => event.delta).join("")).toBe(result.text);
       expect(Object.keys(mastra.listAgents())).toHaveLength(0);
@@ -49,7 +49,7 @@ it("模型发出未授权字段时不调用 BFF，工具失败不能被随后文
   const fetchImpl = vi.fn<typeof fetch>();
   const adapter = new MastraWorkbenchAdapter({ mastra, fetchImpl, env: {}, catalog: new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } }), policy: { selectModel: async (_r, model) => ({ model, budgetAction: "allow" }), selectFallbackModel: vi.fn(), finalizeUsage: vi.fn() } });
   try {
-    await expect(adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), sessionRevision: 1, message: "创建", history: [], tasks: [], resources: [], operations: [] }, () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "WORKBENCH_TOOL_FAILED" });
+    await expect(adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["create_agent"], sessionRevision: 1, message: "创建", history: [], tasks: [], resources: [], operations: [] }, () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "WORKBENCH_TOOL_FAILED" });
     expect(fetchImpl).not.toHaveBeenCalled(); expect(Object.keys(mastra.listAgents())).toHaveLength(0);
   } finally { await mastra.shutdown(); await provider.close(); }
 });
@@ -59,7 +59,7 @@ it("产品操作未成功时，模型随后声称完成也不能提交成功回�
   const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }), logger: new ConsoleLogger({ name: "workbench", level: LogLevel.ERROR }) });
   const adapter = new MastraWorkbenchAdapter({ mastra, env: {}, fetchImpl: async () => Response.json({ ok: true, data: { id: "failed", sessionId: "s", turnId: "t", tool: "create_agent", status: "reconciliation_required", resources: [], error: { code: "WORKBENCH_OPERATION_FAILED", message: "待核对" } } }), catalog: new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } }), policy: { selectModel: async (_r, model) => ({ model, budgetAction: "allow" }), selectFallbackModel: vi.fn(), finalizeUsage: vi.fn() } });
   try {
-    await expect(adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), sessionRevision: 1, message: "创建", history: [], tasks: [], resources: [], operations: [] }, () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "WORKBENCH_TOOL_FAILED" });
+    await expect(adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["create_agent"], sessionRevision: 1, message: "创建", history: [], tasks: [], resources: [], operations: [] }, () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "WORKBENCH_TOOL_FAILED" });
     expect(provider.requests).toHaveLength(1); expect(Object.keys(mastra.listAgents())).toHaveLength(0);
   } finally { await mastra.shutdown(); await provider.close(); }
 });
@@ -70,7 +70,7 @@ it("真实 Mastra：主历史独立无工具归纳，摘要进入下轮上下文
     : "已找回翻译任务，保留 Orbit 和数字。" });
   const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }), logger: new ConsoleLogger({ name: "workbench", level: LogLevel.ERROR }) });
   const adapter = new MastraWorkbenchAdapter({ mastra, catalog: new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } }), policy: { selectModel: async (_r, model) => ({ model, budgetAction: "allow" }), selectFallbackModel: vi.fn(), finalizeUsage: vi.fn() } });
-  const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), sessionRevision: 1, message: "回到翻译任务", tasks: [], resources: [], operations: [], history: Array.from({ length: 12 }, (_, i) => ({ ordinal: i + 1, message: i === 0 ? "翻译保留 Orbit 和数字" : `历史要求${i} ${"详细讨论".repeat(100)}`, reply: `历史答复${i} ${"方案解释".repeat(100)}` })) };
+  const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["create_agent"], sessionRevision: 1, message: "回到翻译任务", tasks: [], resources: [], operations: [], history: Array.from({ length: 12 }, (_, i) => ({ ordinal: i + 1, message: i === 0 ? "翻译保留 Orbit 和数字" : `历史要求${i} ${"详细讨论".repeat(100)}`, reply: `历史答复${i} ${"方案解释".repeat(100)}` })) };
   try {
     const result = await adapter.turn(input, () => {}, new AbortController().signal);
     const summaries = result.progress.summary.calls;
@@ -92,10 +92,10 @@ it("失败工具立即终止当前回合，包含累计子任务用量时也不�
   let resultTurnId = "t";
   const adapter = new MastraWorkbenchAdapter({ mastra, env: {}, fetchImpl: async (_url, init) => Response.json({ ok: true, data: { id: resultTurnId === "t" ? JSON.parse(String(init?.body)).operationId : "old-operation", sessionId: "s", turnId: resultTurnId, tool: "design_agent", status: resultTurnId === "t" ? "failed" : "reconciliation_required", resources: [], result: { executionUsage: { calls: 15, reservedTokens: 120000, toolCalls: 3 } }, error: { code: "WORKBENCH_DESIGN_FAILED", message: "设计失败" } } }), catalog: new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } }), policy: { selectModel: async (_r, model) => ({ model, budgetAction: "allow" }), selectFallbackModel: vi.fn(), finalizeUsage: vi.fn() } });
   try {
-    await expect(adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), message: "设计翻译", sessionRevision: 1, history: [], tasks: [], resources: [], operations: [] }, () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "WORKBENCH_TOOL_FAILED" });
+    await expect(adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["design_agent"], message: "设计翻译", sessionRevision: 1, history: [], tasks: [], resources: [], operations: [] }, () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "WORKBENCH_TOOL_FAILED" });
     expect(provider.requests).toHaveLength(1); expect(Object.keys(mastra.listAgents())).toHaveLength(0);
     resultTurnId = "previous";
-    await expect(adapter.turn({ sessionId: "s", turnId: "current", sessionRevision: 2, modelId: "fixture/test", grant: "g".repeat(64), message: "核对旧操作", history: [], tasks: [], resources: [], operations: [] }, () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "WORKBENCH_TOOL_FAILED" });
+    await expect(adapter.turn({ sessionId: "s", turnId: "current", sessionRevision: 2, modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["design_agent"], message: "核对旧操作", history: [], tasks: [], resources: [], operations: [] }, () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "WORKBENCH_TOOL_FAILED" });
     expect(provider.requests).toHaveLength(2);
   } finally { await mastra.shutdown(); await provider.close(); }
 });
@@ -110,11 +110,31 @@ it("模型策略拒绝后直接返回预算错误，不发送供应商请求", a
     policy: { selectModel: async (_role, model) => ({ model, budgetAction: "deny" }), selectFallbackModel: vi.fn(), finalizeUsage: vi.fn() },
   });
   try {
-    const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), sessionRevision: 1, message: "创建助手", history: [], tasks: [], resources: [], operations: [] };
+    const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["create_agent"], sessionRevision: 1, message: "创建助手", history: [], tasks: [], resources: [], operations: [] };
     await expect(adapter.turn(input, () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "WORKBENCH_MODEL_BUDGET" });
     expect(provider.requests).toHaveLength(0);
   } finally {
     await mastra.shutdown();
     await provider.close();
   }
+});
+
+it.each([
+  { scenario: "HTTP 503", callback: () => new Response("Unavailable", { status: 503 }) },
+  { scenario: "网络中断", callback: () => { throw new TypeError("fetch failed"); } },
+  { scenario: "空 JSON", callback: () => Response.json(null) },
+  { scenario: "正文误报成功但缺少操作 ID", callback: () => Response.json({ ok: true, data: { sessionId: "s", turnId: "t", tool: "create_agent", status: "succeeded", resources: [] } }) },
+  { scenario: "收到另一个操作的成功回执", callback: () => Response.json({ ok: true, data: { id: "wrong-operation", sessionId: "s", turnId: "t", tool: "create_agent", status: "succeeded", resources: [] } }) },
+])("BFF 回调异常（$scenario）时，Mastra 回合失败且只发起一次写入", async ({ callback }) => {
+  const provider = await startModelProvider({ tool: { name: "create_agent", input: { name: "译者", systemPrompt: "翻译", modelId: "qa" } }, text: () => "已创建成功" });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }), logger: new ConsoleLogger({ name: "workbench", level: LogLevel.ERROR }) });
+  const fetchImpl = vi.fn<typeof fetch>(async () => callback());
+  const adapter = new MastraWorkbenchAdapter({ mastra, fetchImpl, env: {}, catalog: new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } }), policy: { selectModel: async (_r, model) => ({ model, budgetAction: "allow" }), selectFallbackModel: vi.fn(), finalizeUsage: vi.fn() } });
+  try {
+    const events: WorkbenchRuntimeEvent[] = [];
+    await expect(adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["create_agent"], sessionRevision: 1, message: "创建", history: [], tasks: [], resources: [], operations: [] }, event => events.push(event), new AbortController().signal)).rejects.toMatchObject({ code: "WORKBENCH_TOOL_FAILED" });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(provider.requests).toHaveLength(1);
+    expect(events).not.toContainEqual(expect.objectContaining({ type: "text" }));
+  } finally { await mastra.shutdown(); await provider.close(); }
 });

@@ -1,3 +1,6 @@
+import { WORKBENCH_AGENT_TOOLS, WORKBENCH_DESIGN_TASK_TOOLS, WORKBENCH_MODEL_TOOLS, WORKBENCH_SKILL_TOOLS, WORKBENCH_WORKFLOW_TOOLS } from "@orbit/runtime-contracts";
+import { WorkbenchModelTools } from "./workbench-model-tools.service.js";
+import { WorkbenchToolRegistry } from "./workbench-tool-registry.js";
 import { WorkbenchAttachments } from "./workbench-attachments.service.js";
 import { WorkbenchAttachmentsController } from "./workbench-attachments.controller.js";
 import { WorkbenchSkillTools } from "./workbench-skill-tools.service.js";
@@ -16,6 +19,17 @@ import { WorkbenchService } from "./workbench.service.js";
 import { WorkbenchStateService } from "./workbench-state.service.js";
 import { WorkbenchRepository } from "./workbench.repository.js";
 
+/** 组装已启用模块，工具处理器由 Nest 显式注入。 */
+export function createWorkbenchToolRegistry(agent: WorkbenchAgentTools, tasks: WorkbenchTaskTools, workflow: WorkbenchWorkflowTools, skills: WorkbenchSkillTools, models: WorkbenchModelTools) {
+  return new WorkbenchToolRegistry([
+    { definitions: WORKBENCH_SKILL_TOOLS, execute: (call, { scope }) => skills.execute(call, scope) },
+    { definitions: WORKBENCH_MODEL_TOOLS, execute: (call, { scope }) => models.execute(call, scope.controller.signal) },
+    { definitions: WORKBENCH_DESIGN_TASK_TOOLS, execute: (call, { reservedId, scope }) => tasks.execute(call, reservedId, scope) },
+    { definitions: WORKBENCH_WORKFLOW_TOOLS, execute: (call, { reservedId, scope }) => workflow.execute(call, reservedId, scope) },
+    { definitions: WORKBENCH_AGENT_TOOLS, execute: (call, { reservedId, resources, scope }) => agent.execute(call, reservedId, resources, scope.controller.signal) },
+  ]);
+}
+
 /** 主会话和各领域工具的装配边界。 */
 @Module({})
 export class WorkbenchModule {
@@ -26,9 +40,14 @@ export class WorkbenchModule {
       controllers: [WorkbenchController, WorkbenchInternalController, WorkbenchAttachmentsController],
       providers: [
         WorkbenchService, WorkbenchStateService, WorkbenchRepository, WorkbenchExecution, WorkbenchOperations,
-        WorkbenchAgentTools, WorkbenchTaskTools, WorkbenchWorkflowTools, WorkbenchDesignRunner,
+        WorkbenchAgentTools, WorkbenchModelTools, WorkbenchTaskTools, WorkbenchWorkflowTools, WorkbenchDesignRunner,
         WorkbenchAttachments, WorkbenchSkillTools,
         { provide: WorkbenchGrants, useValue: new WorkbenchGrants(resolveAgentServiceToken(auth)) },
+        {
+          provide: WorkbenchToolRegistry,
+          inject: [WorkbenchAgentTools, WorkbenchTaskTools, WorkbenchWorkflowTools, WorkbenchSkillTools, WorkbenchModelTools],
+          useFactory: createWorkbenchToolRegistry,
+        },
       ],
       exports: [WorkbenchStateService],
     };

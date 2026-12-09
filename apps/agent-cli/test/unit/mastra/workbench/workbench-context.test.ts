@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { prepareWorkbenchContext } from "../../../../src/mastra/workbench/workbench-context.js";
 import type { WorkbenchRuntimeInput } from "@orbit/runtime-contracts";
-const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", modelId: "qa", grant: "g".repeat(64), sessionRevision: 27, message: "回到翻译，仅改前缀，保留术语", tasks: [], resources: [], operations: [], history: Array.from({ length: 12 }, (_, i) => ({ ordinal: i + 1, message: i === 0 ? "翻译保留 Orbit 和数字" : `用户要求${i} ${"历史任务资料".repeat(80)}`, reply: `请确认${i} ${"方案讨论".repeat(80)}` })) };
+const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", modelId: "qa", grant: "g".repeat(64), toolIds: [], sessionRevision: 27, message: "回到翻译，仅改前缀，保留术语", tasks: [], resources: [], operations: [], history: Array.from({ length: 12 }, (_, i) => ({ ordinal: i + 1, message: i === 0 ? "翻译保留 Orbit 和数字" : `用户要求${i} ${"历史任务资料".repeat(80)}`, reply: `请确认${i} ${"方案讨论".repeat(80)}` })) };
 const budget = { contextWindow: 16000, outputReserveTokens: 4096, toolTokens: 1800 };
 it("主助手压缩旧完整回合，保留可追溯约束和近期原文；恢复后不重复摘要", async () => {
   const summarize = vi.fn(async () => ({ summary: "任务一翻译需保留术语；任务二报告只用已有数据，分别维护配置。", confirmedConstraints: [{ text: "翻译保留 Orbit 和数字", sourceMessageId: "w1-user" }], openQuestions: [] }));

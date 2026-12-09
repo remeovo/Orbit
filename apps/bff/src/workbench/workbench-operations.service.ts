@@ -1,16 +1,13 @@
 import { Inject, Injectable, type OnModuleInit } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { stableSerialize } from "@orbit/workflow-core";
-import { parseWorkbenchToolCall, WORKBENCH_WORKFLOW_TOOL_IDS, WORKBENCH_SKILL_TOOL_IDS, WORKBENCH_RUN_LIMITS, WORKBENCH_TOOLS, type WorkbenchOperation } from "@orbit/runtime-contracts";
+import { parseWorkbenchToolCall, WORKBENCH_RUN_LIMITS, WORKBENCH_TOOLS, type WorkbenchOperation } from "@orbit/runtime-contracts";
 import { WorkbenchRepository } from "./workbench.repository.js";
 import { WorkbenchStateService } from "./workbench-state.service.js";
 import { WorkbenchGrants, type WorkbenchGrant } from "./workbench-grants.service.js";
 import { WorkflowDomainError } from "../workflows/workflows.errors.js";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
-import { WorkbenchAgentTools } from "./workbench-agent-tools.service.js";
-import { WorkbenchTaskTools } from "./workbench-task-tools.service.js";
-import { WorkbenchWorkflowTools } from "./workbench-workflow-tools.service.js";
-import { WorkbenchSkillTools } from "./workbench-skill-tools.service.js";
+import { WorkbenchToolRegistry } from "./workbench-tool-registry.js";
 import { WorkbenchError } from "./workbench.errors.js";
 
 /** 工具授权、稳定操作身份和结果日志；具体业务规则留在各领域 Service。 */
@@ -21,10 +18,7 @@ export class WorkbenchOperations implements OnModuleInit {
     @Inject(WorkbenchRepository) private readonly repository: WorkbenchRepository,
     @Inject(WorkbenchStateService) private readonly state: WorkbenchStateService,
     @Inject(WorkbenchGrants) private readonly grants: WorkbenchGrants,
-    @Inject(WorkbenchAgentTools) private readonly agent: WorkbenchAgentTools,
-    @Inject(WorkbenchTaskTools) private readonly task: WorkbenchTaskTools,
-    @Inject(WorkbenchWorkflowTools) private readonly workflow: WorkbenchWorkflowTools,
-    @Inject(WorkbenchSkillTools) private readonly skill: WorkbenchSkillTools,
+    @Inject(WorkbenchToolRegistry) private readonly tools: WorkbenchToolRegistry,
   ) {}
   onModuleInit() {
     for (const operation of this.repository.unfinishedOperations()) this.state.recordOperation({ ...operation, status: "reconciliation_required", updatedAt: Date.now(), error: { code: "WORKBENCH_RECONCILIATION_REQUIRED", message: "服务中断，操作结果待核对；不会自动重做。" } });
@@ -41,6 +35,8 @@ export class WorkbenchOperations implements OnModuleInit {
     const scope = this.grants.require(token, authorization);
     let call;
     try { call = parseWorkbenchToolCall(value); } catch { throw new WorkbenchError("WORKBENCH_INPUT_INVALID", "产品调用不在允许目录或参数无效。"); }
+    const handler = this.tools.get(call.tool);
+    if (!handler) throw new WorkbenchError("WORKBENCH_INPUT_INVALID", "当前未注册此产品工具。");
     this.active(scope);
     const fingerprint = createHash("sha256").update(stableSerialize({ tool: call.tool, arguments: call.arguments })).digest("hex");
     const existing = this.repository.operations(scope.sessionId).find(operation => operation.id === call.operationId);
@@ -60,9 +56,7 @@ export class WorkbenchOperations implements OnModuleInit {
     let result: { data: Record<string, unknown>; resources: import("@orbit/runtime-contracts").WorkbenchResource[] } | undefined;
     try {
       this.active(scope);
-      result = WORKBENCH_SKILL_TOOL_IDS.some(id => id === call.tool) ? await this.skill.execute(call, scope) : WORKBENCH_WORKFLOW_TOOL_IDS.some(id => id === call.tool) ? await this.workflow.execute(call, operation.reservedId, scope) : ["select_task", "design_agent", "get_agent_design", "save_agent_design", "abandon_agent_design"].includes(call.tool)
-        ? await this.task.execute(call, operation.reservedId, scope)
-        : await this.agent.execute(call, operation.reservedId, this.repository.resources(scope.sessionId), scope.controller.signal);
+      result = await handler(call, { scope, reservedId: operation.reservedId, resources: this.repository.resources(scope.sessionId) });
       // 调用已经产生真实副作用后必须保存结果，即使用户恰好停止；失败不伪装为回滚。
       return this.state.recordOperation({ ...operation, status: "succeeded", ...("taskId" in result.data && typeof result.data.taskId === "string" ? { taskId: result.data.taskId } : {}), result: result.data, resources: result.resources, updatedAt: Date.now() });
     } catch (error) {
