@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentVersion } from "@orbit/workflow-core";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { SqliteAgentVersionRepository } from "../../../src/agents/sqlite-agent-version.repository.js";
 import { runWithTenant } from "../../../src/identity/tenant-context.js";
 
@@ -33,7 +33,7 @@ describe("SqliteAgentVersionRepository", () => {
   it("追加不可变版本并通过 profile/version 双 identity 解析", async () => {
     const root = await mkdtemp(join(tmpdir(), "orbit-agent-version-repository-"));
     roots.push(root);
-    const database = new SopDatabase({ sopDataRoot: root });
+    const database = new WorkflowDatabase({ workflowDataRoot: root });
     try {
       const repository = new SqliteAgentVersionRepository(database);
       const first = repository.publish(snapshot("profile-1", "Agent v1"));
@@ -57,10 +57,10 @@ describe("SqliteAgentVersionRepository", () => {
   it("相同 profile ID 在不同租户分别从版本 1 发布，旧本地版本和其他租户版本不可见", async () => {
     const root = await mkdtemp(join(tmpdir(), "orbit-agent-version-tenants-"));
     roots.push(root);
-    const localDatabase = new SopDatabase({ sopDataRoot: root });
+    const localDatabase = new WorkflowDatabase({ workflowDataRoot: root });
     const localVersion = new SqliteAgentVersionRepository(localDatabase).publish(snapshot("shared-profile", "旧本地"));
     localDatabase.onModuleDestroy();
-    const database = new SopDatabase({ sopDataRoot: root, requireTenantContext: true });
+    const database = new WorkflowDatabase({ workflowDataRoot: root, requireTenantContext: true });
     const repository = new SqliteAgentVersionRepository(database);
     const alpha = { issuer: "issuer", tenantId: "org-a", subject: "u1" };
     const beta = { issuer: "issuer", tenantId: "org-b", subject: "u1" };

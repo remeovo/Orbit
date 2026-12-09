@@ -4,17 +4,17 @@ import { verifiedIdentityFromClaims } from "../../../src/identity/organization-c
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { runWithTenant } from "../../../src/identity/tenant-context.js";
 import { SqliteWorkflowRunsRepository } from "../../../src/workflow-runs/sqlite-workflow-runs.repository.js";
 import { WorkflowRunsService } from "../../../src/workflow-runs/workflow-runs.service.js";
 
-const databases: SopDatabase[] = [];
+const databases: WorkflowDatabase[] = [];
 afterEach(() => databases.splice(0).forEach((database) => database.onModuleDestroy()));
 
 describe("WorkflowRunsService", () => {
   it("SaaS 请求在访问上游之前验证运行归属", async () => {
-    const database = new SopDatabase({ sopDatabasePath: ":memory:", requireTenantContext: true });
+    const database = new WorkflowDatabase({ workflowDatabasePath: ":memory:", requireTenantContext: true });
     databases.push(database);
     const runs = new SqliteWorkflowRunsRepository(database);
     const agent = {

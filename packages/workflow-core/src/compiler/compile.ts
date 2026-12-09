@@ -3,7 +3,6 @@ import type { WorkflowDiagnostic } from "../contracts/diagnostics.js";
 import { WORKFLOW_SCHEMA_VERSION } from "../contracts/primitives.js";
 import { isWorkflowDraft, isWorkflowVersion, type WorkflowDraft, type WorkflowVersion } from "../contracts/workflow.js";
 import { topologicalSort } from "../graph/graph.js";
-import { migrateSopDraftV1 } from "../migration/v1.js";
 import { builtinNodeRegistry } from "../registry/builtins.js";
 import type { ExecutorIdentity } from "../registry/types.js";
 import { normalizeWorkflowDraft } from "../serialization/stable.js";
@@ -57,8 +56,7 @@ function normalizeSource(value: unknown): { draft: WorkflowDraft; source: Workfl
     const draft = normalizeWorkflowDraft(value);
     return { draft, source: { kind: "draft", workflowId: draft.id, revision: draft.revision, migrated: false } };
   }
-  const draft = migrateSopDraftV1(value);
-  return { draft, source: { kind: "draft", workflowId: draft.id, revision: draft.revision, migrated: true } };
+  throw new TypeError("仅支持 Workflow v2 草稿或已发布版本。");
 }
 
 function executionLimits(value: CompileWorkflowOptions["limits"]): WorkflowExecutionLimits {

@@ -1,0 +1,77 @@
+import { BUILDER_RUN_LIMITS, parseBuilderMemory, type AgentBuilderMessage, type BuilderDesignMemory, type BuilderContextSnapshot, type AgentInputMessage } from "@orbit/runtime-contracts";
+import { summarySources } from "./summary-sources.js";
+import { estimateTokenCount } from "tokenx";
+import { BuilderRuntimeError } from "../builder/builder-runtime-error.js";
+
+/** 使用 tokenx 与20%余量估算，不能作为供应商精确计费。 */
+export function builderTokens(value: unknown) {
+  return Math.ceil(estimateTokenCount(typeof value === "string" ? value : JSON.stringify(value)) * 1.2) + 16;
+}
+/** 归纳器只接收完整历史资料，不允许执行领域工具。 */
+export type BuilderSummarizer = (previous: BuilderDesignMemory | undefined, messages: AgentBuilderMessage[], signal: AbortSignal) => Promise<Pick<BuilderDesignMemory, "summary" | "confirmedConstraints" | "openQuestions">>;
+/** 两种助手共用完整回合选择、来源验证与有界归纳；领域上下文由各自 compose 提供。 */
+export async function prepareHistoryContext(input: {
+  history: AgentBuilderMessage[]; memory?: BuilderDesignMemory; contextWindow: number;
+  outputReserveTokens: number; toolReserveTokens: number; toolTokens: number; sessionRevision: number;
+  compose: (history: AgentBuilderMessage[], memory?: BuilderDesignMemory) => AgentInputMessage[];
+}, summarize: BuilderSummarizer, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const rounds: AgentBuilderMessage[][] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < input.history.length; i += 2) {
+    const pair = input.history.slice(i, i + 2);
+    if (pair.length !== 2 || pair[0]!.role !== "user" || pair[1]!.role !== "assistant") throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "搭建历史必须包含完整回合，原始记录保留，请检查会话。");
+    for (const m of pair) {
+      if (!m.id || seen.has(m.id) || typeof m.content !== "string" || m.content.length > BUILDER_RUN_LIMITS.maxOutputChars) throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "搭建历史消息无效。");
+      seen.add(m.id);
+    }
+    rounds.push(pair);
+  }
+  let memory = input.memory ? parseBuilderMemory(input.memory) : undefined;
+  const { outputReserveTokens, toolReserveTokens } = input;
+  const inputBudgetTokens = input.contextWindow - outputReserveTokens - toolReserveTokens;
+  const compose = input.compose;
+  const cost = (recent: AgentBuilderMessage[], currentMemory = memory) => builderTokens(compose(recent, currentMemory)) + input.toolTokens;
+  if (cost([]) > inputBudgetTokens) throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "当前方案、Skill、目录或本轮需求超过上下文预算，请缩小需求或调整规划模型容量。");
+  // 保留滞回窗口：不足8轮先保留原文，达到阈值时归纳到4轮，避免每轮摘要。
+  let keep = rounds.length < 8 ? rounds.length : 4;
+  // 很短的确认对话先保留原文，避免摘要反而变长或额外收费；仍受总预算和消息上限约束。
+  if (rounds.length <= 32 && cost(input.history) <= inputBudgetTokens && builderTokens(rounds.slice(0, -4).flat()) < 1024) keep = rounds.length;
+  while (keep > 0 && cost(rounds.slice(-keep).flat()) > inputBudgetTokens) keep--;
+  // 单个过大的旧回合也走摘要；不会截断文本或半个回合。
+  const selected = keep ? rounds.slice(-keep) : [];
+  const pending = rounds.slice(0, rounds.length - keep);
+  let summaryCalls = 0;
+  while (pending.length || cost(selected.flat()) > inputBudgetTokens) {
+    signal.throwIfAborted();
+    if (!pending.length) {
+      const displaced = selected.shift();
+      if (!displaced) throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "设计摘要与当前方案超过上下文预算，请缩小需求。");
+      pending.push(displaced);
+    }
+    const batch: AgentBuilderMessage[] = [];
+    const summaryBudget = input.contextWindow - Math.max(outputReserveTokens, BUILDER_RUN_LIMITS.summaryOutputTokens) - 1024;
+    while (pending.length) {
+      const next = [...batch, ...pending[0]!];
+      if (builderTokens(summarySources(memory, next).input) > summaryBudget) break;
+      batch.push(...pending.shift()!);
+    }
+    if (!batch.length) throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "单个历史回合超过摘要预算，原始历史未修改；请调整规划模型容量。");
+    if (++summaryCalls > BUILDER_RUN_LIMITS.maxSummaryCalls) throw new BuilderRuntimeError("BUILDER_RESOURCE_LIMIT", "本轮需要归纳的历史过多，请分步整理，原始记录仍保留。");
+    const compact = await summarize(memory, batch, signal);
+    signal.throwIfAborted();
+    const candidate = parseBuilderMemory({ ...compact, revision: (memory?.revision ?? 0) + 1, basedOnSessionRevision: input.sessionRevision, coveredThroughMessageId: batch.at(-1)!.id });
+    for (const [key, role] of [["confirmedConstraints", "user"], ["openQuestions", "assistant"]] as const) {
+      for (const fact of candidate[key]) {
+        const prior = memory?.[key].some(item => item.text === fact.text && item.sourceMessageId === fact.sourceMessageId);
+        const source = batch.find(m => m.id === fact.sourceMessageId && m.role === role);
+        if (!prior && (!source || !source.content.includes(fact.text))) throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "设计摘要包含没有原文依据的确认或问题，原始历史仍保留。");
+      }
+    }
+    if (builderTokens(candidate) >= builderTokens({ previous: memory, messages: batch })) throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "设计摘要没有缩减上下文，请重试；原始历史仍保留。");
+    memory = candidate;
+  }
+  const history = selected.flat();
+  const snapshot: BuilderContextSnapshot = { sessionRevision: input.sessionRevision, memoryRevision: memory?.revision ?? 0, includedMessageIds: history.map(m => m.id), ...(memory ? { coveredThroughMessageId: memory.coveredThroughMessageId } : {}), estimatedInputTokens: cost(history), inputBudgetTokens, contextWindowTokens: input.contextWindow, outputReserveTokens, toolReserveTokens, estimator: "tokenx-1.3-margin-20pct", summaryCalls };
+  return { messages: compose(history, memory), history, memory, snapshot };
+}

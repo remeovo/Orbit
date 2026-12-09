@@ -124,25 +124,21 @@ export const domainErrors: Record<
   { kind: AppErrorKind; message: string }
 > = {
   BUILDER_INVALID: { kind: "validation", message: "请检查 Agent 方案：名称、职责、模型和技能必须有效；职责最多1300字，偏好最多240字。" },
-  BUILDER_CONFLICT: { kind: "conflict", message: "方案或 Agent 已在其他位置修改。当前设计仍保留，请重新加载会话；卡片有人工修改时，请从最新卡片重新开始调整。" },
   BUILDER_BUSY: { kind: "conflict", message: "搭建会话仍在处理中，请停止或等待完成后再操作。" },
   BUILDER_UNAVAILABLE: { kind: "unavailable", message: "搭建服务未连接，请检查 Agent 服务后重试。" },
   BUILDER_NOT_FOUND: { kind: "not-found", message: "搭建会话或 Agent 已不存在，请刷新列表。" },
-  BUILDER_CONTEXT_LIMIT: { kind: "validation", message: "搭建会话过长，请先保存当前方案，再开启新会话。" },
+  BUILDER_CONTEXT_LIMIT: { kind: "validation", message: "搭建会话超过上下文预算，请缩小需求或调整规划模型容量。" },
   BUILDER_FAILED: { kind: "server", message: "搭建操作未完成，当前方案仍保留，请重新加载会话后重试。" },
-  SOP_COMPOSITION_CONTEXT_LIMIT: {
-    kind: "validation",
-    message: "规划上下文过长，请减少所选 Agent 版本或精简 Agent 职责后重试。未创建草稿。",
-  },
-  SOP_COMPOSITION_TIMEOUT: {
+  WORKFLOW_COMPOSITION_CONTEXT_LIMIT: { kind: "validation", message: "规划上下文过长，请减少所选 Agent 版本或精简职责后重试。未创建草稿。" },
+  WORKFLOW_COMPOSITION_TIMEOUT: {
     kind: "timeout",
     message: "规划模型响应超时。请缩小需求、减少所选 Agent 或更换模型后重试。未创建草稿。",
   },
-  SOP_COMPOSITION_MODEL_QUOTA: {
+  WORKFLOW_COMPOSITION_MODEL_QUOTA: {
     kind: "unavailable",
     message: "规划模型账户余额或额度不足。请检查服务商计费与限额，或更换模型连接后重试。未创建草稿。",
   },
-  SOP_COMPOSITION_MODEL_FAILED: {
+  WORKFLOW_COMPOSITION_MODEL_FAILED: {
     kind: "unavailable",
     message: "规划模型调用失败。请检查模型连接、API Key、模型能力与服务状态后重试。未创建草稿。",
   },
@@ -204,6 +200,51 @@ export const domainErrors: Record<
     kind: "validation",
     message: "技能仓库与绑定配置不一致，请检查技能来源。",
   },
+  WORKBENCH_FORBIDDEN: { kind: "permission", message: "主助手工具授权已结束或目标不属于当前会话，请重新读取状态。" },
+  WORKBENCH_MODEL_UNAVAILABLE: { kind: "unavailable", message: "主助手模型不支持工具或连接不可用，请检查模型配置。" },
+  WORKBENCH_MODEL_FAILED: { kind: "server", message: "主助手未完整完成本轮，已产生资源仍保留，请查看操作记录。" },
+  WORKBENCH_MODEL_BUDGET: { kind: "rate-limit", message: "运行服务的模型用量已达到预算，请检查模型预算配置。" },
+  WORKBENCH_CONTEXT_LIMIT: { kind: "validation", message: "本轮上下文超过预算，请缩小需求或开始新会话；历史仍保留。" },
+  WORKBENCH_TOOL_LIMIT: { kind: "rate-limit", message: "本轮工具调用达到上限，请先核对已有操作结果。" },
+  WORKBENCH_TOOL_FAILED: { kind: "server", message: "本轮包含未完成的工具调用，请核对操作记录。" },
+  WORKBENCH_TIMEOUT: { kind: "timeout", message: "主助手本轮超时，已产生资源保留，请查询后再继续。" },
+  WORKBENCH_RESULT_INVALID: { kind: "invalid-response", message: "主助手结果未完整返回，请查询已产生的操作与资源。" },
+  WORKBENCH_EXECUTION_FAILED: { kind: "server", message: "主助手执行未完成，已产生资源保留，请查看操作记录。" },
+  WORKBENCH_INPUT_INVALID: { kind: "validation", message: "主会话参数无效，请检查模型、输入或分页范围。" },
+  WORKBENCH_CONFLICT: { kind: "conflict", message: "主会话已更新，请刷新后继续；已产生的资源仍保留。" },
+  WORKBENCH_BUSY: { kind: "conflict", message: "主会话已有活动任务，请等待完成或先停止。" },
+  WORKBENCH_READ_ONLY: { kind: "validation", message: "主会话已归档，请恢复后继续。" },
+  WORKBENCH_NOT_FOUND: { kind: "not-found", message: "主会话或回合不存在，请重新选择。" },
+  WORKBENCH_UNAVAILABLE: { kind: "unavailable", message: "主助手暂不可用，请检查运行服务和模型目录。" },
+  WORKBENCH_LIMIT: { kind: "rate-limit", message: "主会话已达到使用上限，请开始新会话或减少任务。" },
+  WORKBENCH_FAILED: { kind: "server", message: "主会话操作失败，已保存记录仍保留，请查询状态后再试。" },
+  BUILDER_READ_ONLY: { kind: "validation", message: "该设计已归档，请在历史会话中恢复后继续编辑。" },
+  BUILDER_WORKFLOW_PENDING: { kind: "validation", message: "请先确认待定问题，并为所有新角色完成独立试跑，再生成 Workflow 草稿。" },
+  BUILDER_WORKFLOW_ROLE_MISSING: { kind: "validation", message: "角色配置或测试输入已变化，请先创建当前配置的角色草稿。" },
+  BUILDER_WORKFLOW_TEST_FAILED: { kind: "validation", message: "角色尚未通过当前配置的独立测试，请检查真实试跑结果并重新验证。" },
+  BUILDER_WORKFLOW_GRAPH_INVALID: { kind: "validation", message: "Workflow 节点、连线或输入映射尚未通过校验，请继续对话修正设计。" },
+  BUILDER_RESOURCE_LIMIT: { kind: "validation", message: "本轮累计调用或 token 预留达到上限，方案未保存，请分步完成设计。" },
+  BUILDER_TOOL_LIMIT: { kind: "validation", message: "本轮工具调用达到上限，方案未保存，请分步完成设计。" },
+  BUILDER_UNDO_UNAVAILABLE: {
+    kind: "conflict",
+    message: "这项修改已无法撤销，请刷新方案并检查修改记录。",
+  },
+  BUILDER_CONFLICT: {
+    kind: "conflict",
+    message: "方案或卡片已在其他位置修改，本地输入仍保留；请检查冲突后再保存。",
+  },
+  BUILDER_SOURCE_INVALID: {
+    kind: "invalid-response",
+    message: "方案引用无法通过原文校验，本轮未保存；请检查需求后重试。",
+  },
+  BUILDER_PROFILE_CHANGED: {
+    kind: "conflict",
+    message: "配置助手版本已变化，请刷新版本并确认采用后继续。",
+  },
+  BUILDER_PROFILE_INVALID: {
+    kind: "unavailable",
+    message: "无法校验配置助手身份与 Skill 版本，请检查运行服务后重试。",
+  },
   SKILL_NOT_FOUND: {
     kind: "not-found",
     message: "这个技能已不存在，请刷新技能列表。",
@@ -232,7 +273,7 @@ export const domainErrors: Record<
     kind: "unavailable",
     message: "技能仓库连接失败，请检查仓库地址与网络后重试。",
   },
-  SOP_NOT_FOUND: {
+  WORKFLOW_NOT_FOUND: {
     kind: "not-found",
     message: "这份工作流已不存在，请刷新工作流列表。",
   },
@@ -244,15 +285,15 @@ export const domainErrors: Record<
     kind: "validation",
     message: "Agent 修订号无效，请刷新配置后重试。",
   },
-  SOP_REVISION_CONFLICT: {
+  WORKFLOW_REVISION_CONFLICT: {
     kind: "conflict",
     message: "这份工作流已被更新，请加载最新版本或合并修改后再保存。",
   },
-  SOP_VALIDATION_FAILED: {
+  WORKFLOW_VALIDATION_FAILED: {
     kind: "validation",
     message: "工作流校验未通过，请检查节点配置、连线和必填项。",
   },
-  SOP_STORAGE_FAILED: {
+  WORKFLOW_STORAGE_FAILED: {
     kind: "storage",
     message: "工作流保存服务暂不可用，请保留当前编辑内容，稍后再试。",
   },

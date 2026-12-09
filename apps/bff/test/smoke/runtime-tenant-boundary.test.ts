@@ -10,7 +10,7 @@ import { builtinNodeRegistry } from "@orbit/workflow-core";
 import { encodeServiceTenant, SERVICE_TENANT_HEADER } from "@orbit/service-auth";
 import { AgentProxyService } from "../../src/runtime-connection/agent-proxy.service.js";
 import { runWithTenant } from "../../src/identity/tenant-context.js";
-import { createTestDraft } from "../unit/sops/test-fixtures.js";
+import { createTestDraft } from "../unit/workflows/test-fixtures.js";
 import { WorkflowSseDecoder } from "../../src/workflow-runs/sse-decoder.js";
 import { TENANT_WORKFLOW_QUOTAS } from "@orbit/service-auth";
 import { TENANT_HTTP_LIMITS } from "@orbit/service-auth/http";

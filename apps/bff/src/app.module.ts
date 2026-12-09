@@ -1,3 +1,4 @@
+import { WorkbenchModule } from "./workbench/workbench.module.js";
 import { AgentBuilderModule } from "./agent-builder/agent-builder.module.js";
 import { Module } from "@nestjs/common";
 import type { AgentProxyOptions } from "./runtime-connection/agent-proxy.service.js";
@@ -10,7 +11,7 @@ import type { SkillRegistryOptions } from "./skills/skill-registry.service.js";
 import { SkillsModule } from "./skills/skills.module.js";
 import { LocalStoreModule } from "./storage/local-store.module.js";
 import { ProductDatabaseModule } from "./storage/product-database.module.js";
-import { SopsModule, type SopsModuleOptions } from "./sops/sops.module.js";
+import { WorkflowsModule, type WorkflowsModuleOptions } from "./workflows/workflows.module.js";
 import { WorkflowRunsModule } from "./workflow-runs/workflow-runs.module.js";
 import { WorkspaceModule } from "./workspace/workspace.module.js";
 import { ModelsModule } from "./models/models.module.js";
@@ -20,7 +21,7 @@ import { OrganizationSkillsModule } from "./skills/organization-skills.module.js
 import { OrganizationSessionsModule } from "./sessions/organization-sessions.module.js";
 
 /** BFF 进程启动配置，各领域仅接收自己需要的配置和共享资源。 */
-export type AppModuleOptions = AgentProxyOptions & LocalStoreOptions & SkillRegistryOptions & SopsModuleOptions & { organizationChatEnabled?: boolean; organizationSkillsEnabled?: boolean };
+export type AppModuleOptions = AgentProxyOptions & LocalStoreOptions & SkillRegistryOptions & WorkflowsModuleOptions & { organizationChatEnabled?: boolean; organizationSkillsEnabled?: boolean };
 
 /** 只装配业务模块和共享资源，不注册业务 controller 或 service。 */
 @Module({})
@@ -32,9 +33,10 @@ export class AppModule {
     const runtime = RuntimeModule.register(options);
     const skills = SkillsModule.register(options, store);
     const organizationSkills = OrganizationSkillsModule.register(database, options.organizationSkillsEnabled === true);
-    const sops = SopsModule.register(options, database, versions);
-    const runs = WorkflowRunsModule.register({ runtime, database, versions, sops });
+    const workflows = WorkflowsModule.register(options, database, versions);
+    const runs = WorkflowRunsModule.register({ runtime, database, versions, workflows });
     const agents = AgentsModule.register({ store, database, versions, skills, runs, runtime });
+    const builder = AgentBuilderModule.register([store, agents, skills, runtime, workflows, runs]);
     return {
       module: AppModule,
       imports: [
@@ -46,10 +48,11 @@ export class AppModule {
         WorkspaceModule.register(store),
         SessionsModule.register(runtime),
         skills,
-        sops,
+        workflows,
         runs,
         agents,
-        AgentBuilderModule.register([store, agents, skills, runtime]),
+        builder,
+        ...(!options.requireTenantContext ? [WorkbenchModule.register(database, runtime, agents, runs, builder, workflows, skills, store, options)] : []),
       ],
     };
   }

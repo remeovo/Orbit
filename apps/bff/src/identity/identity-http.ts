@@ -38,10 +38,10 @@ function isAllowedSaasRoute(method: string, pathname: string, workflowAccess: bo
     || /^(GET|PATCH|DELETE) \/api\/organization-model-connections\/[^/%]+$/.test(route)
     || /^POST \/api\/organization-model-connections\/[^/%]+\/restore$/.test(route)
     || route === "GET /api/organization-model-connections/usage/today")) return true;
-  if (/^(GET|POST) \/api\/sops$/.test(route)) return true;
-  if (/^(GET|PUT) \/api\/sops\/(?!storage$|import$)[^/%]+$/.test(route)) return true;
-  if (/^POST \/api\/sops\/[^/%]+\/(?:publish|autosave)$/.test(route)) return true;
-  if (/^GET \/api\/sops\/[^/%]+\/versions(?:\/[^/%]+)?$/.test(route)) return true;
+  if (/^(GET|POST) \/api\/workflows$/.test(route)) return true;
+  if (/^(GET|PUT) \/api\/workflows\/(?!storage$|import$)[^/%]+$/.test(route)) return true;
+  if (/^POST \/api\/workflows\/[^/%]+\/(?:publish|autosave)$/.test(route)) return true;
+  if (/^GET \/api\/workflows\/[^/%]+\/versions(?:\/[^/%]+)?$/.test(route)) return true;
   if (route === "POST /api/workflow-runs") return true;
   if (route === "GET /api/workflow-runs") return true;
   if (/^GET \/api\/workflow-runs\/[^/%]+(?:\/events)?$/.test(route)) return true;

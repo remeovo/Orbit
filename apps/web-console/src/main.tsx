@@ -5,7 +5,7 @@ import { AppEntry } from "./app/AppEntry";
 import { lazy, Suspense } from "react";
 import "./styles/index.css";
 import "./styles/compact-console.css";
-import "./features/sop/styles/free-canvas.css";
+import "./features/workflow/styles/free-canvas.css";
 
 const DesignPreviewPage = lazy(() => import("./pages/DesignPreviewPage"));
 const WorkflowDesignPage = lazy(() => import("./pages/WorkflowDesignPage"));

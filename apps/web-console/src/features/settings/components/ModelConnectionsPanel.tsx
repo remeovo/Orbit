@@ -112,7 +112,7 @@ export function ModelConnectionsPanel({ onOpenAgent }: { onOpenAgent?: (id: stri
               <div className="model-connection-heading">
                 <strong>{connection.name}</strong>
                 <div className="model-connection-actions">
-                  <Button type="button" className="btn btn-ghost btn-sm" disabled={busy || Boolean(testing)} title="发送最多 16 个输出 token 的文本请求，会消耗模型额度" variant="outline" size="sm" onClick={() => void verifyConnection(connection)}>{testing === connection.id ? "测试中…" : "测试连接"}</Button>
+                  <Button type="button" className="btn btn-ghost btn-sm" disabled={busy || Boolean(testing)} title="发送最多 128 个输出 token 的文本请求，会消耗模型额度" variant="outline" size="sm" onClick={() => void verifyConnection(connection)}>{testing === connection.id ? "测试中…" : "测试连接"}</Button>
                   <Button type="button" disabled={busy} className="btn btn-ghost btn-sm" aria-label={`编辑模型 ${connection.name}`} variant="outline" size="sm" onClick={() => setEditing(connection)}>编辑</Button>
                   <Button type="button" disabled={busy} className="btn btn-ghost btn-sm model-delete-button" aria-label={`删除模型 ${connection.name}`} variant="outline" size="sm" onClick={() => setDeleting(connection.id)}>删除</Button>
                 </div>

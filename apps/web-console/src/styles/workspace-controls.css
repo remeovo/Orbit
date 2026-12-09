@@ -121,7 +121,7 @@
   outline-offset: -1px;
 }
 
-.compact-console .sop-pal-item :is(.sop-pal-nm, .sop-pal-ds) {
+.compact-console .workflow-pal-item :is(.workflow-pal-nm, .workflow-pal-ds) {
   display: block;
 }
 

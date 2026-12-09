@@ -5,7 +5,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardAction, CardContent, 
 import { Button } from "../components/beui/components/motion/button/base";
 import { WorkspaceSelect } from "../components/controls/WorkspaceSelect";
 import { SkillPublishForm } from "../features/skills/components/SkillPublishForm";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   BarChart3,
   BrainCircuit,
@@ -85,8 +85,9 @@ export function SkillsView({
   onUploadOpenChange,
   onSkillAction,
   onUploadPackage,
-  onRefreshRegistry,
+  onRefreshRegistry, requestedSkillId, onConsumeSkill,
 }: {
+  requestedSkillId?: string; onConsumeSkill?: () => void;
   active: boolean;
   skills: SkillRegistryItem[];
   agents: AgentProfile[];
@@ -103,6 +104,7 @@ export function SkillsView({
   const [status, setStatus] = useState<string>("all");
   const [maturity, setMaturity] = useState<string>("all");
   const [openDetailId, setOpenDetailId] = useState<string | null>(null);
+  useEffect(() => { if (active && requestedSkillId) { setOpenDetailId(requestedSkillId); onConsumeSkill?.(); } }, [active, requestedSkillId]);
   // Per-skill chosen install version (keyed by skill id); falls back to displayVersion.
   const [installVersions, setInstallVersions] = useState<Record<string, string>>({});
 

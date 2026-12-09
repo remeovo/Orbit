@@ -46,7 +46,7 @@ export function resolveSkillHubDataRoot(env: NodeJS.ProcessEnv = process.env, cw
   return env.SKILLHUB_DATA_ROOT?.trim() || join(cwd, ".data", "skills");
 }
 
-/** Resolve the local SQLite root used by the SOP control plane. */
-export function resolveSopDataRoot(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string {
-  return env.SOP_DATA_ROOT?.trim() || join(cwd, ".data", "sops");
+/** Resolve the local SQLite root used by the Workflow control plane. */
+export function resolveWorkflowDataRoot(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string {
+  return env.WORKFLOW_DATA_ROOT?.trim() || join(cwd, ".data", "workflows");
 }

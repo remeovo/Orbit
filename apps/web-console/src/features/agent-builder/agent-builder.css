@@ -101,3 +101,68 @@
   .orbit-studio .ab-heading h1 { font-size: 13px; }
   .orbit-studio .ab-suggestion { white-space: normal; height: auto; min-height: 32px; }
 }
+
+.orbit-studio .ab-turn-status { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:8px 16px; border-bottom:1px solid var(--border-subtle); flex-shrink:0; font-size:12px; background:var(--panel-bg-strong) }
+.orbit-studio .ab-turn-status>div { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere }
+.orbit-studio .ab-turn-status span,.orbit-studio .ab-turn-status small { color:var(--text-soft) }
+.orbit-studio .ab-turn-status button { flex-shrink:0 }
+.orbit-studio .ab-turn-status[data-turn-status=failed] strong,.orbit-studio .ab-turn-status[data-turn-status=unknown] strong { color:var(--danger) }
+.orbit-studio .ab-dialog :is(button,input,textarea,select):focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+.ab-profile { margin:0 20px; color:var(--text-muted); font-size:12px }
+.ab-profile details[open] { max-height:180px; overflow-y:auto }
+.ab-profile summary { cursor:pointer; padding:8px 0 }
+.ab-profile dl { margin:8px 0 }
+.ab-profile dd { margin:2px 0 8px; overflow-wrap:anywhere; font-family:monospace }
+.ab-profile p { margin:6px 0 }
+.ab-profile-review { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:10px 0 }
+.ab-profile-review span { flex:1 1 240px }
+.ab-profile-review button { flex-shrink:0 }
+.ab-field-source { display:block; font-size:11px; color:var(--text-muted); margin:-6px 0 12px; overflow-wrap:anywhere }
+.ab-field-source summary { cursor:pointer; padding:2px 0 }
+.ab-field-source p { margin:6px 0; line-height:1.6 }
+.ab-field-source blockquote,.ab-operations blockquote { margin:6px 0; padding-left:10px; border-left:2px solid currentColor; white-space:pre-wrap }
+.ab-field-source small { display:block; margin-top:6px }
+.orbit-studio .ab-plan fieldset>.ab-field-source { margin:-12px 0 0; font-size:11px }
+.orbit-studio .ab-plan-conflict { border:1px solid var(--border-strong); padding:12px; border-radius:8px; margin:12px 0; font-size:12px; overflow-wrap:anywhere }
+.orbit-studio .ab-plan-conflict h3 { margin:0; font-size:14px }
+.orbit-studio .ab-plan-conflict fieldset { border:1px solid var(--border-subtle); padding:10px; margin:12px 0; gap:6px }
+.orbit-studio .ab-plan-conflict fieldset label { display:flex; align-items:center; gap:6px }
+.orbit-studio .ab-plan-conflict button,.orbit-studio .ab-undo-preview button { margin:8px 6px 0 0; white-space:normal }
+.orbit-studio .ab-plan-changes,.orbit-studio .ab-unsaved-diff { padding:10px 0; border-top:1px solid var(--border-subtle); margin-bottom:10px }
+.orbit-studio .ab-plan-diff pre { max-height:180px; overflow:auto }
+.orbit-studio .ab-undo-preview { padding:10px; border:1px solid var(--border-subtle); margin:10px 0 }
+.orbit-studio .ab-model-status { margin:0 16px 6px; font-size:11px; color:var(--text-soft); flex-shrink:0 }
+.orbit-studio .ab-model-status summary { cursor:pointer; padding:3px 0 }
+.orbit-studio .ab-model-status[open] { max-height:150px; overflow-y:auto }
+.orbit-studio .ab-model-status p { margin:5px 0; line-height:1.6; overflow-wrap:anywhere }
+.orbit-studio .ab-run-stats { font-size:11px; margin-top:5px; color:var(--text-soft) }
+.orbit-studio .ab-run-stats summary { cursor:pointer }
+.orbit-studio .ab-run-stats[open] { max-height:150px; overflow:auto }
+.orbit-studio .ab-run-stats p { margin:5px 0; line-height:1.6; overflow-wrap:anywhere }
+.orbit-studio .ab-history { width:100%; min-width:0 }
+.orbit-studio .ab-history form { display:flex; gap:8px; flex-wrap:wrap }
+.orbit-studio .ab-history input { flex:1; min-width:120px }
+.orbit-studio .ab-history ul { list-style:none; padding:0; margin:8px 0; max-height:220px; overflow:auto }
+.orbit-studio .ab-history li { display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--border-subtle); padding:6px 0 }
+.orbit-studio .ab-history-open { flex:1; text-align:left; min-width:0 }
+.orbit-studio .ab-history-open strong { display:block; overflow-wrap:anywhere }
+.orbit-studio .ab-history small { color:var(--text-soft); font-size:11px }
+.orbit-studio .ab-history li>div { display:flex; gap:6px; flex-wrap:wrap }
+.orbit-studio .ab-load-older { align-self:center; padding:8px 16px; color:var(--text-soft) }
+.orbit-studio .ab-workflow-role { border-top: 1px solid var(--border-subtle); padding: 12px 0; }
+.orbit-studio .ab-workflow-role p { margin: 6px 0; }
+.orbit-studio .ab-workflow-role small { overflow-wrap: anywhere; color: var(--text-soft); }
+.orbit-studio .ab-workflow-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
+.orbit-studio .ab-plan textarea[aria-label="Workflow 设计 JSON"] { width: 100%; min-width: 0; font-family: monospace; }
+
+.orbit-studio .ab-workflow-plan .ab-plan-content { padding: 20px; overflow-y: auto; min-height: 0; }
+.orbit-studio .ab-workflow-plan h2 { font-size: 20px; line-height: 1.4; margin: 0 0 8px; }
+.orbit-studio .ab-workflow-plan h3 { font-size: 13px; font-weight: 600; margin: 20px 0 10px; }
+.orbit-studio .ab-workflow-plan p { line-height: 1.65; overflow-wrap: anywhere; }
+.orbit-studio .ab-workflow-plan .ab-plan-footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border-subtle); }
+.orbit-studio .ab-workflow-plan button, .orbit-studio .ab-history button { border: 1px solid var(--border-strong); border-radius: 6px; padding: 6px 10px; font-size: 12px; background: var(--panel-bg); color: var(--text-primary); cursor: pointer; }
+.orbit-studio .ab-workflow-plan button:disabled, .orbit-studio .ab-history button:disabled { opacity: .45; cursor: default; }
+.orbit-studio .ab-workflow-plan pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; padding: 10px; background: var(--composer-bg); border-radius: 6px; }
+.orbit-studio .ab-workflow-plan summary { cursor: pointer; padding: 6px 0; font-size: 12px; }
+.orbit-studio .ab-workflow-plan ol { padding-left: 20px; line-height: 1.8; }
+.orbit-studio .ab-history input, .orbit-studio .ab-history select { border: 1px solid var(--border-strong); border-radius: 6px; background: var(--panel-bg); color: var(--text-primary); padding: 6px 10px; }

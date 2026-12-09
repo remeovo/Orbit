@@ -13,8 +13,8 @@ import {
   type WorkflowVersion,
 } from "@orbit/workflow-core";
 import {
-  type SopVersionSummary,
-  type SopImportPreview,
+  type WorkflowVersionSummary,
+  type WorkflowImportPreview,
   type StartWorkflowRunInput,
   type WorkflowRunEventStream,
 } from "./types";
@@ -33,149 +33,149 @@ function workflowDraft(value: unknown): WorkflowDraft {
   return normalizeWorkflowDraft(value);
 }
 
-/** 读取服务端权威 SOP 草稿列表。 */
-export async function fetchSopDrafts(scope?: OrganizationRequestScope): Promise<WorkflowDraft[]> {
-  const response = await requestJson<{ data?: unknown }>("/api/sops", undefined, scope);
+/** 读取服务端权威 Workflow 草稿列表。 */
+export async function fetchWorkflowDrafts(scope?: OrganizationRequestScope): Promise<WorkflowDraft[]> {
+  const response = await requestJson<{ data?: unknown }>("/api/workflows", undefined, scope);
   return Array.isArray(response.data) ? response.data.map(workflowDraft) : [];
 }
 
 /** 批量读取服务端发布前校验，结果与草稿 revision 绑定。 */
-export async function fetchSopValidations(): Promise<WorkflowDraftValidation[]> {
-  const response = await requestJson<{ data: WorkflowDraftValidation[] }>("/api/sops/validations");
+export async function fetchWorkflowValidations(): Promise<WorkflowDraftValidation[]> {
+  const response = await requestJson<{ data: WorkflowDraftValidation[] }>("/api/workflows/validations");
   if (!Array.isArray(response.data)) throw createAppError(response, { code: "INVALID_RESPONSE" });
   return response.data;
 }
 
-/** 读取一份服务端 SOP 草稿。 */
-export async function fetchSopDraft(id: string): Promise<WorkflowDraft> {
+/** 读取一份服务端 Workflow 草稿。 */
+export async function fetchWorkflowDraft(id: string): Promise<WorkflowDraft> {
   const response = await requestJson<{ data?: unknown }>(
-    `/api/sops/${encodeURIComponent(id)}`,
+    `/api/workflows/${encodeURIComponent(id)}`,
   );
   return workflowDraft(response.data);
 }
 
-/** 在服务端创建 SOP 草稿。 */
-export async function createSopDraftRemote(
+/** 在服务端创建 Workflow 草稿。 */
+export async function createWorkflowDraftRemote(
   draft: WorkflowDraft,
   scope?: OrganizationRequestScope,
 ): Promise<WorkflowDraft> {
   const response = await requestJson<{ data?: unknown }>(
-    "/api/sops",
+    "/api/workflows",
     jsonRequest("POST", { draft }),
     scope,
   );
   return workflowDraft(response.data);
 }
 
-/** 使用 expectedRevision 显式保存 SOP 草稿。 */
-export async function saveSopDraftRemote(
+/** 使用 expectedRevision 显式保存 Workflow 草稿。 */
+export async function saveWorkflowDraftRemote(
   id: string,
   expectedRevision: number,
   draft: WorkflowDraft,
   scope?: OrganizationRequestScope,
 ): Promise<WorkflowDraft> {
   const response = await requestJson<{ data?: unknown }>(
-    `/api/sops/${encodeURIComponent(id)}`,
+    `/api/workflows/${encodeURIComponent(id)}`,
     jsonRequest("PUT", { expectedRevision, draft }),
     scope,
   );
   return workflowDraft(response.data);
 }
 
-/** 使用 expectedRevision 自动保存 SOP 草稿。 */
-export async function autoSaveSopDraft(
+/** 使用 expectedRevision 自动保存 Workflow 草稿。 */
+export async function autoSaveWorkflowDraft(
   id: string,
   expectedRevision: number,
   draft: WorkflowDraft,
 ): Promise<WorkflowDraft> {
   const response = await requestJson<{ data?: unknown }>(
-    `/api/sops/${encodeURIComponent(id)}/autosave`,
+    `/api/workflows/${encodeURIComponent(id)}/autosave`,
     jsonRequest("POST", { expectedRevision, draft }),
   );
   return workflowDraft(response.data);
 }
 
-/** 删除指定 revision 的服务端 SOP 草稿。 */
-export async function deleteSopDraftRemote(
+/** 删除指定 revision 的服务端 Workflow 草稿。 */
+export async function deleteWorkflowDraftRemote(
   id: string,
   revision: number,
 ): Promise<void> {
   await requestJson(
-    `/api/sops/${encodeURIComponent(id)}?revision=${revision}`,
+    `/api/workflows/${encodeURIComponent(id)}?revision=${revision}`,
     { method: "DELETE" },
   );
 }
 
 /** 发布当前 revision 为不可变版本。 */
-export async function publishSopDraft(
+export async function publishWorkflowDraft(
   id: string,
   expectedRevision: number,
   releaseNotes = "",
   scope?: OrganizationRequestScope,
 ): Promise<WorkflowVersion> {
   const response = await requestJson<{ data: WorkflowVersion }>(
-    `/api/sops/${encodeURIComponent(id)}/publish`,
+    `/api/workflows/${encodeURIComponent(id)}/publish`,
     jsonRequest("POST", { expectedRevision, releaseNotes }),
     scope,
   );
   return response.data;
 }
 
-/** 读取 SOP 不可变版本摘要。 */
-export async function fetchSopVersions(
+/** 读取 Workflow 不可变版本摘要。 */
+export async function fetchWorkflowVersions(
   id: string,
   scope?: OrganizationRequestScope,
-): Promise<SopVersionSummary[]> {
-  const response = await requestJson<{ data?: SopVersionSummary[] }>(
-    `/api/sops/${encodeURIComponent(id)}/versions`,
+): Promise<WorkflowVersionSummary[]> {
+  const response = await requestJson<{ data?: WorkflowVersionSummary[] }>(
+    `/api/workflows/${encodeURIComponent(id)}/versions`,
     undefined, scope,
   );
   return Array.isArray(response.data) ? response.data : [];
 }
 
 /** 读取所选发布版本的完整定义，供运行输入和只读预览使用。 */
-export async function fetchSopVersion(id: string, versionId: string): Promise<WorkflowVersion> {
-  const response = await requestJson<{ data?: unknown }>(`/api/sops/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}`);
+export async function fetchWorkflowVersion(id: string, versionId: string): Promise<WorkflowVersion> {
+  const response = await requestJson<{ data?: unknown }>(`/api/workflows/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}`);
   if (!isWorkflowVersion(response.data)) throw createAppError(response.data, { code: "INVALID_RESPONSE" });
   return response.data;
 }
 
 /** 从历史版本创建一份独立草稿。 */
-export async function createDraftFromSopVersion(
+export async function createDraftFromWorkflowVersion(
   id: string,
   versionId: string,
 ): Promise<WorkflowDraft> {
   const response = await requestJson<{ data?: unknown }>(
-    `/api/sops/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/drafts`,
+    `/api/workflows/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/drafts`,
     { method: "POST" },
   );
   return workflowDraft(response.data);
 }
 
 /** 预检 workflow v2 或旧 v1 导入数据。 */
-export async function previewSopImport(
+export async function previewWorkflowImport(
   draft: unknown,
-): Promise<SopImportPreview> {
-  const response = await requestJson<{ data: SopImportPreview }>(
-    "/api/sops/import/preview",
+): Promise<WorkflowImportPreview> {
+  const response = await requestJson<{ data: WorkflowImportPreview }>(
+    "/api/workflows/import/preview",
     jsonRequest("POST", { draft }),
   );
   return { ...response.data, draft: workflowDraft(response.data.draft) };
 }
 
 /** 将 workflow v2 或旧 v1 数据导入服务端。 */
-export async function importSopDraft(draft: unknown): Promise<WorkflowDraft> {
+export async function importWorkflowDraft(draft: unknown): Promise<WorkflowDraft> {
   const response = await requestJson<{ data?: unknown }>(
-    "/api/sops/import",
+    "/api/workflows/import",
     jsonRequest("POST", { draft }),
   );
   return workflowDraft(response.data);
 }
 
 /** 从服务端权威数据源导出 workflow v2 草稿。 */
-export async function exportSopDraft(id: string): Promise<WorkflowDraft> {
+export async function exportWorkflowDraft(id: string): Promise<WorkflowDraft> {
   const response = await requestJson<{ data?: unknown }>(
-    `/api/sops/${encodeURIComponent(id)}/export`,
+    `/api/workflows/${encodeURIComponent(id)}/export`,
   );
   return workflowDraft(response.data);
 }

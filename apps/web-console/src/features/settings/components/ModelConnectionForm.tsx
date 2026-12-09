@@ -1,3 +1,4 @@
+import { WorkspaceSelect } from "../../../components/controls/WorkspaceSelect";
 import { Checkbox } from "../../../components/beui/components/motion/checkbox";
 import { Input } from "../../../components/beui/components/motion/input";
 import { Button } from "../../../components/beui/components/motion/button/base";
@@ -29,13 +30,15 @@ export function ModelConnectionForm({
   const [baseUrl, setBaseUrl] = useState(connection?.baseUrl ?? "");
   const [apiKey, setApiKey] = useState("");
   const [clearApiKey, setClearApiKey] = useState(false);
+  const [tools, setTools] = useState(connection?.supportsTools === undefined ? "unknown" : connection.supportsTools ? "yes" : "no");
+  const [contextTokens, setContextTokens] = useState(connection?.contextWindowTokens?.toString() ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const directory = useModelProviders();
   const selected = directory.providers.find((item) => item.id === provider);
 
-  const dirty = name !== (connection?.name ?? "") || provider !== (connection?.provider ?? "") || modelId !== (connection?.modelId ?? "") || baseUrl !== (connection?.baseUrl ?? "") || Boolean(apiKey) || clearApiKey;
+  const dirty = name !== (connection?.name ?? "") || provider !== (connection?.provider ?? "") || modelId !== (connection?.modelId ?? "") || baseUrl !== (connection?.baseUrl ?? "") || Boolean(apiKey) || clearApiKey || tools !== (connection?.supportsTools === undefined ? "unknown" : connection.supportsTools ? "yes" : "no") || contextTokens !== (connection?.contextWindowTokens?.toString() ?? "");
   useEffect(() => { onStateChange?.({ dirty, saving }); }, [dirty, saving]);
   useEffect(() => { registerSave?.(save); });
 
@@ -51,6 +54,10 @@ export function ModelConnectionForm({
       setError("请填写模型 ID 和当前接入方式要求的完整 API 地址。");
       return false;
     }
+    const capacity = contextTokens.trim() ? Number(contextTokens) : undefined;
+    if (capacity !== undefined && (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > 100_000_000)) {
+      setError("上下文容量请输入 1–100000000 的整数；不确定时留空。"); return false;
+    }
     setSaving(true);
     setError("");
     try {
@@ -60,6 +67,8 @@ export function ModelConnectionForm({
         modelId: modelId.trim(),
         baseUrl: baseUrl.trim() || undefined,
         apiKey: apiKey.trim() || undefined,
+        ...(tools !== "unknown" ? { supportsTools: tools === "yes" } : {}),
+        ...(capacity !== undefined ? { contextWindowTokens: capacity } : {}),
       };
       const saved = connection
         ? await updateModelConnection(connection.id, { ...input, reference: connection.reference, clearApiKey })
@@ -78,7 +87,7 @@ export function ModelConnectionForm({
   return (
     <section className="model-connection-form" aria-label={connection ? "编辑模型配置" : "添加模型配置"}>
       <fieldset disabled={saving}>
-      <ModelProviderSelect providers={directory.providers} value={provider} onChange={setProvider} loading={directory.loading} error={directory.error} onRetry={directory.retry} />
+      <ModelProviderSelect providers={directory.providers} value={provider} onChange={value => { setProvider(value); setTools("unknown"); setContextTokens(""); }} loading={directory.loading} error={directory.error} onRetry={directory.retry} />
       <div className="field">
         <label htmlFor="connection-model">模型 ID</label>
         <Input
@@ -87,7 +96,7 @@ export function ModelConnectionForm({
           value={modelId}
           maxLength={160}
           placeholder="填写服务提供的模型 ID"
-          onChange={(nextValue) => setModelId(nextValue)}
+          onChange={(value) => { setModelId(value); setTools("unknown"); setContextTokens(""); }}
         />
       </div>
       <div className="field">
@@ -136,6 +145,11 @@ export function ModelConnectionForm({
           onChange={(nextValue) => setName(nextValue)}
         />
       </div>
+      <details className="model-capability-settings"><summary>模型能力声明（可选）</summary>
+        <p className="draft-sub">按模型服务文档填写；不确定时保持未知。声明不代表已测试通过，保存不会调用模型。</p>
+        <div className="field"><label htmlFor="connection-tools">工具调用支持</label><WorkspaceSelect id="connection-tools" className="input" value={tools} onValueChange={setTools}><option value="unknown">未知 / 未声明</option><option value="yes">支持工具调用</option><option value="no">不支持工具调用</option></WorkspaceSelect></div>
+        <div className="field"><label htmlFor="connection-context">上下文容量（tokens）</label><input id="connection-context" className="input" type="number" min={1} max={100000000} step={1} value={contextTokens} placeholder="不确定时留空" onChange={event => setContextTokens(event.target.value)} /><p className="draft-sub">配置助手取模型容量与部署预算上限的较小值；低于 8192 时不能用于搭建助手。</p></div>
+      </details>
       </fieldset>
       {error ? (
         <p role="alert" className="agent-field-error">

@@ -107,6 +107,13 @@ export class AgentProxyService {
     });
   }
 
+  /** 主助手复用服务认证与固定上游出口；不携带可由模型指定的回调地址。 */
+  workbenchTurnStream(body: unknown, signal: AbortSignal): Promise<Response> {
+    return this.fetchStream(upstreamUrl(this.agentBaseUrl, "/workbench/turn"), {
+      method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+  }
+
   async sessions(): Promise<ProxyResult> {
     return this.proxyJson({ method: "GET", pathname: "/sessions" });
   }

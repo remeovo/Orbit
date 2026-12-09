@@ -420,7 +420,7 @@ async function startBff(
     await createBffHttpServer({
       agentBaseUrl,
       filePath: join(tempDir, "state.json"),
-      sopDataRoot: join(tempDir, "sops-data"),
+      workflowDataRoot: join(tempDir, "workflows-data"),
       skillsRoot: options.skillsRoot,
       skillDataRoot: options.skillDataRoot ?? join(tempDir, "skills-data"),
       remoteRegistryUrl,

@@ -18,7 +18,7 @@ import { ModelCatalog } from "../models/model-catalog.js";
 import { resolveMastraModel } from "../models/model-resolver.js";
 import { buildPromptEnvelope } from "../../prompt/builder.js";
 import type { StaticPromptSource } from "../../prompt/types.js";
-import type { ModelPolicyServiceLike } from "../../services/model-policy-service.js";
+import { ModelPolicyRejection, type ModelPolicyServiceLike } from "../../services/model-policy-service.js";
 import { MastraAgentDefinitionRegistry } from "./definition-registry.js";
 import {
   ORBIT_EXECUTOR_KIND_KEY,
@@ -56,7 +56,7 @@ export type MastraAgentStreamOutput = {
 export type MastraAgentExecutionOptions = {
   maxSteps?: number;
   inputProcessors?: InputProcessorOrWorkflow[];
-  modelSettings?: { maxOutputTokens: number };
+  modelSettings?: { maxOutputTokens: number; maxRetries?: number };
   runId: string;
   abortSignal: AbortSignal;
   requestContext: RequestContext;
@@ -238,9 +238,9 @@ export class OrbitMastraAgentExecutionResolver implements MastraAgentExecutionRe
       estimatedPromptTokens,
     );
     if (selection.budgetAction === "deny")
-      throw new Error(`模型预算拒绝执行：${selection.budgetReason ?? "budget denied"}`);
+      throw new ModelPolicyRejection("budget", `模型预算拒绝执行：${selection.budgetReason ?? "budget denied"}`);
     if (command.modelId && selection.model !== preferredModel)
-      throw new Error(
+      throw new ModelPolicyRejection("selection",
         `模型策略选择了 ${selection.model}，与 Agent 配置的 ${preferredModel} 不一致；请调整模型配置或系统策略。`,
       );
     const resolvedModel = await resolveMastraModel(selection.model, this.modelCatalog, {

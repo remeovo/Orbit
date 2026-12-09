@@ -14,7 +14,7 @@ import {
 import type { CanvasDirection, CanvasNode } from "../canvas-design-data";
 import { routeCanvasEdges, type CanvasRoutedEdge } from "../../../lib/canvas/canvas-routing";
 import { useCanvasSnapping } from "../../../components/canvas/use-canvas-snapping";
-import { SopAlignmentOverlay } from "../../sop/editor/components/SopAlignmentOverlay";
+import { WorkflowAlignmentOverlay } from "../../workflow/editor/components/WorkflowAlignmentOverlay";
 import { CanvasPreviewNode } from "./CanvasPreviewNode";
 import { CanvasSmartConnection, CanvasSmartEdge } from "./CanvasSmartEdge";
 
@@ -145,7 +145,7 @@ export function CanvasFlowSurface({
           />
         )}
       </ReactFlow>
-      <SopAlignmentOverlay guides={guides} />
+      <WorkflowAlignmentOverlay guides={guides} />
     </div>
   );
 }

@@ -1,0 +1,302 @@
+.compact-console .workflow-free-canvas .workflow-pal,
+.compact-console .workflow-free-canvas .workflow-insp,
+.workflow-layers-panel {
+  position: absolute;
+  inset: 59px auto 100px 67px;
+  z-index: 26;
+  width: 268px;
+  max-width: calc(100% - 84px);
+  max-height: calc(100% - 145px);
+  overflow-y: auto;
+  padding: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--panel-bg);
+  box-shadow: var(--shadow-panel);
+  visibility: visible;
+  transform: none;
+  transition: none;
+}
+.compact-console .workflow-free-canvas .workflow-insp {
+  position: relative;
+  inset: auto;
+  flex: 0 0 min(340px, 40%);
+  width: auto;
+  max-width: none;
+  max-height: none;
+  padding: 20px;
+  border-radius: 0;
+  box-shadow: none;
+  border-width: 0 0 0 1px;
+}
+.compact-console .workflow-free-canvas .workflow-insp.is-summary { align-self: flex-start; max-height: 100%; border-bottom-width: 1px; }
+
+.compact-console .workflow-free-canvas .workflow-panel-close {
+  display: inline-flex;
+  width: 25px;
+  height: 25px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 3px;
+}
+.compact-console .workflow-free-canvas .workflow-panel-close:hover {
+  background: var(--surface-hover);
+}
+.compact-console .workflow-free-canvas .workflow-inspector-close {
+  position: absolute;
+  top: 11px;
+  right: 10px;
+  z-index: 2;
+}
+.compact-console .workflow-free-canvas .workflow-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 9px;
+}
+.compact-console .workflow-free-canvas .workflow-pal-h,
+.compact-console .workflow-free-canvas .workflow-insp-h {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-main);
+}
+.compact-console .workflow-free-canvas .workflow-pal-hint {
+  font-size: 12px;
+  margin-bottom: 0;
+}
+.compact-console .workflow-free-canvas .workflow-pal-item {
+  width: 100%;
+  text-align: left;
+}
+.compact-console .workflow-free-canvas .workflow-pal-ic {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--surface-hover);
+  color: var(--text-soft);
+  flex-shrink: 0;
+}
+.workflow-palette-search input,
+.workflow-layer-search input {
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-main);
+  background: transparent;
+  border: 0;
+}
+.workflow-palette-search {
+  display: block;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 7px 8px;
+  margin-bottom: 10px;
+}
+.workflow-layers-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.workflow-layers-panel strong {
+  font-weight: 500;
+}
+.workflow-layers-panel strong small {
+  color: var(--text-muted);
+  margin-left: 7px;
+  font-size: 12px;
+}
+.workflow-layer-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 10px 0;
+  color: var(--text-muted);
+}
+.workflow-layer-items {
+  padding-top: 8px;
+}
+.workflow-layer-items button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 35px;
+  padding: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  text-align: left;
+  border-radius: 4px;
+}
+.workflow-layer-items button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.workflow-layer-items button:hover {
+  background: var(--surface-hover);
+}
+.workflow-layer-items button span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.workflow-layer-items small,
+.workflow-layer-items p {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.compact-console .workflow-free-canvas .workflow-field > span,
+.compact-console .workflow-free-canvas .workflow-info-label {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-soft);
+}
+.compact-console
+  .workflow-free-canvas
+  :is(
+    .workflow-field input,
+    .workflow-field textarea,
+    .workflow-field select,
+    .workflow-run-field input,
+    .workflow-run-field textarea,
+    .workflow-run-field select
+  ) {
+  background: var(--composer-bg);
+  color: var(--text-main);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font-size: 13px;
+  box-shadow: none;
+}
+.compact-console .workflow-free-canvas .workflow-info-val {
+  color: var(--text-soft) !important;
+  font-size: 13px;
+  font-weight: 400;
+}
+.compact-console .workflow-free-canvas .workflow-insp-h .dot {
+  background: var(--accent) !important;
+  width: 5px;
+  height: 5px;
+}
+.compact-console .workflow-free-canvas .workflow-valid-item.err,
+.compact-console .workflow-free-canvas .workflow-valid-err {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.compact-console .workflow-free-canvas .workflow-valid-item.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.compact-console .workflow-free-canvas .workflow-valid-ok {
+  color: var(--accent);
+}
+.compact-console .workflow-free-canvas .workflow-run-panel {
+  position: absolute;
+  z-index: 35;
+  inset: auto 16px 16px 67px;
+  max-height: min(48%, 390px);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--panel-bg);
+  box-shadow: var(--shadow-panel);
+  flex-basis: auto;
+}
+.compact-console .workflow-free-canvas .workflow-run-head {
+  background: var(--panel-bg);
+  border-color: var(--border-subtle);
+}
+.compact-console
+  .workflow-free-canvas
+  :is(.workflow-run-live, .workflow-run-section-title svg, .workflow-run-node-input-title) {
+  color: var(--accent);
+  background: none;
+  box-shadow: none;
+}
+.compact-console
+  .workflow-free-canvas
+  :is(.workflow-run-start, .workflow-run-cancel, .workflow-run-close) {
+  background: var(--control-bg);
+  color: var(--control-ink);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  box-shadow: none;
+}
+.compact-console .workflow-free-canvas :is(.workflow-run-message, .workflow-run-error) {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+.compact-console .workflow-free-canvas .workflow-node-runtime {
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-size: 9px;
+}
+.compact-console .workflow-free-canvas .workflow-node.run-failed {
+  border-color: var(--danger);
+}
+.compact-console .workflow-free-canvas .workflow-node.run-running {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+/* 发布与冲突浮层覆盖当前工作流文档。 */
+.compact-console .builder-canvas .workflow-lifecycle-scrim {
+  backdrop-filter: none;
+}
+.compact-console .builder-canvas .workflow-lifecycle-panel {
+  background: var(--panel-bg);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-panel);
+}
+.compact-console .builder-canvas .workflow-lifecycle-head h3 {
+  font-size: 16px;
+  font-weight: 500;
+}
+.compact-console .builder-canvas .workflow-release-card {
+  border-color: var(--border-strong);
+  border-radius: 6px;
+  box-shadow: none;
+  background: var(--panel-bg);
+}
+.compact-console .builder-canvas .workflow-release-submit {
+  background: var(--control-bg);
+  color: var(--control-ink);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font-weight: 500;
+}
+.compact-console
+  .builder-canvas
+  :is(.workflow-release-title > span:first-child, .workflow-version-section-head > div) {
+  font-weight: 500;
+}
+.compact-console .builder-canvas .workflow-release-title .ready {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.compact-console .builder-canvas .workflow-release-title .waiting {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.compact-console
+  .builder-canvas
+  :is(.workflow-lifecycle-eyebrow, .workflow-lifecycle-message) {
+  color: var(--text-soft);
+}
+.compact-console .builder-canvas .workflow-lifecycle-message.error {
+  color: var(--danger);
+}
+.compact-console .builder-canvas .workflow-release-card textarea {
+  border-radius: 4px;
+}
+.compact-console .builder-canvas .workflow-sync-banner {
+  background: var(--panel-bg);
+  color: var(--danger);
+  border: 1px solid var(--danger);
+}

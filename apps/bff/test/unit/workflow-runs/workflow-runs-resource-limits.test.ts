@@ -1,22 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { builtinNodeRegistry, type WorkflowVersion } from "@orbit/workflow-core";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
-import { SqliteSopsRepository } from "../../../src/sops/sqlite-sops.repository.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
+import { SqliteWorkflowsRepository } from "../../../src/workflows/sqlite-workflows.repository.js";
 import { SqliteWorkflowRunsRepository } from "../../../src/workflow-runs/sqlite-workflow-runs.repository.js";
 import { WorkflowRunsService } from "../../../src/workflow-runs/workflow-runs.service.js";
 import { OrganizationOperationsService } from "../../../src/identity/organization-operations.service.js";
-import { createTestDraft } from "../sops/test-fixtures.js";
+import { createTestDraft } from "../workflows/test-fixtures.js";
 
-const databases: SopDatabase[] = [];
+const databases: WorkflowDatabase[] = [];
 afterEach(() => databases.splice(0).forEach((database) => database.onModuleDestroy()));
 function setup() {
-  const database = new SopDatabase({ sopDatabasePath: ":memory:" }); databases.push(database);
-  const sops = new SqliteSopsRepository(database);
+  const database = new WorkflowDatabase({ workflowDatabasePath: ":memory:" }); databases.push(database);
+  const workflows = new SqliteWorkflowsRepository(database);
   const agent = { startWorkflowRun: vi.fn(), workflowRun: vi.fn(), cancelWorkflowRun: vi.fn(), resumeWorkflowRun: vi.fn(), workflowEventStream: vi.fn() };
-  const service = new WorkflowRunsService(agent, sops, new SqliteWorkflowRunsRepository(database),
+  const service = new WorkflowRunsService(agent, workflows, new SqliteWorkflowRunsRepository(database),
     { resolvePublishedVersion: () => undefined }, database, new OrganizationOperationsService(database));
-  sops.createDraft(createTestDraft("workflow-a"));
-  return { service, agent, sops };
+  workflows.createDraft(createTestDraft("workflow-a"));
+  return { service, agent, workflows };
 }
 
 describe("Workflow 代理前的资源检查", () => {
@@ -44,14 +44,14 @@ describe("Workflow 代理前的资源检查", () => {
   });
 
   it("内联容器和发布依赖在递归收集 Agent 依赖之前受限", async () => {
-    const { service, agent, sops } = setup();
+    const { service, agent, workflows } = setup();
     const draft = createTestDraft("workflow-a");
     const definition = builtinNodeRegistry.get("subworkflow")!;
     const config = { ...definition.createDefaultConfig(), workflowId: "child", versionId: "v1", contentHash: "hash" };
     draft.nodes.push({ kind: "builtin", id: "child", type: "subworkflow", version: 1, label: "child", position: { x: 0, y: 0 }, config, ports: definition.createPorts(config) });
     const child: WorkflowVersion = { schemaVersion: 2, id: "v1", workflowId: "child", version: 1,
       contentHash: "hash", createdAt: 1, createdBy: "test", nodes: draft.nodes, edges: [] };
-    const resolve = vi.spyOn(sops, "getVersion").mockReturnValue(child);
+    const resolve = vi.spyOn(workflows, "getVersion").mockReturnValue(child);
     await expect(service.start({ workflowId: "workflow-a", mode: "draft", draft })).rejects.toMatchObject({ diagnosticCode: "compile.nested-depth-limit" });
     expect(resolve).toHaveBeenCalledTimes(6);
     expect(agent.startWorkflowRun).not.toHaveBeenCalled();

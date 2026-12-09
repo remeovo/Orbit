@@ -25,6 +25,7 @@ describe("nest/agent-app.module", () => {
       "RuntimeGatewayModule",
       "AgentRuntimeModule",
       "AgentBuilderRuntimeModule",
+      "WorkbenchRuntimeModule",
       "WorkflowRuntimeModule",
       "ToolExecutionModule",
       "MemoryRuntimeModule",

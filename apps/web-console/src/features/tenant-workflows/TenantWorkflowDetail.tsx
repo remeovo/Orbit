@@ -4,9 +4,9 @@ import { WorkspaceInput } from "../../components/controls/WorkspaceInput";
 import { useEffect, useRef, useState } from "react";
 import type { BrowserIdentitySession, BrowserWorkflowRunPage } from "@orbit/runtime-contracts";
 import type { WorkflowDraft } from "@orbit/workflow-core";
-import type { SopVersionSummary } from "../../api/types";
+import type { WorkflowVersionSummary } from "../../api/types";
 import { ApiRequestError } from "../../api/client";
-import { fetchSopVersions, publishSopDraft, saveSopDraftRemote, startWorkflowRun } from "../../api/workflows";
+import { fetchWorkflowVersions, publishWorkflowDraft, saveWorkflowDraftRemote, startWorkflowRun } from "../../api/workflows";
 import { getErrorMessage } from "../../lib/errors/error-factory";
 import { fetchOrganizationRuns } from "./tenant-workflow-api";
 import { createOrganizationApprovalWorkflow, organizationApprovalText } from "./approval-workflow";
@@ -17,7 +17,7 @@ import { TenantRunPanel } from "./TenantRunPanel";
 export function TenantWorkflowDetail({ draft, session, onSaved, onSessionInvalid }: {
   draft: WorkflowDraft; session: BrowserIdentitySession; onSaved: (draft: WorkflowDraft) => void; onSessionInvalid: () => void;
 }) {
-  const [versions, setVersions] = useState<SopVersionSummary[]>([]);
+  const [versions, setVersions] = useState<WorkflowVersionSummary[]>([]);
   const [versionId, setVersionId] = useState("");
   const [{ items: runs, nextCursor, statusRefreshIncomplete }, setRunPage] = useState<BrowserWorkflowRunPage>({ items: [] });
   const [loadingMore, setLoadingMore] = useState(false);
@@ -49,7 +49,7 @@ export function TenantWorkflowDetail({ draft, session, onSaved, onSessionInvalid
     setLoadingMore(false);
     setLoading(true); setError("");
     try {
-      const [published, recent] = await Promise.all([fetchSopVersions(draft.id, session), fetchOrganizationRuns(draft.id, session)]);
+      const [published, recent] = await Promise.all([fetchWorkflowVersions(draft.id, session), fetchOrganizationRuns(draft.id, session)]);
       if (!live.current || generation !== reads.current) return;
       setVersions(published); setRunPage(recent);
       setVersionId((id) => published.some((item) => item.id === id) ? id : published[0]?.id ?? "");
@@ -102,11 +102,11 @@ export function TenantWorkflowDetail({ draft, session, onSaved, onSessionInvalid
   };
   const save = async () => {
     const changed = createOrganizationApprovalWorkflow(name, text);
-    const saved = await saveSopDraftRemote(draft.id, draft.revision, { ...draft, name: changed.name, nodes: changed.nodes, edges: changed.edges }, session);
+    const saved = await saveWorkflowDraftRemote(draft.id, draft.revision, { ...draft, name: changed.name, nodes: changed.nodes, edges: changed.edges }, session);
     if (live.current) onSaved(saved);
   };
   const publish = async () => {
-    const version = await publishSopDraft(draft.id, draft.revision, "", session);
+    const version = await publishWorkflowDraft(draft.id, draft.revision, "", session);
     if (!live.current) return;
     await reload(); if (live.current) setVersionId(version.id);
   };

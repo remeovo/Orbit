@@ -48,7 +48,7 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH || !process.env.ORBIT_B
     const token = "browser-test-service-token-0123456789abcdef";
     const agent = await startAgentProcess(root, token); cleanup.push(() => stopAgent(agent.child));
     const bff = await createBffHttpServer({
-      agentBaseUrl: agent.baseURL, agentServiceToken: token, filePath: join(root, "business.json"), skillDataRoot: join(root, "skills"), sopDataRoot: join(root, "sops"),
+      agentBaseUrl: agent.baseURL, agentServiceToken: token, filePath: join(root, "business.json"), skillDataRoot: join(root, "skills"), workflowDataRoot: join(root, "workflows"),
       identity: { mode: "saas", baseURL, issuerBaseURL: keycloak.issuer, jwksURL: `${keycloak.issuer}/protocol/openid-connect/certs`, clientID: keycloak.clientID,
         clientSecret: keycloak.clientSecret, sessionSecret: "d".repeat(64), sessionStorePath: join(root, "sessions.sqlite"), workflowAccess: "restricted" },
     });
@@ -89,7 +89,7 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH || !process.env.ORBIT_B
     await alice.page.getByRole("button", { name: "保存草稿", exact: true }).click();
     await expect.poll(() => alice.page.getByText(/草稿修订 1/).count()).toBe(1);
     await staleEditor.getByLabel("审批正文", { exact: true }).fill("过时草稿不能覆盖已保存的正文");
-    const staleSave = staleEditor.waitForResponse((response) => response.request().method() === "PUT" && new URL(response.url()).pathname.startsWith("/api/sops/"));
+    const staleSave = staleEditor.waitForResponse((response) => response.request().method() === "PUT" && new URL(response.url()).pathname.startsWith("/api/workflows/"));
     await staleEditor.getByRole("button", { name: "保存草稿", exact: true }).click();
     expect((await staleSave).status()).toBe(409);
     await staleEditor.getByRole("alert").waitFor();
@@ -136,7 +136,7 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH || !process.env.ORBIT_B
     await alice.page.getByText("已取消", { exact: true }).waitFor();
 
     // 用隔离库中的历史投影填满首页，最早的真实运行仍通过 Runtime 打开。
-    const storage = new Database(join(root, "sops", "workflows.sqlite"), { fileMustExist: true });
+    const storage = new Database(join(root, "workflows", "workflows.sqlite"), { fileMustExist: true });
     try {
       const insert = storage.prepare(`insert into workflow_runs
         (issuer, tenant_id, id, workflow_id, mode, status, input_json, created_at, finished_at)
@@ -179,7 +179,7 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH || !process.env.ORBIT_B
       expect(await page.getByRole("heading", { name: title, exact: true }).count()).toBe(0);
       expect(await page.locator(".tenant-run-list button").count()).toBe(0);
       expect(await page.getByRole("heading", { name: "新建审批工作流" }).count()).toBe(0);
-      expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => /sop|workflow|tenant|session/i.test(key)))).toEqual([]);
+      expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => /workflow|workflow|tenant|session/i.test(key)))).toEqual([]);
     }
     await alice.page.getByLabel("当前组织").selectOption(keycloak.orgs.alpha);
     await alice.page.getByRole("heading", { name: title, exact: true }).waitFor();
@@ -196,7 +196,7 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH || !process.env.ORBIT_B
     await keycloak.logout("bob"); await bob.page.bringToFront();
     await bob.page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await bob.page.getByRole("heading", { name: "登录组织工作区" }).waitFor();
-    expect(requests.every((path) => /^\/api\/(auth|sops|workflow-runs)(\/|$)/.test(path))).toBe(true);
+    expect(requests.every((path) => /^\/api\/(auth|workflows|workflow-runs)(\/|$)/.test(path))).toBe(true);
     // 模式查询失败时必须停在错误页，不能误装配本地全功能工作台。
     const unavailable = await mallory.context.newPage(); pages.push(unavailable);
     const checkpoint = requests.length;

@@ -3925,13 +3925,13 @@ p {
 }
 
 .builder-card-list,
-.builder-sop-list {
+.builder-workflow-list {
   display: grid;
   gap: 10px;
 }
 
 .builder-skill-card,
-.builder-sop-step {
+.builder-workflow-step {
   display: grid;
   width: 100%;
   min-width: 0;
@@ -3952,13 +3952,13 @@ p {
 }
 
 .builder-skill-card:hover,
-.builder-sop-step:hover {
+.builder-workflow-step:hover {
   border-color: color-mix(in srgb, var(--accent) 38%, var(--border-subtle));
   background: color-mix(in srgb, var(--surface-hover) 70%, transparent);
 }
 
 .builder-skill-card--selected,
-.builder-sop-step--selected {
+.builder-workflow-step--selected {
   border-color: color-mix(in srgb, var(--accent) 48%, var(--border-subtle));
   background: var(--accent-soft);
 }
@@ -3986,13 +3986,13 @@ p {
 }
 
 .builder-skill-card--selected .builder-card-check,
-.builder-sop-step--selected .builder-card-check {
+.builder-workflow-step--selected .builder-card-check {
   background: var(--accent);
   color: #062218;
 }
 
 .builder-skill-card strong,
-.builder-sop-copy strong {
+.builder-workflow-copy strong {
   overflow-wrap: anywhere;
   color: var(--text-main);
   font-size: 16px;
@@ -4001,20 +4001,20 @@ p {
 }
 
 .builder-skill-card small,
-.builder-sop-copy small,
+.builder-workflow-copy small,
 .builder-token-list small {
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.55;
 }
 
-.builder-sop-step {
+.builder-workflow-step {
   grid-template-columns: 38px minmax(0, 1fr) 24px;
   align-items: start;
   gap: 10px;
 }
 
-.builder-sop-index {
+.builder-workflow-index {
   display: inline-flex;
   width: 34px;
   height: 34px;
@@ -4028,12 +4028,12 @@ p {
   font-weight: 900;
 }
 
-.builder-sop-step--selected .builder-sop-index {
+.builder-workflow-step--selected .builder-workflow-index {
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   color: var(--accent);
 }
 
-.builder-sop-copy {
+.builder-workflow-copy {
   display: grid;
   min-width: 0;
   gap: 4px;
@@ -5178,7 +5178,7 @@ button.settings-row:hover {
 .settings-secondary-action:focus-visible,
 .settings-primary-action:focus-visible,
 .builder-skill-card:focus-visible,
-.builder-sop-step:focus-visible,
+.builder-workflow-step:focus-visible,
 .agent-primary-action:focus-visible,
 .agent-secondary-action:focus-visible,
 .agent-danger-action:focus-visible,
@@ -5623,11 +5623,11 @@ button.settings-row:hover {
     padding: 12px;
   }
 
-  .builder-sop-step {
+  .builder-workflow-step {
     grid-template-columns: 34px minmax(0, 1fr);
   }
 
-  .builder-sop-step .builder-card-check {
+  .builder-workflow-step .builder-card-check {
     grid-column: 2;
   }
 
@@ -5873,11 +5873,11 @@ button.settings-row:hover {
   color: #0a0a0b;
   border-color: #fff;
 }
-.builder-sop-step--selected {
+.builder-workflow-step--selected {
   border-color: var(--border-strong);
   background: var(--surface-active);
 }
-.builder-sop-step--selected .builder-sop-index {
+.builder-workflow-step--selected .builder-workflow-index {
   background: #fff;
   color: #0a0a0b;
   border-color: #fff;

@@ -1,3 +1,4 @@
+import { MastraAgentBuilderAdapter } from "../../src/mastra/builder/agent-builder-adapter.js";
 import type { AddressInfo } from "node:net";
 import { request } from "node:http";
 import { Mastra } from "@mastra/core/mastra";
@@ -243,6 +244,15 @@ afterEach(async () => {
 });
 
 describe("Nest Agent host compatibility", () => {
+  it("身份元数据端点返回真实版本，不执行模型；加载失败不暴露磁盘路径", async () => {
+    const base = await listen(await createNestAgentHttpServer(createService(), { mastra: new Mastra({}) }));
+    const response = await fetch(`${base}/agent-builder/profile`);
+    expect(response.status).toBe(200); expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({ identity: { id: "orbit-builder", version: "1.1.1" }, skill: { id: "agent-authoring", version: "1.3.2" }, fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    const mocked = vi.spyOn(MastraAgentBuilderAdapter.prototype, "profile").mockImplementation(() => { throw new Error("/private/credential/secret-path"); });
+    try { const failed = await fetch(`${base}/agent-builder/profile`); expect(failed.status).toBe(503); const body = await failed.text(); expect(body).toContain("BUILDER_PROFILE_INVALID"); expect(body).not.toContain("secret-path"); }
+    finally { mocked.mockRestore(); }
+  });
   it("rejects oversized and compressed JSON before calling the runtime", async () => {
     const service = createService();
     const base = await listen(await createNestAgentHttpServer(service, { mastra: new Mastra({}) }));
@@ -261,6 +271,23 @@ describe("Nest Agent host compatibility", () => {
     expect(malformed.status).toBe(400);
     expect(JSON.stringify(await malformed.json())).not.toContain("secret");
     expect((await fetch(`${base}/workflow-runs/workflow-run-1`)).status).toBe(200);
+  });
+  it("搭建模型尚未输出时及时返回响应头，归纳等待不占用上游建连时限", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const adapter = vi.spyOn(MastraAgentBuilderAdapter.prototype, "turn").mockImplementation(async () => {
+      await gate;
+      throw new Error("fixture completed");
+    });
+    try {
+      const base = await listen(await createNestAgentHttpServer(createService(), { mastra: new Mastra({}) }));
+      const response = await fetch(`${base}/agent-builder/turn`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: AbortSignal.timeout(2000) });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("application/x-ndjson");
+      expect(adapter).toHaveBeenCalledOnce();
+      release();
+      expect(await response.text()).toContain("fixture completed");
+    } finally { release(); adapter.mockRestore(); }
   });
   it("keeps existing Orbit product routes on the Nest host", async () => {
     const service = createService();

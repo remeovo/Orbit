@@ -1,0 +1,48 @@
+import { createHash } from "node:crypto";
+import { createTool } from "@mastra/core/tools";
+import { toStandardSchema, type PublicSchema } from "@mastra/core/schema";
+import { WORKBENCH_TOOLS, WORKBENCH_RUN_LIMITS, parseWorkbenchToolCall, type WorkbenchRuntimeInput } from "@orbit/runtime-contracts";
+import { resolveAgentServiceToken, resolveServiceEndpoint } from "@orbit/service-auth";
+import { workbenchToolOutput } from "./workbench-tool-output.js";
+import { WorkbenchRuntimeError } from "./workbench-runtime-error.js";
+
+/** 固定受信回调地址，不能从浏览器、模型参数或 Runtime 输入指定任意出口。 */
+export function workbenchProductEndpoint(env: NodeJS.ProcessEnv = process.env) {
+  const endpoint = resolveServiceEndpoint("/api/workbench/internal/tools", env.ORBIT_WORKBENCH_BFF_URL ?? "http://127.0.0.1:3182");
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(endpoint.hostname)) throw new Error("本地主助手回调仅支持回环地址。");
+  return endpoint;
+}
+/** 工具闭包携带执行授权，schema 与模型输出中不出现授权、服务凭据或回调地址。 */
+export function createWorkbenchTools(input: WorkbenchRuntimeInput, signal: AbortSignal, options: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; onDelegation?: (usage: { calls: number; reservedTokens: number; toolCalls: number }) => void } = {}) {
+  const endpoint = workbenchProductEndpoint(options.env);
+  const token = resolveAgentServiceToken({}, options.env);
+  let calls = 0;
+  return Object.fromEntries(Object.entries(WORKBENCH_TOOLS).map(([name, definition]) => {
+    return [name, createTool({
+      id: name, description: definition.description, inputSchema: toStandardSchema<Record<string, unknown>>(definition.schema as PublicSchema<Record<string, unknown>>),
+      execute: async (args, context) => {
+        signal.throwIfAborted();
+        if (++calls > WORKBENCH_RUN_LIMITS.maxToolCalls) throw new WorkbenchRuntimeError("WORKBENCH_TOOL_LIMIT", "本轮产品工具调用达到上限。");
+        const callId = context.agent?.toolCallId;
+        if (!callId) throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "产品调用缺少稳定身份，未执行操作。");
+        const operationId = createHash("sha256").update(`${input.turnId}:${callId}`).digest("hex");
+        const call = parseWorkbenchToolCall({ operationId, tool: name, arguments: args });
+        const response = await (options.fetchImpl ?? fetch)(endpoint, {
+          method: "POST", redirect: "error", signal: signal,
+          headers: { "Content-Type": "application/json", "X-Orbit-Workbench-Grant": input.grant, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify(call),
+        });
+        const raw = await response.text();
+        if (raw.length > 64000) throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "产品工具结果超过预算，请缩小查询。");
+        let payload;
+        try { payload = JSON.parse(raw); } catch { throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "产品工具返回格式无效。"); }
+        if (!response.ok || !payload.ok || !payload.data || typeof payload.data.status !== "string") throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "产品工具拒绝调用，请核对当前回合与参数。");
+        const operation = payload.data;
+        // 跨回合待核对操作属于原回合，不能把旧用量重复算到当前回合。
+        const usage = operation.turnId === input.turnId ? operation.result?.executionUsage : undefined;
+        if (usage && [usage.calls, usage.reservedTokens, usage.toolCalls].every(value => Number.isSafeInteger(value) && value >= 0)) options.onDelegation?.(usage);
+        return { operationId: operation.id, status: operation.status, result: workbenchToolOutput(call.tool, operation.result), resources: operation.resources, error: operation.error };
+      },
+    })];
+  }));
+}

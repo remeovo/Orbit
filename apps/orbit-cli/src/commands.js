@@ -61,55 +61,55 @@ export const commands = {
     args: ["session-id", "message"],
     run: (api, [id, message]) => api(`sessions/${pathId(id)}/messages`, "POST", { message }),
   },
-  "sop list": { summary: "列出 SOP 草稿", run: (api) => api("sops") },
-  "sop show": {
-    summary: "查看 SOP 草稿",
-    args: ["sop-id"],
-    run: (api, [id]) => api(`sops/${pathId(id)}`),
+  "workflow list": { summary: "列出 Workflow 草稿", run: (api) => api("workflows") },
+  "workflow show": {
+    summary: "查看 Workflow 草稿",
+    args: ["workflow-id"],
+    run: (api, [id]) => api(`workflows/${pathId(id)}`),
   },
-  "sop import": {
+  "workflow import": {
     summary: "导入 JSON 为新草稿",
     usage: "--file <json>",
     options: file,
-    run: async (api, _, { file }) => api("sops/import", "POST", { draft: await readJsonObject(file) }),
+    run: async (api, _, { file }) => api("workflows/import", "POST", { draft: await readJsonObject(file) }),
   },
-  "sop export": {
-    summary: "输出可重新导入的 SOP JSON",
-    args: ["sop-id"],
+  "workflow export": {
+    summary: "输出可重新导入的 Workflow JSON",
+    args: ["workflow-id"],
     run: async (api, [id]) => {
-      const { data } = await api(`sops/${pathId(id)}/export`);
-      if (!data) throw new Error("Orbit 未返回 SOP 定义。");
+      const { data } = await api(`workflows/${pathId(id)}/export`);
+      if (!data) throw new Error("Orbit 未返回 Workflow 定义。");
       return data;
     },
   },
-  "sop update": {
-    summary: "按指定 revision 保存 SOP 草稿",
-    args: ["sop-id"],
+  "workflow update": {
+    summary: "按指定 revision 保存 Workflow 草稿",
+    args: ["workflow-id"],
     usage: "--revision <n> --file <json>",
     options: { ...file, ...revisionOption },
-    run: async (api, [id], options) => api(`sops/${pathId(id)}`, "PUT", {
+    run: async (api, [id], options) => api(`workflows/${pathId(id)}`, "PUT", {
       expectedRevision: revision(options.revision),
       draft: await readJsonObject(options.file),
     }),
   },
-  "sop versions": {
-    summary: "列出 SOP 的已发布版本",
-    args: ["sop-id"],
-    run: (api, [id]) => api(`sops/${pathId(id)}/versions`),
+  "workflow versions": {
+    summary: "列出 Workflow 的已发布版本",
+    args: ["workflow-id"],
+    run: (api, [id]) => api(`workflows/${pathId(id)}/versions`),
   },
-  "sop publish": {
+  "workflow publish": {
     summary: "发布指定 revision 的草稿",
-    args: ["sop-id"],
+    args: ["workflow-id"],
     usage: "--revision <n> [--notes <text>]",
     options: { ...revisionOption, ...notes },
-    run: async (api, [id], options) => api(`sops/${pathId(id)}/publish`, "POST", {
+    run: async (api, [id], options) => api(`workflows/${pathId(id)}/publish`, "POST", {
       expectedRevision: revision(options.revision),
       releaseNotes: options.notes,
     }),
   },
-  "sop run": {
+  "workflow run": {
     summary: "启动服务端草稿或已发布版本",
-    args: ["sop-id"],
+    args: ["workflow-id"],
     usage: "(--draft | --version <version-id>) [--file <inputs-json>]",
     options: { ...file, draft: { type: "boolean" }, version: { type: "string" } },
     run: async (api, [workflowId], { draft, version, file }) => {
@@ -125,8 +125,8 @@ export const commands = {
     },
   },
   "run list": {
-    summary: "列出指定 SOP 的运行记录",
-    args: ["sop-id"],
+    summary: "列出指定 Workflow 的运行记录",
+    args: ["workflow-id"],
     run: (api, [id]) => api(`workflow-runs?workflowId=${pathId(id)}`),
   },
   "run show": {
@@ -152,7 +152,7 @@ export const commands = {
     },
   },
   "run cancel": {
-    summary: "取消一次 SOP 运行",
+    summary: "取消一次 Workflow 运行",
     args: ["run-id"],
     run: (api, [id]) => api(`workflow-runs/${pathId(id)}/cancel`, "POST"),
   },

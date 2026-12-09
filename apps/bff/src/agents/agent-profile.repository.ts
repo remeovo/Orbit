@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { LocalStoreService } from "../storage/local-store.service.js";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import type { AgentProfile } from "./agent-profile.service.js";
 
 const LOCAL_STORE_KEY = "agents";
@@ -10,7 +10,7 @@ const LOCAL_STORE_KEY = "agents";
 export class AgentProfileRepository {
   constructor(
     @Inject(LocalStoreService) private readonly local: LocalStoreService,
-    @Inject(SopDatabase) private readonly storage: SopDatabase,
+    @Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase,
   ) {}
 
   /** 读取当前组织的 profile；不同成员共享同一组织列表。 */

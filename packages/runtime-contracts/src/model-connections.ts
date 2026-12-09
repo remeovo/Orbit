@@ -1,3 +1,4 @@
+import type { ModelCapabilityEntry } from "./model-capabilities.js";
 /** 工作台保存的模型连接输入；apiKey 只在写入请求中传输。 */
 export type ModelConnectionInput = {
   name: string;
@@ -5,6 +6,10 @@ export type ModelConnectionInput = {
   modelId: string;
   baseUrl?: string;
   apiKey?: string;
+  /** 用户声明，未配置不推断为支持。 */
+  supportsTools?: boolean;
+  /** 模型实际容量声明，与部署预算上限取较小值。 */
+  contextWindowTokens?: number;
 };
 
 /** 当前运行框架提供的接入选项；仅含公开元数据，不包含凭据或 SDK 类型。 */
@@ -33,6 +38,7 @@ export type ModelConnectionSummary = Omit<ModelConnectionInput, "apiKey"> & {
 /** 模型选择目录，同时保留部署中已配置的模型别名。 */
 export type ModelConnectionCatalog = {
   connections: ModelConnectionSummary[];
+  modelCapabilities?: ModelCapabilityEntry[];
   deletedConnections?: ModelConnectionSummary[];
   configuredModels: string[];
   defaultModel: string;

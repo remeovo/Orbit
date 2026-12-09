@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AppModule } from "../../src/app.module.js";
 import { runWithOrganizationAuthorization } from "../../src/identity/organization-authorization.js";
 import { verifiedIdentityFromClaims } from "../../src/identity/organization-claims.js";
-import { createTestDraft } from "../unit/sops/test-fixtures.js";
+import { createTestDraft } from "../unit/workflows/test-fixtures.js";
 import { createTenantHttpLimits, TENANT_HTTP_LIMITS } from "@orbit/service-auth/http";
 
 const apps: INestApplication[] = [];
@@ -35,7 +35,7 @@ describe("组织业务权限的 HTTP 适配", () => {
     if (!address || typeof address === "string") throw new Error("missing address");
     const app = await NestFactory.create(AppModule.register({
       agentBaseUrl: `http://127.0.0.1:${address.port}`, requireTenantContext: true,
-      filePath: join(root, "business.json"), sopDataRoot: join(root, "sops"), skillDataRoot: join(root, "skills"),
+      filePath: join(root, "business.json"), workflowDataRoot: join(root, "workflows"), skillDataRoot: join(root, "skills"),
     }), { logger: false });
     apps.push(app);
     // 仅此测试宿主注入固定的可信身份，以验证 controller/service 装配；生产 OIDC 白名单不改动。
@@ -61,16 +61,16 @@ describe("组织业务权限的 HTTP 适配", () => {
     const request = (user: string, path: string, method = "GET", body?: unknown) => fetch(`${base}${path}`, {
       method, headers: { "x-test-user": user, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
     });
-    expect((await request("editor", "/api/sops", "POST", { draft: createTestDraft("workflow-a") })).status).toBe(201);
-    const deniedPublish = await request("editor", "/api/sops/workflow-a/publish", "POST", { expectedRevision: 0 });
+    expect((await request("editor", "/api/workflows", "POST", { draft: createTestDraft("workflow-a") })).status).toBe(201);
+    const deniedPublish = await request("editor", "/api/workflows/workflow-a/publish", "POST", { expectedRevision: 0 });
     expect(deniedPublish.status).toBe(403);
     expect(await deniedPublish.json()).toMatchObject({ error: { code: "PERMISSION_DENIED" } });
-    const published = await request("publisher", "/api/sops/workflow-a/publish", "POST", { expectedRevision: 0, createdBy: "forged" });
+    const published = await request("publisher", "/api/workflows/workflow-a/publish", "POST", { expectedRevision: 0, createdBy: "forged" });
     expect(published.status).toBe(201);
     expect(await published.json()).toMatchObject({ data: { createdBy: "publisher" } });
-    expect((await request("viewer", "/api/sops/workflow-a", "DELETE")).status).toBe(403);
-    expect((await request("outsider", "/api/sops/workflow-a")).status).toBe(404);
-    expect((await request("outsider", "/api/sops/storage/health")).status).toBe(403);
+    expect((await request("viewer", "/api/workflows/workflow-a", "DELETE")).status).toBe(403);
+    expect((await request("outsider", "/api/workflows/workflow-a")).status).toBe(404);
+    expect((await request("outsider", "/api/workflows/storage/health")).status).toBe(403);
     for (const [path, method, body] of [
       ["/api/workflow-runs", "POST", { workflowId: "workflow-a", mode: "draft" }],
       ["/api/workflow-runs/run-a/cancel", "POST", {}],
@@ -81,13 +81,13 @@ describe("组织业务权限的 HTTP 适配", () => {
       expect(await denied.json()).toMatchObject({ error: { code: "PERMISSION_DENIED" } });
     }
     expect((await request("none", "/api/workflow-runs/run-a/events")).status).toBe(403);
-    expect((await request("none", "/api/sop-templates")).status).toBe(403);
+    expect((await request("none", "/api/workflow-templates")).status).toBe(403);
     expect(upstreamHits).toBe(0);
-    for (let i = 0; i < TENANT_HTTP_LIMITS.readRequests; i++) await request("viewer", "/api/sops/workflow-a");
-    const limited = await request("viewer", "/api/sops/workflow-a");
+    for (let i = 0; i < TENANT_HTTP_LIMITS.readRequests; i++) await request("viewer", "/api/workflows/workflow-a");
+    const limited = await request("viewer", "/api/workflows/workflow-a");
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(await limited.json()).toMatchObject({ error: { code: "TENANT_REQUEST_RATE_LIMIT" } });
-    expect((await request("outsider", "/api/sops")).status).toBe(200);
+    expect((await request("outsider", "/api/workflows")).status).toBe(200);
   });
 });

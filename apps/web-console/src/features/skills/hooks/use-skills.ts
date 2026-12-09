@@ -47,6 +47,10 @@ export function useSkills(setError: (error: string | null) => void) {
     }
   }
 
+  async function reloadLocalSkills() {
+    const [skills, events] = await Promise.all([fetchSkills(), fetchSkillAuditEvents()]);
+    setSkillRegistry(skills); setSkillAuditEvents(events);
+  }
   async function refreshSkillAuditEvents(): Promise<void> {
     setSkillAuditEvents(await fetchSkillAuditEvents());
   }
@@ -113,7 +117,7 @@ export function useSkills(setError: (error: string | null) => void) {
     skillRegistryRefreshing,
     skillUploadOpen,
     setSkillUploadOpen,
-    refreshSkills,
+    refreshSkills, reloadLocalSkills,
     handleRefreshSkillRegistry,
     handleSkillAction,
     handleUploadSkillPackage,

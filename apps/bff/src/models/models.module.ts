@@ -61,6 +61,14 @@ class ModelConnectionsController {
     }));
   }
 
+  @Post(":id/test")
+  async test(@Param("id") id: string, @Body() body: unknown, @Res() res: ServerResponse) {
+    const controller = new AbortController(), close = () => controller.abort();
+    res.once("close", close);
+    try { writeProxyResult(res, await this.proxy.proxyJson({ method: "POST", pathname: `/model-connections/${encodeURIComponent(id)}/test`, body, signal: controller.signal })); }
+    finally { res.off("close", close); }
+  }
+
   @Post()
   async create(@Body() body: unknown, @Res() res: ServerResponse) {
     writeProxyResult(
