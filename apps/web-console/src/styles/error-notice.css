@@ -102,3 +102,5 @@
     margin-left: 17px;
   }
 }
+
+.error-notice__row { align-items: center; }

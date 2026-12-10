@@ -1,3 +1,6 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
+import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
+import { Input } from "../../../components/beui/components/motion/input";
 import { Check } from "lucide-react";
 import type { AgentProfileInput } from "../../../api/index";
 import { AgentActionLabels } from "./AgentActionLabels";
@@ -26,13 +29,13 @@ export function AgentIdentityFields({
         <label htmlFor="agent-name">
           名称 <span className="agent-required">必填</span>
         </label>
-        <input
-          className="input"
+        <Input
+          classNames={{ field: "workspace-input-field", input: "" }}
           id="agent-name"
           maxLength={36}
           value={draft.name}
           placeholder="例如：代码审查助手"
-          onChange={(e) => onDraftChange({ ...draft, name: e.target.value })}
+          onChange={(nextValue) => onDraftChange({ ...draft, name: nextValue })}
         />
       </div>
       <div className="field">
@@ -49,10 +52,7 @@ export function AgentIdentityFields({
           }
         />
       </div>
-      <details className="agent-display-settings">
-        <summary>
-          展示设置 <span>场景、颜色与操作标签</span>
-        </summary>
+      <WorkspaceDisclosure className="agent-display-settings" label={<>展示设置 <span>场景、颜色与操作标签</span></>}>
         <div className="field">
           <label htmlFor="agent-scenario">适用场景</label>
           <textarea
@@ -70,7 +70,7 @@ export function AgentIdentityFields({
         <div className="field">
           <label>主题色</label>
           <div className="color-picker">
-            <button
+            <Button variant="ghost" size="sm"
               type="button"
               className={`color-swatch color-swatch--auto ${draft.color === "" ? "is-active" : ""}`}
               aria-pressed={draft.color === ""}
@@ -78,9 +78,9 @@ export function AgentIdentityFields({
               onClick={() => onDraftChange({ ...draft, color: "" })}
             >
               自动
-            </button>
+            </Button>
             {ACCENT_PALETTE.map((c) => (
-              <button
+              <Button variant="ghost" size="sm"
                 key={c.value}
                 type="button"
                 className={`color-swatch ${draft.color === c.value ? "is-active" : ""}`}
@@ -93,7 +93,7 @@ export function AgentIdentityFields({
                 {draft.color === c.value ? (
                   <Check aria-hidden="true" width={14} height={14} />
                 ) : null}
-              </button>
+              </Button>
             ))}
           </div>
           <div className="draft-sub">选择卡片颜色，或使用自动配色。</div>
@@ -102,7 +102,7 @@ export function AgentIdentityFields({
           value={draft.actions}
           onChange={(actions) => onDraftChange({ ...draft, actions })}
         />
-      </details>
+      </WorkspaceDisclosure>
     </section>
   );
 }

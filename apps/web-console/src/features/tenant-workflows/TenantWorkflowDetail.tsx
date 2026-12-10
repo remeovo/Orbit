@@ -1,3 +1,6 @@
+import { WorkspaceSelect } from "../../components/controls/WorkspaceSelect";
+import { Button } from "../../components/beui/components/motion/button/base";
+import { WorkspaceInput } from "../../components/controls/WorkspaceInput";
 import { useEffect, useRef, useState } from "react";
 import type { BrowserIdentitySession, BrowserWorkflowRunPage } from "@orbit/runtime-contracts";
 import type { WorkflowDraft } from "@orbit/workflow-core";
@@ -120,31 +123,31 @@ export function TenantWorkflowDetail({ draft, session, onSaved, onSessionInvalid
       <h2>{draft.name}</h2><p className="tenant-caption">草稿修订 {draft.revision} · {draft.nodes.length} 个节点</p>
       {error ? <p className="tenant-error" role="alert">{error}</p> : null}
       {initialText !== undefined ? <form onSubmit={(event) => { event.preventDefault(); void perform(save); }}>
-        <label>草稿名称<input required maxLength={120} disabled={!session.permissions.includes("workflow.edit") || busy} value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <label>草稿名称<WorkspaceInput required maxLength={120} disabled={!session.permissions.includes("workflow.edit") || busy} value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label>审批正文<textarea aria-label="审批正文" required maxLength={20_000} rows={4} disabled={!session.permissions.includes("workflow.edit") || busy} value={text} onChange={(event) => setText(event.target.value)} /></label>
-        {session.permissions.includes("workflow.edit") ? <button disabled={busy || !dirty}>保存草稿</button> : null}
+        {session.permissions.includes("workflow.edit") ? <Button variant="ghost" size="sm" type="submit" disabled={busy || !dirty}>保存草稿</Button> : null}
       </form> : <p>此流程由其他编辑器创建，本页可查看、发布和运行。</p>}
       <div className="tenant-actions">
-        {session.permissions.includes("workflow.publish") ? <button disabled={busy || dirty} onClick={() => void perform(publish)}>发布当前草稿</button> : null}
-        <button disabled={busy || loading} onClick={() => void reload()}>刷新版本与运行</button>
+        {session.permissions.includes("workflow.publish") ? <Button variant="ghost" size="sm" disabled={busy || dirty} onClick={() => void perform(publish)}>发布当前草稿</Button> : null}
+        <Button variant="ghost" size="sm" disabled={busy || loading} onClick={() => void reload()}>刷新版本与运行</Button>
       </div>
       {dirty ? <p>草稿尚未保存。刷新列表会重新读取草稿并丢弃未保存修改。修订冲突时请先核对。</p> : null}
-      <label>发布版本<select aria-label="发布版本" value={versionId} disabled={busy || loading} onChange={(event) => setVersionId(event.target.value)}>
+      <label>发布版本<WorkspaceSelect aria-label="发布版本" value={versionId} disabled={busy || loading} onValueChange={selectedValue => setVersionId(selectedValue)}>
         {!versions.length ? <option value="">尚未发布</option> : null}
         {versions.map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
-      </select></label>
+      </WorkspaceSelect></label>
       {session.permissions.includes("workflow.run") ? <>
         <label>运行输入 JSON<textarea aria-label="运行输入 JSON" rows={2} maxLength={20_000} value={inputs} onChange={(event) => setInputs(event.target.value)} /></label>
-        <button className="tenant-primary" disabled={busy || loading || !versionId} onClick={() => void perform(start)}>运行所选版本</button>
+        <Button variant="primary" size="sm" className="tenant-primary" disabled={busy || loading || !versionId} onClick={() => void perform(start)}>运行所选版本</Button>
       </> : null}
       <h3>运行记录</h3><p className="tenant-caption">未完成运行优先。选中后读取最新状态。</p>
       {statusRefreshIncomplete ? <p role="status">部分运行状态暂未核实，请稍后刷新。</p> : null}
-      <div className="tenant-run-list">{runs.map((run) => <button key={run.id} aria-pressed={run.id === runId} onClick={() => setRunId(run.id)}>{run.id} · {run.status === "queued" ? "启动待确认" : run.status}</button>)}</div>
-      {nextCursor ? <button type="button" disabled={busy || loading || loadingMore} onClick={() => void loadMore()}>{loadingMore ? "正在加载…" : "查看更多运行"}</button> : null}
+      <div className="tenant-run-list">{runs.map((run) => <Button variant="ghost" size="sm" key={run.id} aria-pressed={run.id === runId} onClick={() => setRunId(run.id)}>{run.id} · {run.status === "queued" ? "启动待确认" : run.status}</Button>)}</div>
+      {nextCursor ? <Button variant="ghost" size="sm" type="button" disabled={busy || loading || loadingMore} onClick={() => void loadMore()}>{loadingMore ? "正在加载…" : "查看更多运行"}</Button> : null}
       {!loading && !runs.length ? <p>暂无运行。</p> : null}
       <form onSubmit={(event) => { event.preventDefault(); setRunId(lookupId.trim()); }}>
-        <label>打开运行 ID<input required maxLength={200} value={lookupId} onChange={(event) => setLookupId(event.target.value)} /></label>
-        <button disabled={!lookupId.trim()}>打开运行</button>
+        <label>打开运行 ID<WorkspaceInput required maxLength={200} value={lookupId} onChange={(event) => setLookupId(event.target.value)} /></label>
+        <Button variant="ghost" size="sm" type="submit" disabled={!lookupId.trim()}>打开运行</Button>
       </form>
     </section>
     {runId ? <TenantRunPanel key={runId} runId={runId} session={session} onSessionInvalid={onSessionInvalid} /> : null}

@@ -1,0 +1,103 @@
+.orbit-studio .ab-backdrop{position:fixed;inset:0;z-index:1000;background:rgba(10,14,22,.52);display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(4px)}
+.orbit-studio .ab-dialog{width:min(1180px,100%);height:min(850px,calc(100dvh - 32px));display:flex;flex-direction:column;background:var(--panel-bg);color:var(--text-primary);border:1px solid var(--border-strong);border-radius:16px;box-shadow:0 24px 90px #0005;overflow:hidden;outline:none}
+.orbit-studio .ab-expanded{width:100%;height:100%;max-width:none}
+.orbit-studio .ab-header{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--border-subtle);gap:20px}
+.orbit-studio .ab-heading{display:flex;gap:14px;align-items:center}.orbit-studio .ab-heading>svg{width:30px;height:30px;padding:5px;background:var(--panel-bg-strong);border:1px solid var(--border-strong);border-radius:12px}
+.orbit-studio .ab-heading h1{font-size:15px;margin:0;letter-spacing:-.3px}.orbit-studio .ab-heading p{font-size:12px;color:var(--text-soft);margin:0}.orbit-studio .ab-header-actions{display:flex;gap:8px}
+.orbit-studio .ab-context{padding:10px 16px;display:flex;gap:16px;align-items:end;border-bottom:1px solid var(--border-subtle);background:var(--panel-bg-strong)}
+.orbit-studio .ab-context label{display:grid;gap:6px;font-size:12px;color:var(--text-soft);min-width:0;flex:1}.orbit-studio .ab-context select{font-size:14px;width:100%;height:40px}
+.orbit-studio .ab-body{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:0;flex:1}.orbit-studio .ab-chat{min-width:0;min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--border-subtle)}
+.orbit-studio .ab-messages{padding:24px;overflow:auto;flex:1;min-height:0;scroll-behavior:auto}.orbit-studio .ab-eyebrow{font-size:12px;color:var(--text-soft);letter-spacing:.6px}
+.orbit-studio .ab-welcome{max-width:390px;margin:36px auto;display:flex;flex-direction:column;align-items:flex-start;gap:20px}.orbit-studio .ab-welcome h2{font-size:27px;line-height:1.5;letter-spacing:-.8px;font-weight:500;margin:0}.orbit-studio .ab-welcome p,.orbit-studio .ab-plan-empty p{font-size:14px;line-height:1.9;color:var(--text-soft);margin:0}
+.orbit-studio .ab-suggestion{padding:12px 14px;border:1px solid var(--border-strong);border-radius:12px;background:var(--panel-bg-strong);text-align:left;font-size:12px;color:var(--text-primary);cursor:pointer;line-height:1.7}
+.orbit-studio .ab-intro{display:flex;gap:12px;align-items:flex-start;color:var(--text-soft);font-size:14px;line-height:1.9;padding-bottom:20px}.orbit-studio .ab-intro svg{flex-shrink:0}.orbit-studio .ab-intro p{margin:0}
+.orbit-studio .ab-message{font-size:14px;line-height:1.85;overflow-wrap:anywhere;margin-bottom:24px}.orbit-studio .ab-message p{margin:8px 0}.orbit-studio .ab-message-author{font-size:12px;color:var(--text-soft);font-weight:600}.orbit-studio .ab-user{padding:12px 16px;background:var(--panel-bg-strong);border:1px solid var(--border-subtle);border-radius:12px}.orbit-studio .ab-message pre{white-space:pre-wrap}.orbit-studio .ab-message li{margin:4px 0}
+.orbit-studio .ab-composer{border-top:1px solid var(--border-subtle);padding:14px 18px}.orbit-studio .ab-composer textarea{width:100%;resize:none;box-sizing:border-box;background:transparent;color:var(--text-primary);border:0;outline:none;font:inherit;font-size:14px;line-height:1.7}.orbit-studio .ab-composer>div{display:flex;justify-content:space-between;align-items:center;gap:8px}.orbit-studio .ab-composer span{font-size:12px;color:var(--text-soft)}.orbit-studio .ab-composer button{border:1px solid var(--border-strong);border-radius:7px;background:var(--control-bg);color:var(--control-ink);padding:7px 10px;display:flex;align-items:center;gap:5px;cursor:pointer}.orbit-studio .ab-composer button:disabled{opacity:.4;cursor:default}
+.orbit-studio .ab-plan{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--panel-bg-strong);padding:0;overflow:hidden}.orbit-studio .ab-plan-content{padding:20px;overflow:auto;min-height:0;flex:1}.orbit-studio .ab-plan header{display:flex;justify-content:space-between;align-items:center;gap:10px}.orbit-studio .ab-plan h2{font-size:18px;margin:8px 0;font-weight:600}.orbit-studio .ab-status{font-size:12px;color:var(--text-soft);border:1px solid var(--border-strong);padding:4px 7px;border-radius:5px;white-space:nowrap}.orbit-studio .ab-plan-note{font-size:12px;line-height:1.7;color:var(--text-soft);margin:8px 0 18px}
+.orbit-studio .ab-plan fieldset{padding:0;margin:0;border:0;display:grid;gap:16px}.orbit-studio .ab-plan fieldset>label{display:grid;gap:7px;font-size:12px;font-weight:500}.orbit-studio .ab-plan .input{font-size:14px;width:100%;box-sizing:border-box;line-height:1.7}.orbit-studio .ab-prompt{min-height:145px;resize:vertical}.orbit-studio .ab-plan small{font-size:12px;font-weight:400;color:var(--text-soft);line-height:1.7}.orbit-studio .ab-skills>strong{font-size:12px}.orbit-studio .ab-skills>label{display:flex;gap:10px;font-size:12px;align-items:flex-start;margin-top:12px}.orbit-studio .ab-skills small{display:block}.orbit-studio .ab-skills p{font-size:12px;line-height:1.7;color:var(--text-soft)}.orbit-studio .ab-plan footer{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border-subtle);padding:12px 20px;margin:0;background:var(--panel-bg);flex-shrink:0}.orbit-studio .ab-plan details{font-size:12px;margin-top:18px}.orbit-studio .ab-plan summary{cursor:pointer}.orbit-studio .ab-plan pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}.orbit-studio .ab-plan-empty{display:flex;flex-direction:column;justify-content:center;gap:16px;padding:24px;overflow:auto}.orbit-studio .ab-outline{display:grid;gap:14px;margin-top:16px}.orbit-studio .ab-outline span{border-top:1px solid var(--border-strong);padding-top:12px;color:var(--text-muted);font-size:12px}
+.orbit-studio .ab-operations{font-size:12px;background:var(--panel-bg-strong);border:1px solid var(--border-subtle);padding:12px;border-radius:7px;margin:16px 0}.orbit-studio .ab-operations summary{cursor:pointer;color:var(--text-soft)}.orbit-studio .ab-operations>div{display:flex;gap:8px;align-items:baseline}.orbit-studio .ab-operations small{display:block;color:var(--text-soft);margin-top:3px}.orbit-studio .ab-working{font-size:12px;color:var(--text-soft)}.orbit-studio .ab-error{padding:10px 24px;background:var(--panel-bg);border-bottom:1px solid var(--border-strong);font-size:12px;color:var(--danger);line-height:1.7}.orbit-studio .ab-error button{margin-left:12px;cursor:pointer;color:inherit;background:none;border:0;text-decoration:underline}.orbit-studio .ab-notice{padding:0 24px;font-size:12px;color:var(--text-soft)}.orbit-studio .ab-mobile-tabs{display:none}
+@media(max-width:800px), (max-width:1000px) and (max-height:540px){.orbit-studio .ab-backdrop{padding:10px}.orbit-studio .ab-dialog{height:96dvh;border-radius:10px}.orbit-studio .ab-header{padding:14px}.orbit-studio .ab-heading p{display:none}.orbit-studio .ab-context{padding:10px 14px;gap:8px;flex-wrap:wrap}.orbit-studio .ab-context label{flex-basis:40%}.orbit-studio .ab-divider{display:none}.orbit-studio .ab-chat{border:0}.orbit-studio .ab-mobile-tabs{display:flex;gap:16px;border-bottom:1px solid var(--border-subtle);padding:0 16px}.orbit-studio .ab-mobile-tabs button{background:none;border:0;padding:12px 0;color:var(--text-soft);font-size:12px;cursor:pointer}.orbit-studio .ab-mobile-tabs button[aria-selected=true]{border-bottom:2px solid var(--text-primary);color:var(--text-primary)}.orbit-studio .ab-tab-chat>.ab-plan-panel,.orbit-studio .ab-tab-plan>.ab-chat{display:none}.orbit-studio .ab-messages,.orbit-studio .ab-plan-content{padding:16px}.orbit-studio .ab-welcome{margin:20px auto}.orbit-studio .ab-welcome h2{font-size:24px}}
+@media(prefers-reduced-motion:reduce){.orbit-studio .ab-messages{scroll-behavior:auto}}
+
+.orbit-studio .ab-divider{cursor:col-resize;background:var(--border-subtle);touch-action:none}.orbit-studio .ab-divider:hover,.orbit-studio .ab-divider:focus-visible{background:var(--accent)}
+.orbit-studio .ab-context-toggle{display:inline-flex}
+@media(max-height:540px){.orbit-studio .ab-backdrop{padding:8px}.orbit-studio .ab-dialog{height:calc(100dvh - 16px)}.orbit-studio .ab-header{padding:6px 12px;min-height:44px;flex-shrink:0}.orbit-studio .ab-heading p,.orbit-studio .ab-heading>svg{display:none}.orbit-studio .ab-heading h1{font-size:15px;margin:0}.orbit-studio .ab-context-toggle{display:inline-flex}.orbit-studio .ab-context{display:none;padding:6px 12px;flex-shrink:0}.orbit-studio .ab-show-context .ab-context{display:flex}.orbit-studio .ab-composer{padding:6px 12px;flex-shrink:0}.orbit-studio .ab-composer textarea{height:40px;min-height:40px}.orbit-studio .ab-composer span{max-width:70%;font-size:11px}.orbit-studio .ab-messages{padding:12px}.orbit-studio .ab-welcome{margin:0;gap:8px}.orbit-studio .ab-welcome h2{font-size:19px}.orbit-studio .ab-plan footer{padding:8px 12px}.orbit-studio .ab-mobile-tabs button{padding:6px 0}}
+
+/* 对话占据主体，历史和成果保持辅助层级。 */
+.orbit-studio .ab-header,.orbit-studio .ab-context,.orbit-studio .ab-mobile-tabs{flex-shrink:0}
+.orbit-studio .ab-context[hidden]{display:none}
+.orbit-studio .ab-plan-panel{min-width:0;min-height:0;display:flex}
+.orbit-studio .ab-plan-panel>.ab-plan{flex:1}
+.orbit-studio .ab-plan-empty{align-items:center;text-align:center;gap:12px}
+.orbit-studio .ab-plan-empty p{max-width:300px}
+.orbit-studio .ab-outline{width:100%;max-width:280px;gap:10px}
+.orbit-studio .ab-message-scroll{position:relative;flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.orbit-studio .ab-message-scroll>div{scrollbar-gutter:stable}
+.orbit-studio .ab-messages{padding:24px;flex:none;overflow:visible;min-height:100%}
+.orbit-studio .ab-messages:has(>.ab-welcome){display:flex;flex-direction:column}
+.orbit-studio .ab-welcome{width:100%;max-width:420px;min-height:0;margin:auto;flex-shrink:0;align-items:center;justify-content:center;text-align:center;gap:14px;padding:16px 0}
+.orbit-studio .ab-welcome-icon{display:grid;place-items:center;width:46px;height:46px;border-radius:14px;background:var(--accent-soft);color:var(--accent)}
+.orbit-studio .ab-welcome h2{font-size:24px;line-height:1.4;letter-spacing:-.5px}
+.orbit-studio .ab-welcome p{font-size:13px;line-height:1.8;max-width:330px}
+.orbit-studio .ab-suggestion{display:flex;align-items:center;gap:12px;margin-top:4px;background:var(--panel-bg);border-color:var(--border-subtle)}
+.orbit-studio .ab-suggestion:hover{background:var(--surface-hover);border-color:var(--border-strong)}
+.orbit-studio .ab-suggestion svg{flex-shrink:0;color:var(--accent)}
+.orbit-studio .ab-message{max-width:760px;margin:0 auto 24px}
+.orbit-studio .ab-message p{white-space:pre-wrap}
+.orbit-studio .ab-user{max-width:85%;margin-right:0;border:0;background:var(--accent-soft);border-radius:14px 14px 4px 14px}
+.orbit-studio .ab-message pre,.orbit-studio .ab-message table{max-width:100%;overflow:auto}
+.orbit-studio .ab-message pre{padding:12px;background:var(--panel-bg-strong);border-radius:8px}
+.orbit-studio .ab-latest{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:20px;border:1px solid var(--border-strong);background:var(--panel-bg);color:var(--text-primary);box-shadow:var(--shadow-panel);cursor:pointer;white-space:nowrap;font-size:12px}
+.orbit-studio .ab-composer{margin:0 16px;padding:10px 12px;border:1px solid var(--border-strong);border-radius:14px;background:var(--composer-bg);flex-shrink:0}
+.orbit-studio .ab-composer textarea{display:block;height:54px;min-height:40px;max-height:120px;padding:0;resize:none}
+.orbit-studio .ab-composer-actions{margin-top:6px}
+.orbit-studio .ab-composer select{max-width:calc(100% - 64px);min-width:0;width:auto;height:30px;border:0;border-radius:6px;background-color:var(--panel-bg-strong);color:var(--text-soft);font-size:12px;padding-left:9px}
+.orbit-studio .ab-composer button{justify-content:center;min-height:32px;background:var(--primary-bg);color:var(--primary-ink);border:0;border-radius:9px}
+.orbit-studio .ab-composer-hint{text-align:center;font-size:11px;color:var(--text-muted);margin:8px 12px 10px;flex-shrink:0}
+@media(max-width:800px), (max-width:1000px) and (max-height:540px){
+  .orbit-studio .ab-mobile-tabs{gap:4px;padding:4px 12px;background:var(--panel-bg-strong)}
+  .orbit-studio .ab-mobile-tabs button{flex:1;display:flex;justify-content:center;align-items:center;padding:9px 12px;min-height:36px;border:0;border-radius:8px;font-size:13px}
+  .orbit-studio .ab-mobile-tabs button[aria-selected=true]{border:0;background:var(--panel-bg);color:var(--accent-strong);font-weight:600;box-shadow:0 1px 3px #0001}
+  .orbit-studio .ab-header{padding:8px 12px}
+  .orbit-studio .ab-messages{padding:16px}
+}
+@media(max-width:600px){.orbit-studio .ab-welcome h2{font-size:21px}.orbit-studio .ab-composer{margin-inline:10px}.orbit-studio .ab-context{flex-wrap:nowrap}.orbit-studio .ab-context label{flex-basis:0}.orbit-studio .ab-heading>svg{display:none}}
+@media(max-height:540px){.orbit-studio .ab-messages{padding:10px 16px}.orbit-studio .ab-welcome{gap:8px;padding:0}.orbit-studio .ab-welcome-icon{display:none}.orbit-studio .ab-welcome h2{font-size:18px}.orbit-studio .ab-welcome p{font-size:12px}.orbit-studio .ab-composer textarea{height:40px}.orbit-studio .ab-composer{padding:6px 10px}.orbit-studio .ab-composer-hint{margin:3px 8px;font-size:10px}}
+@media(max-height:540px){.orbit-studio .ab-welcome p,.orbit-studio .ab-welcome .ab-suggestion{display:none}.orbit-studio .ab-composer textarea{height:28px;min-height:28px}}
+
+.orbit-studio .ab-dialog { container: builder-chat / inline-size; }
+.orbit-studio .ab-inline .ab-dialog { border: 0; background: var(--app-bg); }
+.orbit-studio .ab-body { grid-template-columns: minmax(0, 1fr); }
+.orbit-studio .ab-body.ab-with-plan { grid-template-columns: minmax(0, 1fr) minmax(275px, 36%); }
+.orbit-studio .ab-chat { border-right: 0; }
+.orbit-studio .ab-with-plan .ab-plan-panel { border-left: 1px solid var(--border-subtle); }
+.orbit-studio .ab-plan-panel[hidden] { display: none; }
+.orbit-studio .ab-notice a { color: var(--text-main); text-decoration: underline; text-underline-offset: 3px; }
+.orbit-studio .ab-messages {
+  width: min(100%, 720px);
+  margin-inline: auto;
+  padding-inline: clamp(12px, 4cqi, 26px);
+}
+.orbit-studio .ab-composer {
+  width: min(680px, calc(100% - 24px));
+  align-self: center;
+  margin-inline: 0;
+  border-color: var(--border-subtle);
+  border-radius: 18px;
+}
+.orbit-studio .ab-composer [aria-haspopup="menu"] { background: var(--panel-bg-strong); color: var(--text-main); }
+.orbit-studio .ab-header-actions { gap: 3px; flex-shrink: 0; }
+.orbit-studio .ab-heading { min-width: 0; }
+
+@container builder-chat (max-width: 740px) {
+  .orbit-studio .ab-body.ab-with-plan { grid-template-columns: minmax(0, 1fr); }
+  .orbit-studio .ab-with-plan .ab-chat { display: none; }
+  .orbit-studio .ab-with-plan .ab-plan-panel { border-left: 0; }
+}
+@container builder-chat (max-width: 380px) {
+  .orbit-studio .ab-header { padding-inline: 6px; }
+  .orbit-studio .ab-header .ab-context-toggle { padding-inline: 5px; }
+  .orbit-studio .ab-header .ab-heading > svg { display: none; }
+  .orbit-studio .ab-heading h1 { font-size: 13px; }
+  .orbit-studio .ab-suggestion { white-space: normal; height: auto; min-height: 32px; }
+}

@@ -147,12 +147,15 @@ export function sortSessionsByCreatedAt(
 }
 
 export function summarizeSession(session: AgentSessionRecord): Record<string, unknown> {
+  const firstUserMessage = session.history.find(message => message.role === "user" && typeof message.content === "string" && message.content.trim());
+  const title = typeof firstUserMessage?.content === "string" ? firstUserMessage.content.trim().slice(0, 160) : undefined;
   return {
     id: session.id,
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     busy: session.busy,
     messageCount: session.history.length,
+    ...(title ? { title } : {}),
     rounds: session.rounds,
     agent: session.agent,
     runtimeBackend: session.runtimeBinding?.backend,

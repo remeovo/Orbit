@@ -129,8 +129,8 @@ export class AgentHost {
   /** 删除 Memory thread 对应的 session 及持久化记录。 */
   async deleteSession(sessionId: string): Promise<boolean> {
     assertLocalSessionAccess();
-    const existed = this.sessions.delete(sessionId);
     const persisted = await this.sessionStore.delete(sessionId);
+    const existed = this.sessions.delete(sessionId);
     return existed || persisted;
   }
 }

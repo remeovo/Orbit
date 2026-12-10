@@ -11,3 +11,6 @@ export * from "./organization-sessions.js";
 export * from "./organization-skills.js";
 export * from "./organization-agents.js";
 export * from "./agent-spaces.js";
+export * from "./agent-builder.js";
+export * from "./agent-builder-memory.js";
+export * from "./sop-composition.js";

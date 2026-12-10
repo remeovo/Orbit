@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   createAgentEventStream,
   createSession,
+  deleteSession,
   fetchHealth,
   fetchSession,
   fetchSessions,
@@ -14,10 +15,14 @@ import {
   type SessionSummary,
 } from "../../../api/index";
 import { shouldReloadSessionFromAgentEvent } from "../lib/chat-stream-state";
+import { sessionResource } from "../lib/session-resources";
+import { readChatNavigation, saveChatNavigation } from "../lib/chat-navigation-storage";
 import { resolveActiveSessionId } from "../lib/session-selection";
 import {
   isSessionHidden,
   readSessionMetadata,
+  toggleSessionPinned,
+  writeSessionMetadata,
 } from "../lib/session-metadata";
 import {
   sortSessionsByRecent,
@@ -27,26 +32,32 @@ import type { LoadState, StreamState } from "../../../app/types";
 
 /** 管理聊天会话、流式消息和运行时连接。 */
 export function useChat(
-  activeAgent: AgentProfile | null,
   onOpen: () => void,
   setError: (error: string | null) => void,
+  draftWorkspaceId?: string,
 ) {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [sessionsReady, setSessionsReady] = useState(false);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(() =>
+    readChatNavigation("activeSession", value => typeof value === "string" ? value : null) ?? null,
+  );
   const [activeSession, setActiveSession] = useState<SessionDetail | null>(
     null,
   );
-  const [draft, setDraft] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [loadState, setLoadState] = useState<LoadState>("idle");
   const [streamState, setStreamState] = useState<StreamState>("connecting");
-  const [sessionMetadata] = useState(() =>
+  const [sessionMetadata, setSessionMetadata] = useState(() =>
     typeof window === "undefined"
       ? {}
       : readSessionMetadata(window.localStorage),
   );
-  const activeSessionIdRef = useRef<string | null>(null);
+  const activeSessionIdRef = useRef(activeSessionId);
   const streamingSessionIdRef = useRef<string | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const loadGeneration = useRef(0);
+  const [notice, setNotice] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const activeSummary = sessions.find(
     (session) => session.id === activeSessionId,
@@ -59,7 +70,13 @@ export function useChat(
     [sessions, sessionMetadata],
   );
   const isBusy = loadState === "sending" || activeSummary?.busy === true;
-  const canSend = Boolean(activeSessionId && draft.trim() && !isBusy);
+  const draftKey = activeSessionId ? `session:${activeSessionId}` : `workspace:${draftWorkspaceId ?? ""}`;
+  const draft = drafts[draftKey] ?? "";
+  const sessionSwitchLocked = loadState === "sending" || (loadState === "loading" && request.current !== null);
+
+  function setDraft(value: string) {
+    setDrafts(current => ({ ...current, [draftKey]: value }));
+  }
 
   function runtimeContextFromAgent(
     agent: AgentProfile | null,
@@ -87,20 +104,10 @@ export function useChat(
     }
   }
 
-  async function refreshSessions(selectFirst = false): Promise<void> {
+  async function refreshSessions(): Promise<void> {
     const next = sortSessionsByRecent(await fetchSessions());
     setSessions(next);
-    const nextVisibleSessions = sortSessionsForSidebar(
-      next,
-      sessionMetadata,
-    ).filter((session) => !isSessionHidden(session.id, sessionMetadata));
-    const nextActiveSessionId = resolveActiveSessionId(
-      activeSessionId,
-      nextVisibleSessions,
-    );
-    if (selectFirst && !activeSessionId && nextActiveSessionId) {
-      setActiveSessionId(nextActiveSessionId);
-    }
+    setSessionsReady(true);
   }
 
   async function loadSession(
@@ -110,41 +117,96 @@ export function useChat(
     if (!options.silent) {
       setLoadState("loading");
     }
+    const epoch = ++loadGeneration.current;
     try {
       const detail = await fetchSession(sessionId);
+      if (epoch !== loadGeneration.current || activeSessionIdRef.current !== sessionId) return;
       setActiveSession(detail);
       setError(null);
     } catch (err) {
-      setError(getErrorMessage(err));
+      if (epoch === loadGeneration.current && activeSessionIdRef.current === sessionId) setError(getErrorMessage(err));
     } finally {
-      if (!options.silent) {
+      if (epoch === loadGeneration.current && !options.silent) {
         setLoadState("idle");
       }
     }
   }
 
-  async function handleCreateSession(): Promise<void> {
+  function selectSession(id: string) {
+    if (request.current) return;
+    if (activeSessionIdRef.current === id) { onOpen(); return; }
+    loadGeneration.current++;
+    activeSessionIdRef.current = id;
+    setActiveSessionId(id);
+    setActiveSession(null);
+    setNotice("");
     onOpen();
-    setLoadState("loading");
-    try {
-      const session = await createSession(runtimeContextFromAgent(activeAgent));
-      await refreshSessions();
-      setActiveSessionId(session.id);
-      setActiveSession({ ...session, messages: [] });
-      setError(null);
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoadState("idle");
-    }
   }
 
-  async function sendDraft(): Promise<void> {
-    if (!activeSessionId || !draft.trim() || isBusy) {
-      return;
-    }
+  function startNewChat() {
+    if (request.current) return;
+    loadGeneration.current++;
+    activeSessionIdRef.current = null;
+    setActiveSessionId(null);
+    setActiveSession(null);
+    setNotice("");
+    setError(null);
+    setLoadState("idle");
+    onOpen();
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }
+
+  function pinSession(id: string) {
+    const next = toggleSessionPinned(sessionMetadata, id);
+    writeSessionMetadata(window.localStorage, next);
+    setSessionMetadata(next);
+  }
+
+  async function removeSession(id: string) {
+    await deleteSession(id);
+    if (activeSessionIdRef.current === id) startNewChat();
+    setSessions(current => current.filter(session => session.id !== id));
+    setDrafts(current => {
+      const next = { ...current };
+      delete next[`session:${id}`];
+      return next;
+    });
+  }
+
+  async function sendDraft(agent: AgentProfile | null = null, workspace?: { id: string; onCreated: (id: string) => void }): Promise<void> {
+    if (!draft.trim() || isBusy || loadState === "loading" || request.current ||
+        (activeSessionId && activeSession?.id !== activeSessionId)) return;
+
     const message = draft.trim();
-    const targetSessionId = activeSessionId;
+    const controller = new AbortController();
+    request.current = controller;
+    let targetSession = activeSession;
+
+    if (!targetSession) {
+      setLoadState("loading");
+      try {
+        const session = workspace ? await createSession(null, workspace.id) : await createSession(runtimeContextFromAgent(agent));
+        workspace?.onCreated(session.id);
+        if (controller.signal.aborted) return;
+        targetSession = { ...session, messages: [] };
+        streamingSessionIdRef.current = session.id;
+        activeSessionIdRef.current = session.id;
+        setSessions(current => [session, ...current.filter(item => item.id !== session.id)]);
+        setActiveSessionId(session.id);
+        setActiveSession(targetSession);
+      } catch (err) {
+        if (!controller.signal.aborted) setError(getErrorMessage(err));
+        return;
+      } finally {
+        if (!targetSession) {
+          request.current = null;
+          if (!controller.signal.aborted) setLoadState("idle");
+        }
+      }
+    }
+
+    const targetSessionId = targetSession.id;
+    setNotice("");
     setDraft("");
     setLoadState("sending");
     streamingSessionIdRef.current = targetSessionId;
@@ -162,9 +224,10 @@ export function useChat(
     );
     try {
       await sendSessionMessageStream(
-        activeSessionId,
+        targetSessionId,
         message,
         (event) => {
+          if (controller.signal.aborted || activeSessionIdRef.current !== targetSessionId) return;
           if (event.type === "message.delta") {
             const delta = event.data.delta ?? "";
             if (!delta) {
@@ -207,13 +270,23 @@ export function useChat(
             throw createAppError(event.data);
           }
         },
-        runtimeContextFromAgent(activeAgent),
+        targetSession.agent ?? null,
+        controller.signal,
       );
-      await Promise.all([refreshSessions(), loadSession(activeSessionId)]);
+      await loadSession(targetSessionId, { silent: true });
       setError(null);
     } catch (err) {
-      setError(getErrorMessage(err));
+      if (controller.signal.aborted) {
+        setNotice("已停止生成，已接收的内容保留在当前页面。");setError(null);
+      } else {
+        // 失败的空占位不能伪装成仍在等待的回复，保留输入以便用户重试。
+        setActiveSession(session => session?.id === targetSessionId ? { ...session, messages: session.messages.filter(item => !(item.role === "assistant" && item.name === "streaming" && !item.content?.trim())) } : session);
+        setDrafts(current => ({ ...current, [`session:${targetSessionId}`]: message }));
+        setError(getErrorMessage(err));
+      }
     } finally {
+      request.current = null;
+      void refreshSessions().catch(err => setError(getErrorMessage(err)));
       if (streamingSessionIdRef.current === targetSessionId) {
         streamingSessionIdRef.current = null;
       }
@@ -226,21 +299,11 @@ export function useChat(
     await sendDraft();
   }
 
-  function handleComposerKeyDown(
-    event: React.KeyboardEvent<HTMLTextAreaElement>,
-  ): void {
-    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-      event.preventDefault();
-      void sendDraft();
-      return;
-    }
-    if (event.key === "Escape") {
-      event.currentTarget.blur();
-    }
-  }
+  useEffect(() => () => request.current?.abort(), []);
 
   useEffect(() => {
     activeSessionIdRef.current = activeSessionId;
+    saveChatNavigation("activeSession", activeSessionId);
   }, [activeSessionId]);
 
   useEffect(() => {
@@ -250,7 +313,7 @@ export function useChat(
         onOpen: () => setStreamState("connected"),
         onError: () => setStreamState("disconnected"),
         onEvent: () => {
-          void refreshSessions();
+          void refreshSessions().catch(err => setError(getErrorMessage(err)));
           const currentSessionId = activeSessionIdRef.current;
           if (
             currentSessionId && shouldReloadSessionFromAgentEvent({
@@ -270,13 +333,13 @@ export function useChat(
   }, []);
 
   useEffect(() => {
-    if (activeSessionId) {
+    if (activeSessionId && streamingSessionIdRef.current !== activeSessionId) {
       void loadSession(activeSessionId);
     }
   }, [activeSessionId]);
 
   useEffect(() => {
-    if (!activeSessionId) {
+    if (!sessionsReady || !activeSessionId || request.current) {
       return;
     }
     const nextActiveSessionId = resolveActiveSessionId(
@@ -286,9 +349,10 @@ export function useChat(
     if (nextActiveSessionId === activeSessionId) {
       return;
     }
+    activeSessionIdRef.current = nextActiveSessionId;
     setActiveSessionId(nextActiveSessionId);
     setActiveSession(null);
-  }, [activeSessionId, visibleSessions]);
+  }, [activeSessionId, visibleSessions, sessionsReady]);
 
   useEffect(() => {
     function handleGlobalKeyDown(event: KeyboardEvent): void {
@@ -313,12 +377,19 @@ export function useChat(
     setLoadState,
     streamState,
     isBusy,
-    canSend,
+    sessionSwitchLocked,
+    sessionItems: visibleSessions.map(session => sessionResource(session, sessionMetadata, sessionSwitchLocked)),
+    sending: loadState === "sending",
+    sendDraft,
     textareaRef,
     refreshHealth,
     refreshSessions,
-    handleCreateSession,
+    startNewChat,
+    selectSession,
+    pinSession,
+    removeSession,
+    notice,
+    stop: () => request.current?.abort(),
     handleSend,
-    handleComposerKeyDown,
   };
 }

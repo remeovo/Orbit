@@ -21,6 +21,7 @@ export type ChatMessage = {
 /** Compact session record used by the session list and status panel. */
 export type SessionSummary = {
   id: string;
+  title?: string;
   createdAt: number | null;
   updatedAt: number | null;
   busy: boolean;

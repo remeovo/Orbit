@@ -29,14 +29,14 @@ describe("Agent 表单交互", () => {
   it("标签回车添加时去空格，并阻止重复，删除单个标签保留其他标签", () => {
     const onChange = vi.fn();
     const render = () => { hooks.cursor = 0; return AgentActionLabels({ value: ["分析"], onChange }); };
-    render().props.children[3].props.children[0].props.onChange({ target: { value: " 整理 " } });
-    render().props.children[3].props.children[0].props.onKeyDown({ key: "Enter", nativeEvent: { isComposing: false }, preventDefault: vi.fn() });
+    render().props.children[2].props.children[0].props.onChange(" 整理 ");
+    render().props.children[2].props.children[0].props.onKeyDown({ key: "Enter", nativeEvent: { isComposing: false }, preventDefault: vi.fn() });
     expect(onChange).toHaveBeenLastCalledWith(["分析", "整理"]);
     onChange.mockClear();
-    render().props.children[3].props.children[0].props.onChange({ target: { value: "分析" } });
-    render().props.children[3].props.children[1].props.onClick();
+    render().props.children[2].props.children[0].props.onChange("分析");
+    render().props.children[2].props.children[1].props.onClick();
     expect(onChange).not.toHaveBeenCalled();
-    render().props.children[2].props.children[0].props.children[1].props.onClick();
+    render().props.children[1].props.children[0].props.children[1].props.onClick();
     expect(onChange).toHaveBeenCalledWith([]);
   });
 
@@ -44,8 +44,8 @@ describe("Agent 表单交互", () => {
     const configuration = normalizeAgentConfiguration({ modelId: "model-a", outputMode: "prompt" });
     const onChange = vi.fn();
     const element = AgentOutputFields({ configuration, onChange, onValidityChange: vi.fn() });
-    const select = element.props.children[2].props.children[4].props.children[1];
-    select.props.onChange({ target: { value: "native" } });
+    const select = element.props.children[2].props.children[3].props.children[1];
+    select.props.onValueChange("native");
     expect(onChange).toHaveBeenCalledWith({ ...configuration, outputMode: "native" });
     const html = renderToStaticMarkup(<AgentOutputFields configuration={{ ...configuration, outputMode: "native" }} onChange={onChange} onValidityChange={vi.fn()} />);
     expect(html).toContain("Mastra 结构化输出");
@@ -56,13 +56,13 @@ describe("Agent 表单交互", () => {
     const configuration = normalizeAgentConfiguration({ outputSchema: { type: "object", properties: { summary: { type: "string" } }, required: ["summary"] } });
     const onChange = vi.fn(); const onValidityChange = vi.fn();
     const element = AgentOutputFields({ configuration, onChange, onValidityChange });
-    expect(element.props.children[2].props.open).toBeUndefined();
+    expect(element.props.children[2].props.defaultOpen).toBeUndefined();
     expect(onChange).not.toHaveBeenCalled();
-    const textarea = element.props.children[2].props.children[1].props.children[1];
+    const textarea = element.props.children[2].props.children[0].props.children[1];
     textarea.props.onChange({ target: { value: "[]" } });
     expect(onValidityChange).toHaveBeenLastCalledWith(false);
     expect(onChange).not.toHaveBeenCalled();
-    element.props.children[2].props.children[3].props.onClick();
+    element.props.children[2].props.children[2].props.onClick();
     expect(onValidityChange).toHaveBeenLastCalledWith(true);
     expect(onChange.mock.lastCall?.[0].outputSchema.required).toEqual(["text"]);
   });

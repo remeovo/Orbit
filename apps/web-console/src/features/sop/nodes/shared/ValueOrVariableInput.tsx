@@ -1,3 +1,5 @@
+import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
+import { WorkspaceSelect } from "../../../../components/controls/WorkspaceSelect";
 import type { AvailableVariable, ValueOrVariable } from "@orbit/workflow-core";
 import { VariableSelector } from "./VariableSelector";
 
@@ -6,8 +8,8 @@ export function ValueOrVariableInput({ label, value, variables, onChange, multil
   return (
     <div className="sop-field">
       <span>{label}</span>
-      <select value={value.kind} onChange={(event) => onChange(event.target.value === "variable" ? { kind: "variable", ref: variables[0]?.ref ?? { scope: "system", key: "missing" } } : { kind: "literal", value: "" })}><option value="literal">固定值</option><option value="variable">变量引用</option></select>
-      {value.kind === "literal" ? (multiline ? <textarea rows={4} value={value.value} onChange={(event) => onChange({ kind: "literal", value: event.target.value })} /> : <input value={value.value} onChange={(event) => onChange({ kind: "literal", value: event.target.value })} />) : <VariableSelector variables={variables} value={value.ref} onChange={(ref) => onChange({ kind: "variable", ref })} />}
+      <WorkspaceSelect value={value.kind} onValueChange={selectedValue => onChange(selectedValue === "variable" ? { kind: "variable", ref: variables[0]?.ref ?? { scope: "system", key: "missing" } } : { kind: "literal", value: "" })}><option value="literal">固定值</option><option value="variable">变量引用</option></WorkspaceSelect>
+      {value.kind === "literal" ? (multiline ? <textarea rows={4} value={value.value} onChange={(event) => onChange({ kind: "literal", value: event.target.value })} /> : <WorkspaceInput value={value.value} onChange={(event) => onChange({ kind: "literal", value: event.target.value })} />) : <VariableSelector variables={variables} value={value.ref} onChange={(ref) => onChange({ kind: "variable", ref })} />}
     </div>
   );
 }

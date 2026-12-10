@@ -1,11 +1,11 @@
 export type AppRoute = "landing" | "workspace";
 
-export const landingRoutePath = "/";
+export const landingRoutePath = "/about";
 export const workspaceRoutePath = "/studio";
 
 /** Resolve the top-level application route from the browser pathname. */
 export function appRouteFromPathname(pathname: string): AppRoute {
-  return pathname === workspaceRoutePath ? "workspace" : "landing";
+  return pathname === "/" || pathname === workspaceRoutePath ? "workspace" : "landing";
 }
 
 /** Return the browser pathname for a top-level application route. */

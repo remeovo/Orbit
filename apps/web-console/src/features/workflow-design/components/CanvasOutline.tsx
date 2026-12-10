@@ -1,3 +1,5 @@
+import { WorkspaceInput } from "../../../components/controls/WorkspaceInput";
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { useState } from "react";
 import {
   ChevronDown,
@@ -35,29 +37,29 @@ export function CanvasOutline({
   return (
     <aside className="wc-outline" aria-label="流程结构与节点库">
       <div className="wc-panel-tabs">
-        <button
+        <Button variant="ghost" size="sm"
           aria-pressed={tab === "layers"}
           onClick={() => onTabChange("layers")}
         >
           图层
-        </button>
-        <button
+        </Button>
+        <Button variant="ghost" size="sm"
           aria-pressed={tab === "library"}
           onClick={() => onTabChange("library")}
         >
           节点库
-        </button>
-        <button
+        </Button>
+        <Button variant="ghost" size="sm"
           className="wc-icon wc-outline-close"
           aria-label="关闭左侧面板"
           onClick={onClose}
         >
           <X size={14} />
-        </button>
+        </Button>
       </div>
       <label className="wc-panel-search">
         <Search size={13} />
-        <input
+        <WorkspaceInput
           aria-label="筛选节点"
           placeholder={tab === "layers" ? "查找节点…" : "搜索节点类型…"}
           value={query}
@@ -79,7 +81,7 @@ export function CanvasOutline({
               .map((node) => {
                 const Icon = previewNodeKinds[node.data.kind].icon;
                 return (
-                  <button
+                  <Button variant="ghost" size="sm"
                     className={`wc-layer ${node.id === selectedId ? "is-active" : ""}`}
                     key={node.id}
                     aria-pressed={node.id === selectedId}
@@ -90,17 +92,17 @@ export function CanvasOutline({
                     {node.data.kind === "condition" && (
                       <ChevronRight size={11} />
                     )}
-                  </button>
+                  </Button>
                 );
               })}
           </div>
-          <button
+          <Button variant="ghost" size="sm"
             className="wc-add-layer"
             onClick={() => onTabChange("library")}
           >
             <Plus size={13} />
             添加节点
-          </button>
+          </Button>
         </>
       ) : (
         <div className="wc-library">
@@ -111,7 +113,7 @@ export function CanvasOutline({
             .map(([kind, meta]) => {
               const Icon = meta.icon;
               return (
-                <button
+                <Button variant="ghost" size="sm"
                   key={kind}
                   onClick={() => onAdd(kind as CanvasNodeData["kind"])}
                 >
@@ -123,7 +125,7 @@ export function CanvasOutline({
                     <small>{meta.description}</small>
                   </span>
                   <Plus size={13} />
-                </button>
+                </Button>
               );
             })}
         </div>

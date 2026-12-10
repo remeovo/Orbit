@@ -24,7 +24,7 @@ describe("SopDatabase", () => {
   it("启用 WAL 并创建显式迁移表、SOP 运行表和 AgentVersion，但不创建审批产品表", async () => {
     const database = new SopDatabase({ sopDataRoot: await root() });
     try {
-      expect(database.health()).toMatchObject({ ok: true, journalMode: "wal", migrationVersion: 18 });
+      expect(database.health()).toMatchObject({ ok: true, journalMode: "wal", migrationVersion: 19 });
       const tables = database.database.prepare("select name from sqlite_master where type = 'table' order by name").all() as Array<{ name: string }>;
       expect(tables.map((item) => item.name)).toEqual(expect.arrayContaining([
         "schema_migrations",
@@ -153,7 +153,7 @@ describe("SopDatabase", () => {
     try {
       const db = legacy.database;
       db.exec(`drop table agent_space_files; drop table agent_space_runs; drop table agent_space_agents;
-        drop table agent_space_members; drop table agent_spaces; delete from schema_migrations where version=18;`);
+        drop table agent_space_conversations; drop table agent_space_members; drop table agent_spaces; delete from schema_migrations where version in (18, 19);`);
       if (schema === "master v15") {
         db.exec(`drop table platform_skill_audit;
           drop table organization_skill_versions;
@@ -187,9 +187,9 @@ describe("SopDatabase", () => {
     const upgraded = new SopDatabase({ sopDataRoot });
     try {
       const db = upgraded.database;
-      expect(upgraded.health().migrationVersion).toBe(18);
+      expect(upgraded.health().migrationVersion).toBe(19);
       expect(db.prepare("select version from schema_migrations where version >= 15 order by version").pluck().all())
-        .toEqual([15, 16, 17, 18]);
+        .toEqual([15, 16, 17, 18, 19]);
       expect(db.prepare("select state,revision,package_json from organization_skill_versions where reference='skill-ref'").get())
         .toEqual({ state: schema === "master v15" ? "active" : "disabled", revision: schema === "master v15" ? 0 : 1, package_json: '{"files":[]}' });
       expect(db.prepare("select definition_json from workflow_runs where id='run'").pluck().get())
@@ -242,7 +242,7 @@ describe("SopDatabase", () => {
     } finally { legacy.close(); }
     const database = new SopDatabase({ sopDataRoot: dataRoot, requireTenantContext: true });
     try {
-      expect(database.health().migrationVersion).toBe(18);
+      expect(database.health().migrationVersion).toBe(19);
       for (const table of ["sop_drafts", "sop_versions", "sop_templates", "agent_versions"]) {
         const row = database.database.prepare(`select issuer, tenant_id from ${table}`).get() as { issuer: string; tenant_id: string };
         expect(row).toEqual({ issuer: "", tenant_id: "" });

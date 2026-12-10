@@ -1,3 +1,5 @@
+import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
+import { WorkspaceSelect } from "../../../../components/controls/WorkspaceSelect";
 import { getErrorMessage } from "../../../../lib/errors/error-factory";
 import { useEffect, useState } from "react";
 import type { AvailableVariable, ValueOrVariable, WorkflowDataType } from "@orbit/workflow-core";
@@ -31,8 +33,8 @@ export function TypedValueOrVariableInput<T = unknown>({ label, value, dataType,
   return (
     <div className="sop-field">
       <span>{label}</span>
-      <select value={value.kind} onChange={(event) => {
-        if (event.target.value === "variable") {
+      <WorkspaceSelect value={value.kind} onValueChange={selectedValue => {
+        if (selectedValue === "variable") {
           const first = variableOptions[0];
           if (first) onChange({ kind: "variable", ref: first.ref });
           else setError(`当前没有 ${dataType} 类型的可用变量。`);
@@ -40,14 +42,14 @@ export function TypedValueOrVariableInput<T = unknown>({ label, value, dataType,
           const initial = dataType === "array" ? "[]" : dataType === "object" ? "{}" : dataType === "boolean" ? "false" : dataType === "null" ? "null" : "";
           updateLiteral(initial);
         }
-      }}><option value="literal">固定值</option><option value="variable">变量引用</option></select>
+      }}><option value="literal">固定值</option><option value="variable">变量引用</option></WorkspaceSelect>
       {value.kind === "variable"
         ? <VariableSelector variables={variableOptions} value={value.ref} onChange={(ref) => onChange({ kind: "variable", ref })} />
         : dataType === "object" || dataType === "array"
           ? <textarea rows={4} value={text} onChange={(event) => updateLiteral(event.target.value)} />
           : dataType === "boolean"
-            ? <select value={text} onChange={(event) => updateLiteral(event.target.value)}><option value="false">false</option><option value="true">true</option></select>
-            : <input value={text} onChange={(event) => updateLiteral(event.target.value)} />}
+            ? <WorkspaceSelect value={text} onValueChange={selectedValue => updateLiteral(selectedValue)}><option value="false">false</option><option value="true">true</option></WorkspaceSelect>
+            : <WorkspaceInput value={text} onChange={(event) => updateLiteral(event.target.value)} />}
       {error ? <div className="sop-valid-item err">{error}</div> : null}
     </div>
   );

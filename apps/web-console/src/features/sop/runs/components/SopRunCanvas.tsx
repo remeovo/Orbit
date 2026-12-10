@@ -1,3 +1,4 @@
+import { Button } from "../../../../components/beui/components/motion/button/base";
 import { useEffect } from "react";
 import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import type { WorkflowDraft, WorkflowNode, WorkflowRunSnapshot } from "@orbit/workflow-core";
@@ -16,7 +17,7 @@ function RunCanvas({ definition, run, theme, onSelect }: {
   return <div className="sop-main">
     <SopContainerScopeBar crumbs={editor.scopeCrumbs} onNavigate={editor.navigateToScope} onExit={editor.exitContainer} />
     <SopCanvasViewport editor={editor} theme={theme} panMode={false} onInspect={() => {}} readOnly run={run} />
-    <button type="button" className="sop-run-fit" onClick={() => { void flow.fitView({ padding: 0.25, maxZoom: 0.9 }); }}>适合窗口</button>
+    <Button variant="ghost" size="sm" type="button" className="sop-run-fit" onClick={() => { void flow.fitView({ padding: 0.25, maxZoom: 0.9 }); }}>适合窗口</Button>
   </div>;
 }
 

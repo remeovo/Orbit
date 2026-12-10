@@ -1,0 +1,14 @@
+/* 原生 select 保留键盘、触屏和系统选项菜单，箭头在控件内部统一预留空间。 */
+.orbit-studio.compact-console select:not([multiple]):not([size]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-inline-end: 38px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23737c88' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 16px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.orbit-studio.compact-console select:disabled { cursor: not-allowed; }
+@media(forced-colors:active){.orbit-studio.compact-console select:not([multiple]):not([size]){appearance:auto;background-image:none;padding-inline-end:12px}}

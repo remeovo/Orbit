@@ -123,6 +123,29 @@ export const domainErrors: Record<
   string,
   { kind: AppErrorKind; message: string }
 > = {
+  BUILDER_INVALID: { kind: "validation", message: "请检查 Agent 方案：名称、职责、模型和技能必须有效；职责最多1300字，偏好最多240字。" },
+  BUILDER_CONFLICT: { kind: "conflict", message: "方案或 Agent 已在其他位置修改。当前设计仍保留，请重新加载会话；卡片有人工修改时，请从最新卡片重新开始调整。" },
+  BUILDER_BUSY: { kind: "conflict", message: "搭建会话仍在处理中，请停止或等待完成后再操作。" },
+  BUILDER_UNAVAILABLE: { kind: "unavailable", message: "搭建服务未连接，请检查 Agent 服务后重试。" },
+  BUILDER_NOT_FOUND: { kind: "not-found", message: "搭建会话或 Agent 已不存在，请刷新列表。" },
+  BUILDER_CONTEXT_LIMIT: { kind: "validation", message: "搭建会话过长，请先保存当前方案，再开启新会话。" },
+  BUILDER_FAILED: { kind: "server", message: "搭建操作未完成，当前方案仍保留，请重新加载会话后重试。" },
+  SOP_COMPOSITION_CONTEXT_LIMIT: {
+    kind: "validation",
+    message: "规划上下文过长，请减少所选 Agent 版本或精简 Agent 职责后重试。未创建草稿。",
+  },
+  SOP_COMPOSITION_TIMEOUT: {
+    kind: "timeout",
+    message: "规划模型响应超时。请缩小需求、减少所选 Agent 或更换模型后重试。未创建草稿。",
+  },
+  SOP_COMPOSITION_MODEL_QUOTA: {
+    kind: "unavailable",
+    message: "规划模型账户余额或额度不足。请检查服务商计费与限额，或更换模型连接后重试。未创建草稿。",
+  },
+  SOP_COMPOSITION_MODEL_FAILED: {
+    kind: "unavailable",
+    message: "规划模型调用失败。请检查模型连接、API Key、模型能力与服务状态后重试。未创建草稿。",
+  },
   WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID: {
     kind: "validation",
     message: "Agent 的结果不符合固定版本的输出格式。请检查该 Agent 的职责与输出配置，发布修正版后重新绑定；下游节点已跳过。",
@@ -232,6 +255,10 @@ export const domainErrors: Record<
   SOP_STORAGE_FAILED: {
     kind: "storage",
     message: "工作流保存服务暂不可用，请保留当前编辑内容，稍后再试。",
+  },
+  MASTRA_AGENT_PREPARE_FAILED: {
+    kind: "validation",
+    message: "Agent 尚未准备就绪，请检查卡片模型配置、连接凭据与授权后重试。",
   },
   CHAT_STREAM_FAILED: {
     kind: "unavailable",

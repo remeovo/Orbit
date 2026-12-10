@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -51,35 +52,35 @@ export function CanvasDocumentBar({
       {direction === "console" && (
         <div className="wc-document-tabs">
           <span className="is-active">编辑器</span>
-          <button onClick={() => onShowRun()}>运行记录</button>
+          <Button variant="ghost" size="sm" onClick={() => onShowRun()}>运行记录</Button>
         </div>
       )}
       <div className="wc-document-actions">
-        <button
+        <Button variant="ghost" size="sm"
           className="wc-icon"
           title="恢复示例"
           aria-label="恢复示例"
           onClick={onReset}
         >
           <RotateCcw size={14} />
-        </button>
-        <button
+        </Button>
+        <Button variant="ghost" size="sm"
           className="wc-icon"
           title="导出示例 JSON"
           aria-label="导出示例 JSON"
           onClick={onExport}
         >
           <ArrowDownToLine size={14} />
-        </button>
+        </Button>
         <span className="wc-top-divider" />
-        <button
+        <Button variant="ghost" size="sm"
           className="wc-run-button"
           aria-expanded={runOpen}
           onClick={() => onToggleRun()}
         >
           <Play size={12} />
           运行示例
-        </button>
+        </Button>
       </div>
     </header>
   );

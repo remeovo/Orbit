@@ -1,7 +1,10 @@
+import { AnimatedBadge } from "../../../components/beui/components/motion/animated-badge";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../../components/beui/components/motion/dropdown-menu";
+import { Card, CardHeader, CardTitle, CardAction, CardDescription, CardContent, CardFooter } from "../../../components/beui/components/motion/card";
+import { Button } from "../../../components/beui/components/motion/button/base";
 import { useMemo, useState } from "react";
-import { Pencil, Plus, RefreshCw, Trash2, Workflow } from "lucide-react";
+import { MoreHorizontal, Pencil, Plus, RefreshCw, Trash2, Workflow } from "lucide-react";
 import type { SopDraft, SopNodeType } from "../lib/sop-types";
-import { SOP_TYPE_META } from "../lib/sop-catalog";
 import type { WorkflowDraftValidation } from "@orbit/workflow-core";
 
 function timeLabel(value: number): string {
@@ -23,6 +26,7 @@ export function SopList({
   onEdit,
   onNew,
   onDelete,
+  onCompose,
 }: {
   drafts: SopDraft[];
   validations?: WorkflowDraftValidation[];
@@ -33,6 +37,7 @@ export function SopList({
   onEdit: (draft: SopDraft) => void;
   onNew: () => void;
   onDelete: (id: string) => void;
+  onCompose?: () => void;
 }) {
   const [filter, setFilter] = useState<string>("all");
 
@@ -58,7 +63,7 @@ export function SopList({
   return (
     <>
       <div className="section-head">
-        <h1 className="h2">工作流 <span className="heading-count">{drafts.length}</span></h1>
+        <h1 className="h2">Workflow <span className="heading-count">{drafts.length}</span></h1>
         <p className="sub">编排流程、测试节点，管理发布版本。</p>
       </div>
 
@@ -68,7 +73,7 @@ export function SopList({
             <span className="hub-filter-label">筛选</span>
             <div className="hub-filter-pills">
               {filterItems.map((item) => (
-                <button
+                <Button variant="ghost" size="sm"
                   key={item.key}
                   aria-pressed={filter === item.key}
                   type="button"
@@ -77,67 +82,62 @@ export function SopList({
                 >
                   {item.label}
                   <span className="c">{item.count}</span>
-                </button>
+                </Button>
               ))}
             </div>
           </div>
           <div style={{ flex: 1 }} />
-          {onRefreshValidation ? <button type="button" className="btn btn-ghost btn-sm" aria-label="刷新流程校验" onClick={onRefreshValidation} disabled={validationState === "loading"}><RefreshCw aria-hidden="true" />刷新校验</button> : null}
-          <button type="button" className="btn btn-primary btn-sm" onClick={onNew}>
+          {onRefreshValidation ? <Button type="button" className="btn btn-ghost btn-sm" aria-label="刷新流程校验" onClick={onRefreshValidation} disabled={validationState === "loading"} variant="outline" size="sm"><RefreshCw aria-hidden="true" />刷新校验</Button> : null}
+          {onCompose ? <Button type="button" className="btn btn-ghost btn-sm" onClick={onCompose} title="仅组合已有版本的串行草稿，多轮 SOP 搭建正在后续阶段实现" variant="outline" size="sm">快速生成（串行）</Button> : null}
+          <Button type="button" className="btn btn-primary btn-sm" variant="primary" size="sm" onClick={onNew}>
             <Plus aria-hidden="true" /> 新建流程
-          </button>
+          </Button>
         </div>
 
         {validationState === "error" ? <div className="sop-list-status" role="alert">流程校验失败：{validationMessage || "请重试。"}</div> : null}
-        <div className="skill-grid">
+        <div className="orbit-resource-grid">
           {filtered.length === 0 ? (
             <div className="skill-empty">
               没有匹配的流程{keyword ? `（关键词“${query}”）` : ""}
             </div>
           ) : (
             filtered.map((draft) => {
+              const aiCount = nodeTypeCount(draft, "llm", "agent");
+              const branchCount = nodeTypeCount(draft, "condition");
               const validation = validationState === "ready" ? validations.find((item) => item.workflowId === draft.id && item.revision === draft.revision)?.result : undefined;
               const label = validationState === "error" ? "校验失败" : validationState === "loading" ? "校验中" : !validation ? "待校验" : validation.ok ? "校验通过" : "待完善";
               const statusTitle = validation ? validation.ok ? "发布前校验通过，模型和工具的实际可用性请通过试跑确认。" : validation.errors.join("；") : validationMessage || "正在读取当前草稿的服务端校验。";
               return (
-                <article key={draft.id} className="skill">
-                  <div className="skill-top">
-                    <span
-                      className="icon-box skill-icon"
-                      aria-hidden="true"
-                    >
-                      <Workflow width={18} height={18} />
-                    </span>
-                    <div>
-                      <div className="skill-name">{draft.name}</div>
-                      <div className="skill-ver">{draft.nodes.length} 个节点 · {draft.edges.length} 条连线</div>
-                    </div>
-                    <span style={{ marginLeft: "auto" }}>
-                      <span className={`pill ${validation?.ok ? "green" : "amber"}`} title={statusTitle}><span className="d" />{label}</span>
-                    </span>
-                  </div>
-
-                  <div className="skill-meta">
-                    <span className="chip">
-                      {SOP_TYPE_META.start.label} → {SOP_TYPE_META.end.label}
-                    </span>
-                    {nodeTypeCount(draft, "llm", "agent") > 0 ? <span className="chip">{nodeTypeCount(draft, "llm", "agent")} AI</span> : null}
-                    {nodeTypeCount(draft, "condition") > 0 ? <span className="chip">{nodeTypeCount(draft, "condition")} 分支</span> : null}
-                  </div>
-
-                  <div className="skill-desc">{draft.summary || "（暂无描述）"}</div>
-
-                  <div className="skill-foot">
-                    <span>更新 {timeLabel(draft.updatedAt)}</span>
-                    <span className="sp" />
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => onDelete(draft.id)}>
-                      <Trash2 aria-hidden="true" /> 删除
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => onEdit(draft)}>
-                      <Pencil aria-hidden="true" /> 编辑
-                    </button>
-                  </div>
-                </article>
+                <Card size="compact" key={draft.id} className="orbit-resource-card">
+                  <CardHeader>
+                    <CardTitle as="h2">
+                      <Button variant="ghost" size="sm" className="orbit-resource-title" onClick={() => onEdit(draft)}>
+                        <Workflow size={17} aria-hidden="true" />{draft.name}
+                      </Button>
+                    </CardTitle>
+                    <CardDescription>
+                      {draft.nodes.length} 个节点 · {draft.edges.length} 条连线
+                      {aiCount > 0 ? ` · ${aiCount} 个 AI 节点` : ""}
+                      {branchCount > 0 ? ` · ${branchCount} 个条件分支` : ""}
+                    </CardDescription>
+                    <CardAction>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger>
+                          <Button variant="ghost" size="icon" aria-label={`${draft.name} 操作`}><MoreHorizontal size={17} /></Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onSelect={() => onEdit(draft)}><Pencil size={15} aria-hidden="true" />打开画布</DropdownMenuItem>
+                          <DropdownMenuItem tone="destructive" onSelect={() => onDelete(draft.id)}><Trash2 size={15} aria-hidden="true" />删除</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </CardAction>
+                  </CardHeader>
+                  {draft.summary ? <CardContent className="orbit-resource-description">{draft.summary}</CardContent> : null}
+                  <CardFooter className="orbit-resource-footer">
+                    <AnimatedBadge size="sm" status={validation?.ok ? "success" : validationState === "loading" ? "loading" : "neutral"} title={statusTitle}>{label}</AnimatedBadge>
+                    <time dateTime={draft.updatedAt ? new Date(draft.updatedAt).toISOString() : undefined}>{timeLabel(draft.updatedAt)}</time>
+                  </CardFooter>
+                </Card>
               );
             })
           )}

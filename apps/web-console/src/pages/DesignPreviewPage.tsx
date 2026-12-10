@@ -1,3 +1,4 @@
+import { Button } from "../components/beui/components/motion/button/base";
 import { useEffect, useState } from "react";
 import {
   ArrowUpRight,
@@ -71,7 +72,7 @@ export default function DesignPreviewPage() {
           {directions.map((item) => {
             const Icon = directionIcons[item.id];
             return (
-              <button
+              <Button variant="ghost" size="sm"
                 key={item.id}
                 type="button"
                 aria-pressed={direction === item.id}
@@ -86,12 +87,12 @@ export default function DesignPreviewPage() {
                 {favorite === item.id && (
                   <Check size={13} aria-label="已收藏" />
                 )}
-              </button>
+              </Button>
             );
           })}
         </nav>
         <div className="preview-controls">
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             className="theme-switch"
             aria-label={theme === "light" ? "切换深色主题" : "切换浅色主题"}
@@ -99,8 +100,8 @@ export default function DesignPreviewPage() {
           >
             {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
             <span>{theme === "light" ? "深色" : "浅色"}</span>
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             type="button"
             className="favorite-button"
             aria-pressed={favorite === direction}
@@ -108,7 +109,7 @@ export default function DesignPreviewPage() {
           >
             {favorite === direction && <Check size={13} />}
             {favorite === direction ? "已收藏" : "收藏方案"}
-          </button>
+          </Button>
         </div>
       </div>
       <div className="preview-toolbar">

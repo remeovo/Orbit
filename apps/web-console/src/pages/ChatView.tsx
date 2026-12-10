@@ -1,236 +1,164 @@
+import type { AgentSpace } from "@orbit/runtime-contracts";
+import { ChatWorkspaceMenu } from "../features/agent-spaces/ChatWorkspaceMenu";
+import type { ReactNode, RefObject } from "react";
+import { Bot, PanelRight, Settings2, Workflow } from "lucide-react";
+import { AgentActivity } from "../components/beui/components/agents/agent-activity";
+import { ThinkingShimmer } from "../components/beui/components/agents/loading-states/thinking-shimmer";
+import { Message, MessageContent, MessageGroup, MessageScroller } from "../components/beui/components/agents/message";
+import { MessageBubble, MessageBubbleContent } from "../components/beui/components/agents/message-bubble";
+import { PromptInput } from "../components/beui/components/agents/prompt-input";
+import { StreamingResponse } from "../components/beui/components/agents/streaming-response";
+import { Button } from "../components/beui/components/motion/button/base";
+import { WorkspaceSidebarTrigger } from "../components/layout/WorkspaceSidebarTrigger";
+import { MessageBody } from "../features/chat/components/MessageBody";
 import { ErrorNotice } from "../components/feedback/ErrorNotice";
-import { BrandMark } from "../components/BrandMark";
-import type { FormEvent, KeyboardEvent, RefObject } from "react";
-import { SendHorizontal } from "lucide-react";
-import type { AgentProfile, ChatMessage, HealthStatus, SessionDetail } from "../api/index";
-import { streamLabel } from "../features/chat/lib/chat-format";
+import type { AgentProfile, SessionDetail } from "../api/index";
+import "../features/chat/chat.css";
 
-function messageAvatar(message: ChatMessage): { cls: string; text: string; name: string } {
-  if (message.role === "user") {
-    return { cls: "msg-av u", text: "你", name: "你" };
-  }
-  const isSub = message.name && message.name !== "streaming" && message.name !== "Orbit";
-  if (isSub) {
-    return { cls: "msg-av sub", text: (message.name ?? "S").slice(0, 1), name: message.name ?? "子代理" };
-  }
-  return { cls: "msg-av a", text: "O", name: "Orbit" };
-}
+const actions = [
+  { value: "agent", label: "搭建 Agent", icon: <Bot size={16} /> },
+  { value: "builder", label: "编排工作流", icon: <Workflow size={16} /> },
+];
 
+/** 将 Orbit 会话和发送控件接入 BeUI Chat App 的消息、滚动和输入组件。 */
 export function ChatView({
-  active,
-  activeAgent,
-  activeSession,
-  activeSessionId,
-  messages,
-  draft,
-  canSend,
-  isBusy,
-  error,
-  streamState,
-  health,
-  textareaRef,
-  onDraftChange,
-  onSend,
-  onComposerKeyDown,
-  onCreateSession,
-  onBootstrap,
+  agents, selectedAgentId, onConfig, sending, onStop, notice, activeSession, activeSessionId, draft, isBusy,
+  loading, error, textareaRef, onDraftChange, onSend, onTask, onBootstrap,
+  workspaceName, workspaces, draftWorkspaceId, onWorkspaceChange, publicSpace, onTogglePublicSpace,
 }: {
-  active: boolean;
-  activeAgent: AgentProfile | null;
+  agents: AgentProfile[];
+  selectedAgentId: string;
+  onConfig: (agent: AgentProfile) => void;
+  publicSpace?: ReactNode;
+  onTogglePublicSpace: () => void;
+  sending: boolean;
+  onStop: () => void;
+  notice: string;
   activeSession: SessionDetail | null;
   activeSessionId: string | null;
-  messages: ChatMessage[];
   draft: string;
-  canSend: boolean;
   isBusy: boolean;
+  loading: boolean;
   error: string | null;
-  streamState: "connecting" | "connected" | "disconnected";
-  health: HealthStatus | null;
   textareaRef: RefObject<HTMLTextAreaElement>;
   onDraftChange: (value: string) => void;
-  onSend: (event: FormEvent<HTMLFormElement>) => void;
-  onComposerKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
-  onCreateSession: () => void;
+  onSend: (agent: AgentProfile | null) => Promise<void>;
+  workspaceName?: string;
+  workspaces?: AgentSpace[];
+  draftWorkspaceId?: string;
+  onWorkspaceChange?: (id: string | undefined) => void;
+  onTask: (task: "agent" | "builder", request: string) => void;
   onBootstrap: () => void;
 }) {
-  const boundSkills = activeAgent?.skills.map((skill) => skill.skillId) ?? [];
-  const streamTone = streamState === "connected" ? "ok" : "warn";
+  const selectedAgent = agents.find(agent => agent.id === selectedAgentId) ?? null;
+  const configurableAgent = activeSessionId ? agents.find(agent => agent.id === activeSession?.agent?.id) : selectedAgent;
+  const name = activeSession ? activeSession.agent?.name ?? "Orbit" : selectedAgent?.name ?? "Orbit";
+  const welcomeTitle = workspaceName || name === "Orbit" ? (
+    <>你想在 <span className="underline decoration-2 underline-offset-[0.2em] [text-decoration-skip-ink:none]">{workspaceName ?? "Orbit"}</span> 中构建什么？</>
+  ) : `想和 ${name} 一起做什么？`;
+  const messages = activeSession?.messages ?? [];
+  const empty = !activeSessionId || (activeSession && messages.length === 0);
 
   return (
-    <section className={`view-pad ${active ? "" : "view-hide"}`} data-view="chat">
-      {error ? <ErrorNotice message={error} onRetry={onBootstrap} /> : null}
-
-      <div className="chat">
-        <div className="thread">
-          {!activeSessionId ? (
-            <div className="side-card" style={{ textAlign: "center", padding: 40 }}>
-              <div style={{ fontSize: 15, fontWeight: 650, marginBottom: 6 }}>还没有会话</div>
-              <div style={{ fontSize: 13, color: "var(--text-soft)", marginBottom: 16 }}>
-                新建一个会话，开始与 {activeAgent ? activeAgent.name : "Orbit"} 对话。
-              </div>
-              <button type="button" className="btn btn-primary" onClick={onCreateSession}>
-                <Plus2 /> 新建会话
-              </button>
-            </div>
-          ) : messages.length === 0 ? (
-            <div className="side-card" style={{ textAlign: "center", padding: 40, color: "var(--text-soft)" }}>
-              发送第一条消息开始对话。
-            </div>
-          ) : (
-            messages.map((message, index) => {
-              if (message.role === "tool") {
-                return (
-                  <div className="tool" key={`tool-${index}`}>
-                    <div className="tool-h">
-                      <span className="nm">{message.name ?? "工具调用"}</span>
-                      <span className="st">
-                        <span className="d" /> 完成
-                      </span>
-                    </div>
-                    <div className="tool-b">{message.content}</div>
-                  </div>
-                );
-              }
-
-              const av = messageAvatar(message);
-              const isSubEmpty = av.cls === "msg-av sub" && !message.content?.trim();
-              if (isSubEmpty) {
-                return (
-                  <div className="handoff" key={`handoff-${index}`}>
-                    <div className={av.cls}>{av.text}</div>
-                    <div>
-                      <div className="who">已委派 {av.name} 子代理接管</div>
-                      <div className="desc">{message.content?.trim() || "已接管任务，正在并行编排执行。"}</div>
-                    </div>
-                  </div>
-                );
-              }
-
-              const isStreamingPlaceholder =
-                message.role === "assistant" && message.name === "streaming" && !message.content?.trim() && isBusy;
-              const showNameTag =
-                message.name && message.name !== "streaming" && message.name !== "Orbit" ? (
-                  <span className="t">{message.name}</span>
-                ) : null;
-
-              return (
-                <div className="msg" key={`${message.role}-${index}`}>
-                  <div className={av.cls}>{av.name === "Orbit" ? <BrandMark size={18} aria-hidden="true" /> : av.text}</div>
-                  <div className="msg-body">
-                    <div className="msg-name">
-                      {av.name}
-                      {showNameTag}
-                    </div>
-                    {isStreamingPlaceholder ? (
-                      <div className="typing">
-                        <i />
-                        <i />
-                        <i />
-                      </div>
-                    ) : (
-                      <div className="bubble" style={{ whiteSpace: "pre-wrap" }}>
-                        {message.content}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
+    <section className="orbit-chat-surface flex h-full min-h-0 min-w-0 flex-col" data-view="chat" aria-label="Orbit 对话">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <WorkspaceSidebarTrigger />
+          <p className="shrink-0 text-sm font-medium text-foreground">{draftWorkspaceId && !activeSessionId ? "Orbit" : name}</p>
+          {!activeSessionId && !!workspaces?.length ? <ChatWorkspaceMenu workspaces={workspaces}
+            workspaceId={draftWorkspaceId} workspaceName={workspaceName} disabled={isBusy || sending || loading}
+            onChange={onWorkspaceChange} />
+            : workspaceName ? <p className="truncate text-sm text-muted-foreground" title={workspaceName}>{workspaceName}</p> : null}
         </div>
-
-        <div>
-          <div className="side-card">
-            <div className="side-h">会话信息</div>
-            <div className="kv">
-              <span className="k">Agent</span>
-              <span className="v">{activeAgent?.name ?? "—"}</span>
-            </div>
-            <div className="kv">
-              <span className="k">模型</span>
-              <span className="v">{"由运行时配置"}</span>
-            </div>
-            <div className="kv">
-              <span className="k">运行时</span>
-              <span className="v">{health?.ok ? "local · online" : "offline"}</span>
-            </div>
-            <div className="kv">
-              <span className="k">消息</span>
-              <span className="v">{messages.length}</span>
-            </div>
-          </div>
-
-          <div className="side-card">
-            <div className="side-h">已绑定技能</div>
-            <div className="mini-list">
-              {boundSkills.length === 0 ? (
-                <div className="mini" style={{ color: "var(--text-muted)" }}>
-                  未绑定技能
-                </div>
-              ) : (
-                boundSkills.map((skillId) => (
-                  <div className="mini" key={skillId}>
-                    <span className="d" />
-                    {skillId} · stable
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-
-          <div className="side-card">
-            <div className="side-h">运行时预检</div>
-            <div className="mini-list">
-              <div className="mini">
-                <span className="d" />
-                {boundSkills.length} 项绑定技能
-              </div>
-              <div className="mini">
-                <span className="d" />
-                工具权限以实际运行结果为准
-              </div>
-              <div
-                className="mini"
-                style={streamTone === "ok" ? undefined : { color: "var(--warn)" }}
-              >
-                <span
-                  className="d"
-                  style={{ background: streamTone === "ok" ? "var(--accent)" : "var(--warn)" }}
-                />
-                SSE {streamLabel(streamState)}
-              </div>
-            </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {configurableAgent ? <Button variant="ghost" size="icon" aria-label="Agent 配置" title="Agent 配置"
+            onClick={() => onConfig(configurableAgent)}><Settings2 size={16} aria-hidden="true" /></Button> : null}
+          <Button variant="ghost" size="icon" aria-label="公共空间" title="公共空间"
+            aria-expanded={Boolean(publicSpace)} aria-controls={publicSpace ? "orbit-public-space" : undefined} onClick={onTogglePublicSpace}>
+            <PanelRight size={16} aria-hidden="true" />
+          </Button>
+        </div>
+      </header>
+      <div className="relative flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <MessageScroller
+            key={activeSessionId ?? "new"}
+            label="会话消息"
+            busy={isBusy}
+            navigation="rail"
+            viewportProps={{ tabIndex: 0 }}
+            className="min-h-0 flex-1"
+            viewportClassName="px-4 py-6 sm:px-5"
+            contentClassName={`mx-auto min-h-full w-full max-w-3xl${empty ? " grid place-items-center px-4 text-center" : ""}`}
+            labels={{ jumpToLatest: "跳到最新消息" }}
+          >
+            {empty ? (
+              <h1 className="text-xl font-medium tracking-tight text-foreground sm:text-2xl">
+                {welcomeTitle}
+              </h1>
+            ) : !activeSession && !error ? <p className="text-sm text-muted-foreground" role="status">正在读取会话…</p> : null}
+            {!empty && messages.length > 0 ? <MessageGroup className="orbit-chat-messages gap-6 sm:gap-8">
+              {messages.map((message, index) => {
+                const user = message.role === "user";
+                const tool = message.role === "tool";
+                const streaming = message.role === "assistant" && message.name === "streaming" && isBusy;
+                const author = user ? "你" : message.name && message.name !== "streaming" ? message.name : name;
+                const text = message.content?.trim() ? message.content : "";
+                return (
+                  <Message key={`${message.role}-${index}`} from={user ? "user" : "assistant"} aria-label={author}>
+                    <MessageContent>
+                      {tool ? (
+                        <AgentActivity summary={message.name || "工具调用"} status="complete"
+                          items={[{ id: String(index), type: "trace", kind: "run", label: message.name || "工具调用", detail: <pre>{message.content}</pre> }]} />
+                      ) : streaming && !text ? (
+                        <ThinkingShimmer>正在生成</ThinkingShimmer>
+                      ) : (
+                        <MessageBubble variant={user ? "soft" : "ghost"}>
+                          <MessageBubbleContent className={user ? "orbit-user-bubble" : undefined}>
+                            {user ? <MessageBody message={message} /> : (
+                              <StreamingResponse status={streaming ? "streaming" : "complete"} copyText={text} announce={false}
+                                contentClassName="text-base leading-relaxed text-foreground" actionsClassName="-ml-1.5"
+                                labels={{ copy: "复制回复", copied: "已复制", helpful: "有帮助", notHelpful: "没帮助" }}>
+                                {message.name && message.name !== "streaming" && !text
+                                  ? <p>已委派给 {author}</p> : <MessageBody message={message} />}
+                              </StreamingResponse>
+                            )}
+                          </MessageBubbleContent>
+                        </MessageBubble>
+                      )}
+                    </MessageContent>
+                  </Message>
+                );
+              })}
+            </MessageGroup> : null}
+          </MessageScroller>
+          <div className="mx-auto w-full max-w-[calc(var(--container-3xl)+2.5rem)] shrink-0 px-4 pb-4 pt-3 sm:px-5">
+            {notice ? <p className="mb-2 text-sm text-muted-foreground" role="status">{notice}</p> : null}
+            {error ? <ErrorNotice message={error} onRetry={onBootstrap} /> : null}
+            <PromptInput
+              className="orbit-chat-prompt"
+              inputRef={textareaRef}
+              value={draft}
+              onValueChange={onDraftChange}
+              onSubmit={() => onSend(selectedAgent)}
+              actions={actions}
+              onAction={action => {
+                if (action === "agent" || action === "builder") onTask(action, draft);
+              }}
+              aria-label="消息"
+              placeholder="随心输入"
+              disabled={!sending && (loading || isBusy)}
+              readOnly={sending}
+              loading={sending}
+              onStop={onStop}
+              minRows={3}
+              maxRows={4}
+              labels={{ addToPrompt: "更多操作", send: "发送", stop: "停止生成" }}
+            />
           </div>
         </div>
+        {publicSpace}
       </div>
-
-      <form className="composer" onSubmit={onSend}>
-        <div className="composer-box">
-          <textarea
-            ref={textareaRef}
-            value={draft}
-            onChange={(event) => onDraftChange(event.target.value)}
-            onKeyDown={onComposerKeyDown}
-            placeholder={activeSessionId ? "给 Orbit 发消息…  Enter 发送 · Shift+Enter 换行" : "先新建一个会话…"}
-            disabled={!activeSessionId || isBusy}
-            rows={1}
-          />
-          <div className="composer-row">
-            <div className="sp" />
-            <button type="submit" className="send" disabled={!canSend} title="发送" aria-label="发送">
-              <SendHorizontal aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      </form>
     </section>
-  );
-}
-
-function Plus2() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <path d="M12 5v14M5 12h14" />
-    </svg>
   );
 }

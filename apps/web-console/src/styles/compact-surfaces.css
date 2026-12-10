@@ -2,13 +2,13 @@
 .compact-console button, .compact-console input, .compact-console textarea, .compact-console select { font-family: var(--ff); }
 .compact-console button:focus-visible, .compact-console select:focus-visible, .compact-console input:focus-visible, .compact-console textarea:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .compact-console button:disabled { cursor: not-allowed; opacity: .5; }
-.compact-console .btn { height: 30px; font-size: 11px; font-weight: 500; border-radius: 4px; padding: 0 11px; gap: 6px; transition: background 120ms; white-space: nowrap; }
+.compact-console .btn { height: 32px; font-size: 12px; font-weight: 500; border-radius: 8px; padding: 0 11px; gap: 6px; transition: background 120ms; white-space: nowrap; }
 .compact-console .btn svg { width: 13px; height: 13px; }
 .compact-console .btn-primary, :root[data-theme="light"] .compact-console .btn-primary { color: var(--control-ink); background: var(--control-bg); border: 1px solid var(--border-strong); }
 .compact-console .btn-primary:hover, :root[data-theme="light"] .compact-console .btn-primary:hover { color: var(--control-ink); background: var(--control-bg); filter: none; border-color: var(--text-muted); transform: none; box-shadow: none; }
 .compact-console .btn-ghost { background: var(--panel-bg); border: 1px solid var(--border-strong); color: var(--text-soft); }
 .compact-console .btn-ghost:hover { background: var(--surface-hover); border-color: var(--border-strong); transform: none; box-shadow: none; }
-.compact-console .btn-sm { height: 28px; font-size: 10px; padding: 0 9px; }
+.compact-console .btn-sm { height: 28px; font-size: 11px; padding: 0 9px; }
 .compact-console .tool-btn { width: 27px; height: 27px; border-radius: 4px; border: 1px solid var(--border-subtle); color: var(--text-muted); }
 .compact-console .tool-btn svg { width: 13px; height: 13px; }
 .compact-console .tool-btn:hover { background: var(--surface-hover); color: var(--text-main); }
@@ -22,7 +22,7 @@
 .compact-console .eyebrow, .compact-console .side-h, .compact-console .detail-h { color: var(--text-muted); font-size: 10px; font-weight: 500; letter-spacing: 0; }
 .compact-console .field { margin-bottom: 20px; }
 .compact-console .field > label { font-size: 11px; color: var(--text-soft); font-weight: 500; }
-.compact-console .input { border-radius: 4px; background: var(--composer-bg); color: var(--text-main); border: 1px solid var(--border-strong); font-size: 12px; line-height: 1.7; }
+.compact-console .input { border-radius: 8px; background: var(--composer-bg); color: var(--text-main); border: 1px solid var(--border-strong); font-size: 13px; line-height: 1.7; }
 .compact-console .draft-sub { white-space: normal; line-height: 1.8; font-size: 10px; }
 .compact-console .ag-detail-head { padding: 0 0 20px; margin-bottom: 0; }
 .compact-console .ag-section { border: 0; border-bottom: 1px solid var(--border-subtle); border-radius: 0; padding: 23px 0 8px; margin: 0; background: none; max-width: 820px; }
@@ -35,9 +35,10 @@
 .compact-console .check .warn { color: var(--warn); }
 .compact-console .color-swatch { width: 24px; height: 24px; border-radius: 4px; }
 .compact-console .color-swatch--auto { width: auto; font-size: 10px; }
-.compact-console .view-pad[data-view="chat"] { min-height: calc(100dvh - 118px); }
 .compact-console .chat { grid-template-columns: minmax(0, 1fr) 220px; gap: 32px; }
 .compact-console .thread { gap: 10px; }
+.compact-console .chat-empty { padding: 12px 0 22px; }
+.compact-console .chat-empty .btn { margin-top: 18px; }
 .compact-console .side-card { border-radius: 5px; border-color: var(--border-subtle); background: var(--panel-bg); padding: 16px; }
 .compact-console .chat > div:last-child { border-left: 1px solid var(--border-subtle); padding-left: 23px; }
 .compact-console .chat > div:last-child .side-card { border: 0; border-radius: 0; padding: 0 0 20px; margin: 0 0 20px; border-bottom: 1px solid var(--border-subtle); }
@@ -49,10 +50,11 @@
 .compact-console .bubble { color: var(--text-main); font-size: 13px; line-height: 1.9; overflow-wrap: anywhere; }
 .compact-console .tool-b { overflow-wrap: anywhere; white-space: pre-wrap; }
 .compact-console .composer { width: 100%; padding: 24px 0 0; margin: auto 0 0; background: var(--app-bg); border: 0; border-radius: 0; box-shadow: none; }
-.compact-console .composer-box { border-radius: 6px; }
+.compact-console .composer-box { border-radius: 14px; }
 .compact-console .composer textarea { font-size: 12px; }
 .compact-console .composer:focus-within { box-shadow: none; }
 .compact-console .composer-box:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+.compact-console .composer textarea:focus-visible { outline: none; }
 .compact-console .send { border-radius: 4px; background: var(--control-bg); color: var(--control-ink); }
 .compact-console .send:hover { background: var(--control-bg); box-shadow: none; }
 .compact-console .set { grid-template-columns: minmax(0, 1fr); gap: 24px; }
@@ -71,7 +73,6 @@
 @media (max-width: 760px) {
   .compact-console .set { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .compact-console .set-panel .h2 { font-size: 21px; }
-  .compact-console .view-pad[data-view="chat"] { min-height: calc(100dvh - 116px); }
   .compact-console .ag-actions .btn { max-width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .compact-console *, .compact-console *::before, .compact-console *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

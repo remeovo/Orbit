@@ -1,6 +1,10 @@
+import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
+import { WorkspaceSelect } from "../../../components/controls/WorkspaceSelect";
+import { Button } from "../../../components/beui/components/motion/button/base";
+import { Input } from "../../../components/beui/components/motion/input";
 import { AgentJsonInput, parseAgentTestInput } from "./AgentJsonInput";
 import { AgentJsonResult } from "./AgentJsonResult";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { useAgentWorkbench } from "../hooks/use-agent-workbench";
 import { agentRunErrorMessage } from "../lib/agent-run-error";
@@ -9,7 +13,7 @@ const STATUS_LABELS = {
   queued: "排队中",
   running: "运行中",
   waiting: "等待中",
-  succeeded: "通过",
+  succeeded: "运行成功",
   failed: "失败",
   cancelled: "已取消",
 };
@@ -29,6 +33,7 @@ export function AgentWorkbench({
   onTestStatus: (status: WorkflowRunSnapshot["status"]) => void;
 }) {
   const workbench = useAgentWorkbench(agentId, onTestStatus);
+  const resultRef = useRef<HTMLDivElement>(null);
   const [input, setInput] = useState("");
   const [versionId, setVersionId] = useState("");
   const [releaseNotes, setReleaseNotes] = useState("");
@@ -48,6 +53,7 @@ export function AgentWorkbench({
   function runTest() {
     try {
       const parsed = parseAgentTestInput(input);
+      resultRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       void workbench.test(
         parsed,
         versionId || undefined,
@@ -81,11 +87,11 @@ export function AgentWorkbench({
           <div className="agent-test-inputs">
             <div className="field">
               <label htmlFor="agent-test-version">测试配置</label>
-              <select
+              <WorkspaceSelect
                 id="agent-test-version"
                 className="input"
                 value={versionId}
-                onChange={(event) => setVersionId(event.target.value)}
+                onValueChange={(nextValue) => setVersionId(nextValue)}
                 disabled={workbench.running}
               >
                 <option value="">已保存草稿</option>
@@ -94,7 +100,7 @@ export function AgentWorkbench({
                     v{version.version} · {version.name}
                   </option>
                 ))}
-              </select>
+              </WorkspaceSelect>
               {dirty && !versionId ? (
                 <p className="draft-sub">配置已修改，请先保存再测试。</p>
               ) : (
@@ -105,36 +111,39 @@ export function AgentWorkbench({
             </div>
             <AgentJsonInput value={input} onChange={setInput} />
             <div className="ag-actions">
-              <button
+              <Button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-primary" variant="primary" size="md"
                 disabled={blocked || workbench.running || (!versionId && dirty)}
                 onClick={runTest}
               >
                 {workbench.running ? "正在试跑…" : "开始试跑"}
-              </button>
+              </Button>
               {workbench.running ? (
-                <button
+                <Button
                   type="button"
-                  className="btn btn-ghost"
+                  className="btn btn-ghost" variant="outline" size="md"
                   disabled={workbench.busy}
                   onClick={() => void workbench.cancel()}
                 >
                   取消运行
-                </button>
+                </Button>
               ) : null}
             </div>
+            {current ? <Button variant="ghost" size="sm" type="button" className="btn btn-ghost btn-sm" onClick={() => resultRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })}>查看结果 ↓</Button> : null}
+          </div>
+          <div ref={resultRef} className="agent-test-result" aria-live="polite">
             {workbench.history.length ? (
               <div className="field">
                 <label htmlFor="agent-test-history">最近测试</label>
-                <select
+                <WorkspaceSelect
                   id="agent-test-history"
                   className="input"
                   value={current?.run.id ?? ""}
                   disabled={workbench.running}
-                  onChange={(event) => {
+                  onValueChange={(nextValue) => {
                     const item = workbench.history.find(
-                      (test) => test.run.id === event.target.value,
+                      (test) => test.run.id === nextValue,
                     );
                     if (item) workbench.selectTest(item);
                   }}
@@ -151,11 +160,9 @@ export function AgentWorkbench({
                       {STATUS_LABELS[test.run.status]}
                     </option>
                   ))}
-                </select>
+                </WorkspaceSelect>
               </div>
             ) : null}
-          </div>
-          <div className="agent-test-result" aria-live="polite">
             {current ? (
               <>
                 <div className="agent-run-heading">
@@ -170,8 +177,7 @@ export function AgentWorkbench({
                   {current.configuration.contentHash.slice(0, 10)}
                 </p>
                 <p className="draft-sub">输出约束：{current.configuration.outputMode === "native" ? "Mastra 结构化输出" : "兼容模式 · 提示词与结果校验"}</p>
-                <details>
-                  <summary>本次配置与输入</summary>
+                <WorkspaceDisclosure label={<>本次配置与输入</>}>
                   <pre>
                     {JSON.stringify(
                       {
@@ -182,14 +188,13 @@ export function AgentWorkbench({
                       2,
                     )}
                   </pre>
-                </details>
+                </WorkspaceDisclosure>
                 {error ? (
                   <div className="agent-field-error" role="alert">
                     <p>{agentRunErrorMessage(error.message)}</p>
-                    <details>
-                      <summary>原始错误详情</summary>
+                    <WorkspaceDisclosure label={<>原始错误详情</>}>
                       <pre>{JSON.stringify(error, null, 2)}</pre>
-                    </details>
+                    </WorkspaceDisclosure>
                   </div>
                 ) : null}
                 {output !== undefined ? (
@@ -201,10 +206,9 @@ export function AgentWorkbench({
                   </pre>
                 )}
                 {workbench.logs.length ? (
-                  <details open>
-                    <summary>工具调用与运行日志</summary>
+                  <WorkspaceDisclosure label={<>工具调用与运行日志</>} defaultOpen>
                     <pre>{workbench.logs.join("\n")}</pre>
-                  </details>
+                  </WorkspaceDisclosure>
                 ) : null}
               </>
             ) : (
@@ -231,24 +235,24 @@ export function AgentWorkbench({
         <div className="agent-version-panel agent-config-card">
           <div className="field">
             <label htmlFor="agent-release-notes">发布说明</label>
-            <input
+            <Input
               id="agent-release-notes"
-              className="input"
+              classNames={{ field: "workspace-input-field", input: "" }}
               maxLength={500}
               value={releaseNotes}
-              onChange={(event) => setReleaseNotes(event.target.value)}
+              onChange={(nextValue) => setReleaseNotes(nextValue)}
               placeholder="这次版本调整了什么"
             />
           </div>
           <div className="ag-actions">
-            <button
+            <Button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary" variant="primary" size="md"
               disabled={blocked || dirty}
               onClick={() => void workbench.publish(releaseNotes)}
             >
               {workbench.publishing ? "发布中…" : "发布已保存配置"}
-            </button>
+            </Button>
           </div>
           <p className="draft-sub">
             {dirty
@@ -259,12 +263,12 @@ export function AgentWorkbench({
             <p>尚未发布版本。建议先完成独立试跑。</p>
           ) : (
             workbench.versions.map((version) => (
-              <details className="agent-version" key={version.id}>
-                <summary>
+              <WorkspaceDisclosure label={<>
                   <b>v{version.version}</b> ·{" "}
                   {new Date(version.createdAt).toLocaleString("zh-CN")} ·{" "}
                   {version.releaseNotes || "无发布说明"}
-                </summary>
+                </>} className="agent-version" key={version.id}>
+
                 <pre>
                   {JSON.stringify(
                     {
@@ -280,7 +284,7 @@ export function AgentWorkbench({
                     2,
                   )}
                 </pre>
-              </details>
+              </WorkspaceDisclosure>
             ))
           )}
         </div>

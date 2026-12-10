@@ -17,7 +17,7 @@ export type AgentProxyOptions = AgentServiceAuthOptions & {
   requestTimeoutMs?: number;
 };
 
-function getObject(value: unknown): JsonObject {
+export function getObject(value: unknown): JsonObject {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as JsonObject) : {};
 }
 
@@ -99,6 +99,13 @@ export class AgentProxyService {
     if (!result.ok || result.status !== 200) return false;
     const body = getObject(result.body);
     return body.ok === true && body.ready === true;
+  }
+
+  /** 受信搭建流复用鉴权、出口与取消机制。 */
+  builderTurnStream(body: unknown, signal: AbortSignal): Promise<Response> {
+    return this.fetchStream(upstreamUrl(this.agentBaseUrl, "/agent-builder/turn"), {
+      method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
   }
 
   async sessions(): Promise<ProxyResult> {

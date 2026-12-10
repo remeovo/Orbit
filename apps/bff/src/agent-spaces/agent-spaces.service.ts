@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import type { AgentSpace, AgentSpaceBinding, AgentSpaceMember } from "@orbit/runtime-contracts";
 import { runWithTenant } from "../identity/tenant-context.js";
@@ -7,6 +6,7 @@ import { AGENT_VERSION_REPOSITORY, type AgentVersionRepository } from "../agents
 import { SopDatabase } from "../storage/sop-database.js";
 import { AgentSpaceAccess, AgentSpaceError } from "./agent-space-access.js";
 import { spaceText } from "./agent-space-input.js";
+import { createAgentSpace } from "./agent-space-catalog.js";
 import { AgentSpaceFiles } from "./agent-space-files.js";
 import { AgentSpaceRuns } from "./agent-space-runs.js";
 
@@ -29,17 +29,7 @@ export class AgentSpacesService {
 
   create(input: Record<string, unknown>): AgentSpace {
     const { issuer, subject } = this.access.actor();
-    if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(key => key !== "name")) {
-      throw new AgentSpaceError(400, "SPACE_INPUT_INVALID", "个人空间创建只接受名称。");
-    }
-    const name = spaceText(input.name, 80);
-    const id = randomUUID();
-    return this.storage.database.transaction(() => {
-      const count = this.storage.database.prepare("select count(*) from agent_spaces where issuer=? and owner=?").pluck().get(issuer, subject) as number;
-      if (count >= 20) throw new AgentSpaceError(429, "SPACE_COUNT_LIMIT", "个人空间已达 20 个。");
-      this.storage.database.prepare("insert into agent_spaces values (?,?,?,?)").run(issuer, id, subject, name);
-      return { id, name, role: "owner" as const };
-    }).immediate();
+    return createAgentSpace(this.storage.database, issuer, subject, input);
   }
 
   detail(id: string) {

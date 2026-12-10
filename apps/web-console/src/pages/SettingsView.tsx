@@ -1,3 +1,7 @@
+import { Switch } from "../components/beui/components/motion/switch";
+import { Tabs, TabsList, TabsTrigger } from "../components/beui/components/motion/tabs";
+import { Button } from "../components/beui/components/motion/button/base";
+import { Input } from "../components/beui/components/motion/input";
 import { useState } from "react";
 import { Settings, SlidersHorizontal, UserRound, Cpu } from "lucide-react";
 import { ModelConnectionsPanel } from "../features/settings/components/ModelConnectionsPanel";
@@ -24,7 +28,9 @@ export function SettingsView({
   onSectionChange,
   onToggleProfileEdit,
   onThemeToggle,
+  onOpenAgent,
 }: {
+  onOpenAgent?: (id: string) => void;
   active: boolean;
   activeSection: SettingsSection;
   health: HealthStatus | null;
@@ -55,25 +61,17 @@ export function SettingsView({
   return (
     <section className={`view-pad ${active ? "" : "view-hide"}`} data-view="settings">
       <div className="set">
-        <nav className="settings-tabs" aria-label="设置分类">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.section}
-                  type="button"
-                  aria-current={activeSection === item.section ? "page" : undefined}
-                  className={activeSection === item.section ? "on" : ""}
-                  onClick={() => onSectionChange(item.section)}
-                >
-                  <Icon aria-hidden="true" />
-                  {item.label}
-                </button>
-              );
-            })}
-        </nav>
+        <Tabs value={activeSection} onValueChange={onSectionChange} variant="underline">
+          <TabsList className="settings-tab-list" aria-label="设置分类">
+            {navItems.map(({ section, label, icon: Icon }) => (
+              <TabsTrigger key={section} value={section} icon={<Icon size={16} aria-hidden="true" />} id={`settings-tab-${section}`} aria-controls="settings-panel">
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
 
-        <div className="set-panel">
+        <div className="set-panel" role="tabpanel" id="settings-panel" aria-labelledby={`settings-tab-${activeSection}`}>
           <span className="eyebrow">
             {activeSection === "profile" ? "个人资料" : activeSection === "preferences" ? "偏好" : activeSection === "models" ? "模型配置" : "系统"}
           </span>
@@ -101,24 +99,26 @@ export function SettingsView({
                     {editingProfile ? profileDraft.description : profile.description}
                   </div>
                 </div>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={onToggleProfileEdit}>
+                <Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={onToggleProfileEdit}>
                   {editingProfile ? "完成" : "编辑资料"}
-                </button>
+                </Button>
               </div>
 
               <div className="field" style={{ marginTop: 18 }}>
-                <label>昵称</label>
-                <input
-                  className="input"
+                <label htmlFor="workspace-profile-name">昵称</label>
+                <Input
+                  classNames={{ field: "workspace-input-field", input: "" }}
+                  id="workspace-profile-name"
                   value={profileDraft.displayName}
                   disabled={!editingProfile}
-                  onChange={(e) => onProfileDraftChange({ ...profileDraft, displayName: e.target.value })}
+                  onChange={(nextValue) => onProfileDraftChange({ ...profileDraft, displayName: nextValue })}
                 />
               </div>
               <div className="field">
-                <label>简介</label>
+                <label htmlFor="workspace-profile-description">简介</label>
                 <textarea
                   className="input"
+                  id="workspace-profile-description"
                   value={profileDraft.description}
                   disabled={!editingProfile}
                   onChange={(e) => onProfileDraftChange({ ...profileDraft, description: e.target.value })}
@@ -126,12 +126,12 @@ export function SettingsView({
               </div>
               {editingProfile ? (
                 <div style={{ display: "flex", gap: 10 }}>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={onSaveProfile}>
+                  <Button type="button" className="btn btn-primary btn-sm" variant="primary" size="sm" onClick={onSaveProfile}>
                     保存更改
-                  </button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={onCancelProfileEdit}>
+                  </Button>
+                  <Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={onCancelProfileEdit}>
                     取消
-                  </button>
+                  </Button>
                 </div>
               ) : null}
             </div>
@@ -145,12 +145,12 @@ export function SettingsView({
                   <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>深色 / 浅色</div>
                 </div>
                 <div className="seg">
-                  <button className={theme === "dark" ? "on" : ""} onClick={() => theme !== "dark" && onThemeToggle()}>
+                  <Button variant="ghost" size="sm" className={theme === "dark" ? "on" : ""} onClick={() => theme !== "dark" && onThemeToggle()}>
                     深色
-                  </button>
-                  <button className={theme === "light" ? "on" : ""} onClick={() => theme !== "light" && onThemeToggle()}>
+                  </Button>
+                  <Button variant="ghost" size="sm" className={theme === "light" ? "on" : ""} onClick={() => theme !== "light" && onThemeToggle()}>
                     浅色
-                  </button>
+                  </Button>
                 </div>
               </div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderBottom: "1px solid var(--border-subtle)" }}>
@@ -159,12 +159,12 @@ export function SettingsView({
                   <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>显示语言</div>
                 </div>
                 <div className="seg">
-                  <button className={language === "中文" ? "on" : ""} onClick={() => setLanguage("中文")}>
+                  <Button variant="ghost" size="sm" className={language === "中文" ? "on" : ""} onClick={() => setLanguage("中文")}>
                     中文
-                  </button>
-                  <button className={language === "EN" ? "on" : ""} onClick={() => setLanguage("EN")}>
+                  </Button>
+                  <Button variant="ghost" size="sm" className={language === "EN" ? "on" : ""} onClick={() => setLanguage("EN")}>
                     EN
-                  </button>
+                  </Button>
                 </div>
               </div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0" }}>
@@ -172,19 +172,12 @@ export function SettingsView({
                   <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-main)" }}>减少动效</div>
                   <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>降低过渡与动画</div>
                 </div>
-                <div
-                  className={`toggle ${reduceMotion ? "on" : ""}`}
-                  role="button"
-                  aria-pressed={reduceMotion}
-                  onClick={() => setReduceMotion((v) => !v)}
-                >
-                  <i />
-                </div>
+                <Switch ariaLabel="减少动效" checked={reduceMotion} onCheckedChange={setReduceMotion} />
               </div>
             </div>
           ) : null}
 
-          {activeSection === "models" ? <ModelConnectionsPanel /> : null}
+          {activeSection === "models" ? <ModelConnectionsPanel onOpenAgent={onOpenAgent} /> : null}
           {activeSection === "system" ? (
             <div className="set-card">
               <div className="kv">

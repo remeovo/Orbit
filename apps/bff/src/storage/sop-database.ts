@@ -1,6 +1,7 @@
 import { migrateOrganizationModelConnections } from "./migrations/organization-model-connections.js";
 import { migrateModelInvocations } from "./migrations/model-invocations.js";
 import { migrateOrganizationSessions } from "./migrations/organization-sessions.js";
+import { migrateAgentSpaceConversations } from "./migrations/agent-space-conversations.js";
 import { migrateAgentSpaces } from "./migrations/agent-spaces.js";
 import { migratePlatformSkillAudit } from "./migrations/platform-skill-audit.js";
 import { migrateSkillLifecycle } from "./migrations/skill-lifecycle.js";
@@ -24,7 +25,7 @@ export type SopDatabaseOptions = {
   requireTenantContext?: boolean;
 };
 
-const latestMigrationVersion = 18;
+const latestMigrationVersion = 19;
 
 function readPragmaValue(row: unknown, key: string): string {
   if (!row || typeof row !== "object") return "";
@@ -134,6 +135,7 @@ export class SopDatabase implements OnModuleDestroy {
         "select id,actor,action,reference,package_sha256,before_state,after_state,revision,created_at from platform_skill_audit limit 0",
         "select issuer, tenant_id, operation_id, subject, action, resource_type, resource_id, phase, detail_json, created_at from organization_audit_events limit 0",
         "select issuer,id,owner,name from agent_spaces limit 0",
+        "select issuer,subject,session_id,space_id from agent_space_conversations limit 0",
         "select issuer,space_id,subject,role from agent_space_members limit 0",
         "select issuer,space_id,version_id,name,version from agent_space_agents limit 0",
         "select issuer,space_id,id,subject,version_id,inputs,request_hash,status,output_id,delete_id,error,created_at from agent_space_runs limit 0",
@@ -506,6 +508,7 @@ export class SopDatabase implements OnModuleDestroy {
     if (skillMigrationVersion < 16) migrateSkillLifecycle(database);
     if (skillMigrationVersion < 17) migratePlatformSkillAudit(database);
     if (skillMigrationVersion < 18) migrateAgentSpaces(database);
+    if (skillMigrationVersion < 19) migrateAgentSpaceConversations(database);
     const after = database.prepare("select coalesce(max(version), 0) as version from schema_migrations").get() as { version: number };
     if (after.version !== latestMigrationVersion) throw new SopStorageError(`不支持的 SOP 数据库迁移版本：${after.version}。`);
   }

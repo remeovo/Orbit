@@ -1,15 +1,20 @@
+import { Tabs, TabsList, TabsTrigger } from "../../../components/beui/components/motion/tabs";
+import { Button } from "../../../components/beui/components/motion/button/base";
+import { PromptEditor } from "../../../components/PromptEditor";
+import { UnsavedChangesDialog } from "../../../components/feedback/UnsavedChangesDialog";
 import { ErrorNotice } from "../../../components/feedback/ErrorNotice";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowLeft, Check, RefreshCw, Trash2 } from "lucide-react";
 import {
   stableSerialize,
   type WorkflowRunSnapshot,
 } from "@orbit/workflow-core";
-import type {
-  AgentProfile,
-  AgentProfileInput,
-  AgentSkillPreflightResult,
-  SkillRegistryItem,
+import {
+  defaultAgentProfileInput,
+  type AgentProfile,
+  type AgentProfileInput,
+  type AgentSkillPreflightResult,
+  type SkillRegistryItem,
 } from "../../../api/index";
 import { AgentIdentityFields } from "./AgentIdentityFields";
 import { agentDraftFromProfile } from "../lib/agent-profile";
@@ -19,6 +24,9 @@ import { AgentSkillFields } from "./AgentSkillFields";
 
 /** Agent 配置页的业务操作由领域 hook 提供。 */
 export type AgentEditorProps = {
+  onBuild?: () => void;
+  backLabel?: string;
+  builderDialog?: ReactNode;
   draft: AgentProfileInput;
   activeAgent: AgentProfile | null;
   isNewDraft: boolean;
@@ -29,7 +37,7 @@ export type AgentEditorProps = {
   skillPreflightLoading: boolean;
   onDraftChange: (draft: AgentProfileInput) => void;
   onResolveAgentSkills: () => void;
-  onSaveAgent: () => void;
+  onSaveAgent: () => Promise<AgentProfile | null> | void;
   onDiscardDraft: () => void;
   onDeleteAgent: (agent: AgentProfile) => void;
   onRefresh: () => void;
@@ -57,77 +65,46 @@ export function AgentEditor(props: AgentEditorProps) {
     onBack,
     onTestStatus,
   } = props;
+  const [leaving, setLeaving] = useState(false);
   const [tab, setTab] = useState<"config" | "test" | "versions">("config");
   const [configValid, setConfigValid] = useState(true);
   const [formRevision, setFormRevision] = useState(0);
-  const dirty =
-    !activeAgent ||
-    stableSerialize(draft) !==
-      stableSerialize(agentDraftFromProfile(activeAgent)) ||
-    !configValid;
+  const baseline = activeAgent ? agentDraftFromProfile(activeAgent) : defaultAgentProfileInput;
+  const dirty = !configValid || stableSerialize(draft) !== stableSerialize(baseline);
 
   return (
     <>
+      {props.builderDialog}
+      {leaving ? <UnsavedChangesDialog busy={saving} onCancel={() => setLeaving(false)} onDiscard={() => { onDiscardDraft();setLeaving(false);onBack(); }} onSave={() => { void (async () => { const saved = await onSaveAgent();if (saved) { setLeaving(false);onBack(); } else setLeaving(false); })(); }} /> : null}
       <div className="ag-detail-head">
-        <button
+        <Button
           type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={onBack}
+          className="btn btn-ghost btn-sm" variant="outline" size="sm"
+          onClick={() => dirty ? setLeaving(true) : onBack()}
           disabled={saving}
         >
-          <ArrowLeft aria-hidden="true" /> 返回列表
-        </button>
+          <ArrowLeft aria-hidden="true" /> {props.backLabel ?? "返回列表"}
+        </Button>
         <span className="agent-editor-title">{draft.name || "新 Agent"}</span>
         <span className="pill">
           {isNewDraft ? "新建草稿" : dirty ? "有未保存修改" : "草稿已保存"}
         </span>
+        {props.onBuild && !isNewDraft ? <Button variant="ghost" size="sm" type="button" className="btn btn-ghost btn-sm" disabled={dirty || saving || isNewDraft} onClick={props.onBuild} title={dirty ? "请先保存卡片修改" : "通过对话调整这个 Agent"}>用 AI 调整</Button> : null}
       </div>
       {error ? <ErrorNotice message={error} onRetry={onRefresh} /> : null}
-      <div
-        className="agent-editor-tabs"
-        role="tablist"
-        aria-label="Agent 工作区"
-      >
-        {(
-          [
+      <Tabs value={tab} onValueChange={setTab} variant="underline">
+        <TabsList className="agent-editor-tablist" aria-label="Agent 工作区">
+          {([
             { id: "config", label: "配置" },
             { id: "test", label: "试跑" },
             { id: "versions", label: "版本" },
-          ] as const
-        ).map((item) => (
-          <button
-            type="button"
-            role="tab"
-            key={item.id}
-            id={`agent-tab-${item.id}`}
-            aria-controls={`agent-panel-${item.id}`}
-            aria-selected={tab === item.id}
-            tabIndex={tab === item.id ? 0 : -1}
-            onClick={() => setTab(item.id)}
-            onKeyDown={(event) => {
-              const ids = ["config", "test", "versions"] as const;
-              const index = ids.indexOf(tab);
-              const next =
-                event.key === "ArrowRight"
-                  ? ids[(index + 1) % 3]
-                  : event.key === "ArrowLeft"
-                    ? ids[(index + 2) % 3]
-                    : event.key === "Home"
-                      ? ids[0]
-                      : event.key === "End"
-                        ? ids[2]
-                        : null;
-              if (next) {
-                event.preventDefault();
-                setTab(next);
-                document.getElementById(`agent-tab-${next}`)?.focus();
-              }
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+          ] as const).map(({ id, label }) => (
+            <TabsTrigger key={id} value={id} id={`agent-tab-${id}`} aria-controls={`agent-panel-${id}`}>
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
       <div className="agent-editor-layout">
         <div
           className="agent-editor-config"
@@ -154,17 +131,7 @@ export function AgentEditor(props: AgentEditorProps) {
               <label htmlFor="agent-system-prompt">
                 系统提示 <span className="agent-required">必填</span>
               </label>
-              <textarea
-                id="agent-system-prompt"
-                className="input agent-code-input"
-                rows={7}
-                maxLength={1600}
-                value={draft.systemPrompt}
-                placeholder="说明 Agent 的职责、处理方式和需要遵守的要求"
-                onChange={(event) =>
-                  onDraftChange({ ...draft, systemPrompt: event.target.value })
-                }
-              />
+              <PromptEditor id="agent-system-prompt" value={draft.systemPrompt} maxLength={1600} placeholder="说明 Agent 的职责、处理方式和需要遵守的要求" onChange={value => onDraftChange({ ...draft, systemPrompt: value })} />
             </div>
           </section>
           <AgentConfigurationFields
@@ -184,9 +151,9 @@ export function AgentEditor(props: AgentEditorProps) {
             />
           </AgentConfigurationFields>
           <div className="ag-actions agent-save-actions">
-            <button
+            <Button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary" variant="primary" size="md"
               disabled={
                 saving ||
                 !configValid ||
@@ -197,10 +164,10 @@ export function AgentEditor(props: AgentEditorProps) {
             >
               <Check aria-hidden="true" />
               {saving ? "保存中…" : isNewDraft ? "创建 Agent" : "保存配置"}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-ghost"
+              className="btn btn-ghost" variant="outline" size="md"
               disabled={saving}
               onClick={() => {
                 onDiscardDraft();
@@ -209,27 +176,27 @@ export function AgentEditor(props: AgentEditorProps) {
               }}
             >
               重置草稿
-            </button>
+            </Button>
             {activeAgent ? (
               <>
-                <button
+                <Button
                   type="button"
-                  className="btn btn-ghost"
+                  className="btn btn-ghost" variant="outline" size="md"
                   disabled={saving}
                   onClick={() => onDeleteAgent(activeAgent)}
                 >
                   <Trash2 aria-hidden="true" />
                   删除
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className="btn btn-ghost"
+                  className="btn btn-ghost" variant="outline" size="md"
                   disabled={saving}
                   onClick={onRefresh}
                 >
                   <RefreshCw aria-hidden="true" />
                   刷新
-                </button>
+                </Button>
               </>
             ) : null}
           </div>
@@ -261,13 +228,13 @@ export function AgentEditor(props: AgentEditorProps) {
               >
                 <b>先创建 Agent</b>
                 <p>保存名称和职责后，即可独立试跑并发布版本。</p>
-                <button
+                <Button
                   type="button"
-                  className="btn btn-ghost"
+                  className="btn btn-ghost" variant="outline" size="md"
                   onClick={() => setTab("config")}
                 >
                   返回配置
-                </button>
+                </Button>
               </div>
             ))
           )}

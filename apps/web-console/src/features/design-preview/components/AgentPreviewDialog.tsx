@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { WorkspaceInput } from "../../../components/controls/WorkspaceInput";
+import { Button } from "../../../components/beui/components/motion/button/base";
+import { useState } from "react";
+import { CenterMorphModal, CenterMorphModalContent } from "../../../components/beui/components/motion/center-morph-modal";
 import { ArrowRight, Bot, Check, X } from "lucide-react";
 import { sampleAgents } from "../design-data";
 
@@ -12,27 +15,20 @@ export function AgentPreviewDialog({
   onClose: () => void;
   onTest: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState(agent === "new" ? "" : agent.name);
   const [instructions, setInstructions] = useState(
     agent === "new" ? "" : agent.description,
   );
   const [saved, setSaved] = useState(false);
 
-  useEffect(() => {
-    dialogRef.current?.showModal();
-  }, []);
-
   return (
-    <dialog
-      ref={dialogRef}
-      className="preview-dialog"
-      aria-label="Agent 配置预览"
-      onCancel={onClose}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
+    <CenterMorphModal open onOpenChange={open => { if (!open) onClose(); }}>
+      <CenterMorphModalContent
+        portalContainer={typeof document === "undefined" ? undefined : document.querySelector<HTMLElement>(".design-lab") ?? undefined}
+        className="preview-dialog"
+        ariaLabel="Agent 配置预览"
+        showCloseButton={false}
+      >
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -43,16 +39,16 @@ export function AgentPreviewDialog({
           <span className="agent-card-icon">
             <Bot size={24} />
           </span>
-          <button type="button" aria-label="关闭 Agent 配置" onClick={onClose}>
+          <Button variant="ghost" size="sm" type="button" aria-label="关闭 Agent 配置" onClick={onClose}>
             <X size={20} />
-          </button>
+          </Button>
         </div>
         <span className="hero-eyebrow">AGENT / 配置</span>
         <h2>{agent === "new" ? "新建 Agent" : name}</h2>
         <p className="dialog-subtitle">设置 Agent 名称、职责与工作指令。</p>
         <label>
           Agent 名称
-          <input
+          <WorkspaceInput
             required
             maxLength={40}
             placeholder="例如：行业研究助手"
@@ -86,14 +82,15 @@ export function AgentPreviewDialog({
           </p>
         )}
         <div className="dialog-actions">
-          <button type="submit" className="scene-secondary">
+          <Button variant="ghost" size="sm" type="submit" className="scene-secondary">
             暂存预览草稿
-          </button>
-          <button type="button" className="workspace-primary" onClick={onTest}>
+          </Button>
+          <Button variant="ghost" size="sm" type="button" className="workspace-primary" onClick={onTest}>
             体验测试对话 <ArrowRight size={16} />
-          </button>
+          </Button>
         </div>
       </form>
-    </dialog>
+      </CenterMorphModalContent>
+    </CenterMorphModal>
   );
 }

@@ -35,3 +35,9 @@ export type AgentSpaceExecution = {
 
 export type AgentSpaceExecutionResult = { csv: string } | { deleteId: string };
 export const AGENT_SPACE_CSV_BYTES = 128 * 1024;
+
+/** Server-owned directory and conversation assignments for the current workbench. */
+export type AgentSpaceNavigation = {
+  spaces: AgentSpace[];
+  conversations: { sessionId: string; workspaceId: string }[];
+};

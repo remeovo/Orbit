@@ -1,24 +1,43 @@
-import { Menu, Plus, Search } from "lucide-react";
+import { Input } from "../beui/components/motion/input";
+import { Button } from "../beui/components/motion/button/base";
+import { Search, X } from "lucide-react";
+import { useRef } from "react";
+import { WorkspaceSidebarTrigger } from "./WorkspaceSidebarTrigger";
 
-/** 工作空间面包屑、当前页面搜索和主操作。 */
-export function WorkspaceTopBar({ title, sub, primary, query, searchPlaceholder, mobileNavOpen, onToggleMobileNav, onQueryChange, onPrimary }: {
+/** 工作区位置与当前页面筛选。 */
+export function WorkspaceTopBar({
+  title, query, searchPlaceholder, onQueryChange,
+}: {
   title: string;
-  sub: string;
-  primary: string;
   query: string;
   searchPlaceholder?: string;
-  mobileNavOpen: boolean;
-  onToggleMobileNav: () => void;
   onQueryChange: (value: string) => void;
-  onPrimary: () => void;
 }) {
+  const search = useRef<HTMLInputElement>(null);
   return (
-    <header className="topbar">
-      <button type="button" className="tool-btn mobile-nav-toggle" aria-label={mobileNavOpen ? "关闭导航" : "打开导航"} aria-expanded={mobileNavOpen} aria-controls="workspace-sidebar" onClick={onToggleMobileNav}><Menu aria-hidden="true" /></button>
-      <div className="workspace-breadcrumb"><span>个人空间</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
-      <span className="top-sub">{sub}</span><div className="top-sp" />
-      {searchPlaceholder ? <label className="search"><Search aria-hidden="true" /><span className="sr-only">{searchPlaceholder}</span><input value={query} placeholder={searchPlaceholder} onChange={(event) => onQueryChange(event.currentTarget.value)} /></label> : null}
-      {primary ? <button type="button" className="btn btn-primary" onClick={onPrimary}><Plus aria-hidden="true" /><span>{primary}</span></button> : null}
+    <header className="workspace-topbar">
+      <div className="workspace-topbar-leading">
+        <WorkspaceSidebarTrigger />
+        <div className="workspace-location">
+          <strong title={title}>{title}</strong>
+        </div>
+      </div>
+      {searchPlaceholder ? (
+        <Input
+          className="workspace-search"
+          classNames={{ field: "workspace-search-field", input: "text-[13px] pl-9 pr-9" }}
+          ref={search}
+          aria-label={searchPlaceholder}
+          value={query}
+          placeholder={searchPlaceholder}
+          onChange={onQueryChange}
+          leftIcon={<Search aria-hidden="true" />}
+          rightIcon={query ? <Button size="icon" variant="ghost" aria-label="清空搜索" onClick={() => {
+            onQueryChange("");
+            search.current?.focus();
+          }}><X aria-hidden="true" /></Button> : undefined}
+        />
+      ) : null}
     </header>
   );
 }

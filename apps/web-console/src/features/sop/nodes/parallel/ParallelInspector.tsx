@@ -1,3 +1,6 @@
+import { WorkspaceSelect } from "../../../../components/controls/WorkspaceSelect";
+import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
+import { Button } from "../../../../components/beui/components/motion/button/base";
 import { Plus, Trash2 } from "lucide-react";
 import type { NodeConfigInspectorProps } from "../types";
 import { appendParallelBranch, removeParallelBranch, renameParallelBranch } from "./parallel-config";
@@ -15,15 +18,15 @@ export function ParallelInspector({ node, onChange }: NodeConfigInspectorProps) 
           <div className="sop-branch-editor" key={branch.id}>
             <div className="sop-branch-editor-head">
               <code>{branch.id}</code>
-              <button type="button" aria-label={`删除分支 ${branch.label}`} disabled={node.config.branches.length <= 2} onClick={() => updateConfig(removeParallelBranch(node.config, branch.id))}><Trash2 aria-hidden="true" /></button>
+              <Button variant="ghost" size="sm" type="button" aria-label={`删除分支 ${branch.label}`} disabled={node.config.branches.length <= 2} onClick={() => updateConfig(removeParallelBranch(node.config, branch.id))}><Trash2 aria-hidden="true" /></Button>
             </div>
-            <label className="sop-field"><span>分支名称</span><input value={branch.label} onChange={(event) => updateConfig(renameParallelBranch(node.config, branch.id, event.target.value))} /></label>
+            <label className="sop-field"><span>分支名称</span><WorkspaceInput value={branch.label} onChange={(event) => updateConfig(renameParallelBranch(node.config, branch.id, event.target.value))} /></label>
           </div>
         ))}
       </div>
-      <button type="button" className="btn btn-ghost btn-sm sop-add-config" onClick={() => updateConfig(appendParallelBranch(node.config))}><Plus aria-hidden="true" />添加分支</button>
-      <label className="sop-field"><span>最大并发度（1–10）</span><input type="number" min={1} max={10} value={node.config.maxConcurrency} onChange={(event) => updateConfig({ ...node.config, maxConcurrency: Math.min(10, Math.max(1, Number(event.target.value) || 1)) })} /></label>
-      <label className="sop-field"><span>失败策略</span><select value={node.config.failurePolicy} onChange={(event) => updateConfig({ ...node.config, failurePolicy: event.target.value as typeof node.config.failurePolicy })}><option value="collect">等待全部分支并收集结果</option><option value="fail-fast" disabled>首次失败即终止（暂未开放）</option></select></label>
+      <Button type="button" className="btn btn-ghost btn-sm sop-add-config" variant="outline" size="sm" onClick={() => updateConfig(appendParallelBranch(node.config))}><Plus aria-hidden="true" />添加分支</Button>
+      <label className="sop-field"><span>最大并发度（1–10）</span><WorkspaceInput type="number" min={1} max={10} value={node.config.maxConcurrency} onChange={(event) => updateConfig({ ...node.config, maxConcurrency: Math.min(10, Math.max(1, Number(event.target.value) || 1)) })} /></label>
+      <label className="sop-field"><span>失败策略</span><WorkspaceSelect value={node.config.failurePolicy} onValueChange={selectedValue => updateConfig({ ...node.config, failurePolicy: selectedValue as typeof node.config.failurePolicy })}><option value="collect">等待全部分支并收集结果</option><option value="fail-fast" disabled>首次失败即终止（暂未开放）</option></WorkspaceSelect></label>
       {node.config.failurePolicy === "fail-fast" ? <div className="sop-valid-item warn">此草稿使用尚未开放的 fail-fast 策略，无法发布或试跑。请选择收集结果策略。</div> : null}
     </>
   );

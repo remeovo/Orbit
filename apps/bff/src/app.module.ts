@@ -1,4 +1,6 @@
+import { LocalSpaceConversationsModule } from "./agent-spaces/local-space-conversations.module.js";
 import { AgentSpacesModule } from "./agent-spaces/agent-spaces.module.js";
+import { AgentBuilderModule } from "./agent-builder/agent-builder.module.js";
 import { Module } from "@nestjs/common";
 import type { AgentProxyOptions } from "./runtime-connection/agent-proxy.service.js";
 import { AgentsModule } from "./agents/agents.module.js";
@@ -35,6 +37,7 @@ export class AppModule {
     const organizationSkills = OrganizationSkillsModule.register(database, options.organizationSkillsEnabled === true);
     const sops = SopsModule.register(options, database, versions);
     const runs = WorkflowRunsModule.register({ runtime, database, versions, sops });
+    const agents = AgentsModule.register({ store, database, versions, skills, runs, runtime });
     return {
       module: AppModule,
       imports: [
@@ -44,12 +47,14 @@ export class AppModule {
         ...(options.requireTenantContext ? [OrganizationModelConnectionsModule.register(database, options.modelCredentials)] : []),
         ...(options.requireTenantContext ? [OrganizationSessionsModule.register({ database, versions, runtime, store, skills: organizationSkills, cleanupEnabled: options.organizationChatEnabled })] : []),
         ...(options.personalAccessEnabled ? [AgentSpacesModule.register(database, versions, runtime)] : []),
+        ...(!options.requireTenantContext ? [LocalSpaceConversationsModule.register(database, runtime)] : []),
         WorkspaceModule.register(store),
         SessionsModule.register(runtime),
         skills,
         sops,
         runs,
-        AgentsModule.register({ store, database, versions, skills, runs, runtime }),
+        agents,
+        AgentBuilderModule.register([store, agents, skills, runtime]),
       ],
     };
   }

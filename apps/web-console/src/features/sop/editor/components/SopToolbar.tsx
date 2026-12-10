@@ -1,5 +1,9 @@
-import { useEffect, useRef } from "react";
+import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
+import { Button } from "../../../../components/beui/components/motion/button/base";
+import { useRef, useState } from "react";
+import { MorphPopover, MorphPopoverContent, MorphPopoverTrigger } from "../../../../components/beui/components/motion/popover-morph";
 import {
+  Expand, Minimize2,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
@@ -22,6 +26,8 @@ import type { SopSaveState } from "../sop-editor-types";
 
 /** 自由画布的单行文档栏，低频文件、布局和运行操作收进菜单。 */
 export function SopToolbar(props: {
+  fullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   name: string;
   summary: string;
   theme: ThemeMode;
@@ -45,22 +51,8 @@ export function SopToolbar(props: {
   onRunDraft: () => void;
   onRunProduction: () => void;
 }) {
-  const menuRef = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const close = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as globalThis.Node))
-        menuRef.current?.removeAttribute("open");
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") menuRef.current?.removeAttribute("open");
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", escape);
-    };
-  }, []);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const importInput = useRef<HTMLInputElement>(null);
   const status = {
     idle: "待保存",
     saving: "正在保存",
@@ -80,20 +72,20 @@ export function SopToolbar(props: {
   };
   return (
     <header className="sop-document-bar">
-      <button
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-label="返回工作流列表"
         title="返回工作流"
         onClick={props.onBack}
       >
         <ArrowLeft size={15} />
-      </button>
+      </Button>
       <span className="sop-document-brand">
         <BrandMark size={21} />
       </span>
       <div className="sop-document-identity">
         <small>工作流</small>
-        <input
+        <WorkspaceInput
           aria-label="流程名称"
           value={props.name}
           onChange={(event) => props.onNameChange(event.target.value)}
@@ -108,29 +100,25 @@ export function SopToolbar(props: {
         <span>{status}</span>
       </span>
       <div className="sop-document-spacer" />
-      <button
+      {props.onToggleFullscreen ? <Button variant="ghost" size="sm" type="button" className="sop-float-icon" aria-label={props.fullscreen ? "退出全屏" : "全屏画布"} title={props.fullscreen ? "退出全屏" : "全屏画布"} onClick={props.onToggleFullscreen}>{props.fullscreen ? <Minimize2 size={16} /> : <Expand size={16} />}</Button> : null}
+      {props.fullscreen ? <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-label={props.theme === "light" ? "切换深色主题" : "切换浅色主题"}
         title="切换主题"
         onClick={props.onThemeToggle}
       >
         {props.theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
-      </button>
-      <details ref={menuRef} className="sop-document-menu">
-        <summary
-          className="sop-float-icon"
-          aria-label="更多流程操作"
-          title="更多操作"
-        >
-          <MoreHorizontal size={17} />
-        </summary>
-        <div
-          className="sop-menu-content"
-          onClick={(event) => {
-            if ((event.target as HTMLElement).closest("button"))
-              menuRef.current?.removeAttribute("open");
-          }}
-        >
+      </Button> : null}
+      <MorphPopover open={menuOpen} onOpenChange={setMenuOpen}>
+        <MorphPopoverTrigger>
+          <Button variant="ghost" size="sm" type="button" className="sop-float-icon" aria-label="更多流程操作" title="更多操作">
+            <MoreHorizontal size={17} />
+          </Button>
+        </MorphPopoverTrigger>
+        <MorphPopoverContent className="sop-menu-content" align="end">
+          <div onClick={(event) => {
+            if ((event.target as HTMLElement).closest("button")) setMenuOpen(false);
+          }}>
           <label className="sop-menu-description">
             <span>流程说明</span>
             <textarea
@@ -141,83 +129,85 @@ export function SopToolbar(props: {
               onChange={(event) => props.onSummaryChange(event.target.value)}
             />
           </label>
-          <button onClick={props.onValidate}>
+          <Button variant="ghost" size="sm" onClick={props.onValidate}>
             <TriangleAlert size={14} />
             检查流程
-          </button>
+          </Button>
           {props.debugMessage && (
             <p className="sop-menu-status" role="status">
               {props.debugMessage}
             </p>
           )}
           <hr />
-          <button onClick={() => void props.onLayout("LR")}>
+          <Button variant="ghost" size="sm" onClick={() => void props.onLayout("LR")}>
             <ArrowRight size={14} />
             横向布局
-          </button>
-          <button onClick={() => void props.onLayout("TB")}>
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void props.onLayout("TB")}>
             <ArrowDown size={14} />
             纵向布局
-          </button>
-          <button onClick={props.onTogglePin}>
+          </Button>
+          <Button variant="ghost" size="sm" onClick={props.onTogglePin}>
             <Lock size={14} />
             固定 / 取消固定选中节点
-          </button>
+          </Button>
           <hr />
-          <button disabled={!props.canTestNode} onClick={props.onTestNode}>
+          <Button variant="ghost" size="sm" disabled={!props.canTestNode} onClick={props.onTestNode}>
             <FlaskConical size={14} />
             测试选中节点
-          </button>
-          <button onClick={props.onRunProduction}>
+          </Button>
+          <Button variant="ghost" size="sm" onClick={props.onRunProduction}>
             <PackageCheck size={14} />
             运行发布版本
-          </button>
+          </Button>
           <hr />
-          <button onClick={props.onExportJson}>
+          <Button variant="ghost" size="sm" onClick={props.onExportJson}>
             <FileJson size={14} />
             查看 / 导出 JSON
-          </button>
-          <label className="sop-menu-upload">
-            <Upload size={14} />
-            导入 JSON
-            <input
-              aria-label="导入工作流 JSON"
-              type="file"
-              accept=".json,application/json"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) void file.text().then(props.onImportText);
-                event.target.value = "";
-              }}
-            />
-          </label>
+          </Button>
+          <Button variant="ghost" size="sm" className="sop-menu-upload" onClick={() => importInput.current?.click()}>
+            <Upload size={14} aria-hidden="true" /> 导入 JSON
+          </Button>
+          <input
+            ref={importInput}
+            hidden
+            aria-label="导入工作流 JSON"
+            type="file"
+            accept=".json,application/json"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void file.text().then(props.onImportText);
+              event.target.value = "";
+            }}
+          />
           {props.legacyBackup && (
-            <button onClick={downloadBackup}>
+            <Button variant="ghost" size="sm" onClick={downloadBackup}>
               <Download size={14} />
               下载旧版备份
-            </button>
+            </Button>
           )}
-        </div>
-      </details>
-      <button
-        className="btn btn-ghost btn-sm sop-document-save-button"
+          </div>
+        </MorphPopoverContent>
+      </MorphPopover>
+      <Button
+        className="btn btn-ghost btn-sm sop-document-save-button" variant="outline" size="sm"
         disabled={
           props.saveState === "saving" || props.saveState === "conflict"
         }
         onClick={props.onSave}
       >
         保存
-      </button>
-      <button
-        className="btn btn-ghost btn-sm sop-document-publish"
+      </Button>
+      <Button
+        className="btn btn-ghost btn-sm sop-document-publish" variant="outline" size="sm"
         onClick={props.onOpenLifecycle}
       >
         发布
-      </button>
-      <button className="btn btn-primary btn-sm" onClick={props.onRunDraft}>
+      </Button>
+      <Button className="btn btn-primary btn-sm" variant="primary" size="sm" onClick={props.onRunDraft}>
         <Play size={12} />
         运行<span className="sop-run-draft-label">草稿</span>
-      </button>
+      </Button>
     </header>
   );
 }

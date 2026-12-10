@@ -1,6 +1,8 @@
+import { CenterMorphModal, CenterMorphModalContent } from "../components/beui/components/motion/center-morph-modal";
+import { Button } from "../components/beui/components/motion/button/base";
 import { ErrorNotice } from "../components/feedback/ErrorNotice";
 import { getErrorMessage } from "../lib/errors/error-factory";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiRequestError,
   autoSaveSopDraft,
@@ -16,14 +18,16 @@ import {
   type SopVersionSummary,
 } from "../api/index";
 import { useSopListValidation } from "../features/sop/lib/use-sop-list-validation";
+import { SopComposePanel } from "../features/sop/composition/SopComposePanel";
 import { SopList } from "../features/sop/components/SopList";
-import { SopCanvas } from "../features/sop/components/SopCanvas";
 import { clearSopRecovery, readSopRecovery, writeSopRecovery } from "../features/sop/lib/sop-recovery-cache";
 import { createSopDraft, listSopDrafts, readLegacySopBackup } from "../features/sop/lib/sop-store";
 import type { SopDraft } from "../features/sop/lib/sop-types";
 import { SopLifecyclePanel } from "../features/sop/versions/components/SopLifecyclePanel";
 import type { SopSaveState } from "../features/sop/editor/sop-editor-types";
 import type { ThemeMode } from "../features/settings/lib/theme";
+
+const SopCanvas = lazy(() => import("../features/sop/components/SopCanvas").then(({ SopCanvas }) => ({ default: SopCanvas })));
 
 type DraftConflict = { local: SopDraft; remote: SopDraft };
 type LifecycleState = "idle" | "loading" | "publishing" | "restoring" | "error";
@@ -36,7 +40,20 @@ function conflictFromError(error: unknown, local: SopDraft): DraftConflict | nul
 }
 
 /** SOP Builder 入口：BFF 是权威数据源，localStorage 仅保存迁移来源和未提交恢复副本。 */
-export function SopBuilderView({ active, query, theme, onThemeToggle, onDraftCountChange }: { active: boolean; query: string; theme: ThemeMode; onThemeToggle: () => void; onDraftCountChange?: (count: number) => void }) {
+export function SopBuilderView({ active, query, theme, onThemeToggle, chatRequest, onConsumeChatRequest }: {
+  active: boolean;
+  query: string;
+  theme: ThemeMode;
+  onThemeToggle: () => void;
+  chatRequest?: string;
+  onConsumeChatRequest?: () => void;
+}) {
+  const [composition, setComposition] = useState<{ requirement: string }>();
+  useEffect(() => {
+    if (chatRequest === undefined) return;
+    setComposition({ requirement: chatRequest });
+    onConsumeChatRequest?.();
+  }, [chatRequest, onConsumeChatRequest]);
   const [drafts, setDrafts] = useState<SopDraft[]>([]);
   const [mode, setMode] = useState<"list" | "canvas">("list");
   const [editing, setEditing] = useState<SopDraft | null>(null);
@@ -56,10 +73,6 @@ export function SopBuilderView({ active, query, theme, onThemeToggle, onDraftCou
   const editingRef = useRef<SopDraft | null>(null);
   const autoSaveInFlightRef = useRef(false);
   const pendingAutoSaveRef = useRef<SopDraft | null>(null);
-
-  useEffect(() => {
-    if (loadState === "ready") onDraftCountChange?.(drafts.length);
-  }, [drafts.length, loadState, onDraftCountChange]);
 
   const adoptEditing = useCallback((draft: SopDraft | null) => {
     editingRef.current = draft;
@@ -117,7 +130,7 @@ export function SopBuilderView({ active, query, theme, onThemeToggle, onDraftCou
       const serverDraft = await fetchSopDraft(draft.id);
       const recovery = readSopRecovery(window.localStorage, serverDraft);
       adoptEditing(recovery ? { ...recovery, revision: serverDraft.revision, createdAt: serverDraft.createdAt } : serverDraft);
-      setSaveState(recovery ? "error" : "idle");
+      setSaveState(recovery ? "error" : "saved");
       setHasPendingChanges(Boolean(recovery));
       setMessage(recovery ? "已恢复浏览器中尚未提交的修改。" : "");
       setConflict(null);
@@ -137,7 +150,7 @@ export function SopBuilderView({ active, query, theme, onThemeToggle, onDraftCou
       const created = await createSopDraftRemote(createSopDraft());
       updateDraftList(created);
       adoptEditing(created);
-      setSaveState("idle");
+      setSaveState("saved");
       setHasPendingChanges(false);
       setConflict(null);
       setLifecycleOpen(false);
@@ -348,6 +361,24 @@ export function SopBuilderView({ active, query, theme, onThemeToggle, onDraftCou
     }
   }
 
+  const compositionPanel = composition ? (
+    <SopComposePanel
+      key={composition.requirement}
+      initialRequirement={composition.requirement}
+      onClose={() => setComposition(undefined)}
+      onCreated={updateDraftList}
+      onOpen={draft => {
+        if (hasPendingChanges) {
+          setMessage("请先保存当前画布，再从工作流列表打开生成的草稿。");
+          setComposition(undefined);
+          return;
+        }
+        setComposition(undefined);
+        void handleEdit(draft);
+      }}
+    />
+  ) : null;
+
   if (mode === "canvas" && editing) {
     return (
       <section className={`view-pad builder-canvas ${active ? "" : "view-hide"}`} data-view="builder" data-mode="canvas">
@@ -356,27 +387,36 @@ export function SopBuilderView({ active, query, theme, onThemeToggle, onDraftCou
             <span>{message || "草稿同步状态"}</span>
             {conflict ? (
               <div>
-                <button type="button" onClick={useRemoteConflictDraft}>使用服务器版本</button>
-                <button type="button" onClick={() => void overwriteConflictWithLocal()}>保留本地修改</button>
-                <button type="button" onClick={() => void saveConflictAsCopy()}>另存为副本</button>
+                <Button variant="ghost" size="sm" type="button" onClick={useRemoteConflictDraft}>使用服务器版本</Button>
+                <Button variant="ghost" size="sm" type="button" onClick={() => void overwriteConflictWithLocal()}>保留本地修改</Button>
+                <Button variant="ghost" size="sm" type="button" onClick={() => void saveConflictAsCopy()}>另存为副本</Button>
               </div>
             ) : null}
           </div>
         ) : null}
-        <SopCanvas
-          key={`${editing.id}:${canvasGeneration}`}
-          initial={editing}
-          theme={theme}
-          onThemeToggle={onThemeToggle}
-          saveState={saveState}
-          saveMessage={message}
-          legacyBackup={legacyBackup}
-          onSave={handleSave}
-          onAutoSave={handleAutoSave}
-          onRecoveryChange={handleRecoveryChange}
-          onBack={() => { void handleBack(); }}
-          onOpenLifecycle={openLifecycle}
-        />
+        <Suspense fallback={<p className="sop-list-status" role="status">正在加载工作流画布…</p>}>
+          <SopCanvas
+            key={`${editing.id}:${canvasGeneration}`}
+            initial={editing}
+            theme={theme}
+            onThemeToggle={onThemeToggle}
+            saveState={saveState}
+            saveMessage={message}
+            legacyBackup={legacyBackup}
+            onSave={handleSave}
+            onAutoSave={handleAutoSave}
+            onRecoveryChange={handleRecoveryChange}
+            onBack={() => { void handleBack(); }}
+            onOpenLifecycle={openLifecycle}
+          />
+        </Suspense>
+        {compositionPanel && active ? (
+          <CenterMorphModal open>
+            <CenterMorphModalContent ariaLabel="编排工作流" dismissible={false} showCloseButton={false} className="sop-compose-modal">
+              {compositionPanel}
+            </CenterMorphModalContent>
+          </CenterMorphModal>
+        ) : null}
         <SopLifecyclePanel
           open={lifecycleOpen}
           draftName={editing.name}
@@ -400,7 +440,8 @@ export function SopBuilderView({ active, query, theme, onThemeToggle, onDraftCou
     <section className={`view-pad ${active ? "" : "view-hide"}`} data-view="builder">
       {loadState === "loading" ? <div className="sop-list-status">正在加载服务端 SOP 草稿…</div> : null}
       {message ? loadState === "error" ? <ErrorNotice message={message} onRetry={() => void loadDrafts()} /> : <div className="sop-list-status">{message}</div> : null}
-      <SopList validations={listValidation.items} validationState={listValidation.state} validationMessage={listValidation.message} onRefreshValidation={listValidation.refresh} drafts={drafts} query={query} onEdit={(draft) => { void handleEdit(draft); }} onNew={() => { void handleNew(); }} onDelete={(id) => { void handleDelete(id); }} />
+      {compositionPanel}
+      <SopList onCompose={() => setComposition({ requirement: "" })} validations={listValidation.items} validationState={listValidation.state} validationMessage={listValidation.message} onRefreshValidation={listValidation.refresh} drafts={drafts} query={query} onEdit={(draft) => { void handleEdit(draft); }} onNew={() => { void handleNew(); }} onDelete={(id) => { void handleDelete(id); }} />
     </section>
   );
 }

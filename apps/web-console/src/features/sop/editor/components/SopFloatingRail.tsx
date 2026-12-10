@@ -1,6 +1,7 @@
+import { Button } from "../../../../components/beui/components/motion/button/base";
 import { Layers, Plus, SlidersHorizontal, Terminal } from "lucide-react";
 
-/** 沿画布左侧悬浮的面板入口，面板覆盖画布而不改变节点位置。 */
+/** 沿画布左侧悬浮的面板入口，检查器停靠画布，图层与节点库按需浮出。 */
 export function SopFloatingRail({
   leftPanel,
   inspectorOpen,
@@ -20,7 +21,7 @@ export function SopFloatingRail({
 }) {
   return (
     <nav className="sop-floating-rail" aria-label="画布面板">
-      <button
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-label="切换图层"
         title="图层"
@@ -28,8 +29,8 @@ export function SopFloatingRail({
         onClick={onLayers}
       >
         <Layers size={17} />
-      </button>
-      <button
+      </Button>
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-label="切换节点库"
         title="节点库"
@@ -37,8 +38,8 @@ export function SopFloatingRail({
         onClick={onPalette}
       >
         <Plus size={19} />
-      </button>
-      <button
+      </Button>
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-label="切换配置面板"
         title="配置"
@@ -46,9 +47,9 @@ export function SopFloatingRail({
         onClick={onInspector}
       >
         <SlidersHorizontal size={17} />
-      </button>
+      </Button>
       <i />
-      <button
+      <Button variant="ghost" size="sm"
         className="sop-float-icon"
         aria-label="切换运行控制台"
         title="运行控制台"
@@ -56,7 +57,7 @@ export function SopFloatingRail({
         onClick={onRun}
       >
         <Terminal size={17} />
-      </button>
+      </Button>
     </nav>
   );
 }

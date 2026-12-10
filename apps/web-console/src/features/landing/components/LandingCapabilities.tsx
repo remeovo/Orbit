@@ -1,3 +1,4 @@
+import { Button } from "../../../components/beui/components/motion/button/base";
 /** A 版落地页的产品能力场景。 */
 export function LandingCapabilities() {
   return (
@@ -25,21 +26,21 @@ export function LandingCapabilities() {
             <span className="chip">{"AGENT / 01"}</span>
           </div>
           <div className="config-tabs" role="tablist" aria-label="Agent 配置示意">
-            <button role="tab" aria-selected="true" data-config="0">
+            <Button variant="ghost" size="sm" role="tab" aria-selected="true" data-config="0">
               {"提示词"}
-            </button>
-            <button role="tab" aria-selected="false" data-config="1">
+            </Button>
+            <Button variant="ghost" size="sm" role="tab" aria-selected="false" data-config="1">
               {"模型"}
-            </button>
-            <button role="tab" aria-selected="false" data-config="2">
+            </Button>
+            <Button variant="ghost" size="sm" role="tab" aria-selected="false" data-config="2">
               {"工具"}
-            </button>
-            <button role="tab" aria-selected="false" data-config="3">
+            </Button>
+            <Button variant="ghost" size="sm" role="tab" aria-selected="false" data-config="3">
               {"技能"}
-            </button>
-            <button role="tab" aria-selected="false" data-config="4">
+            </Button>
+            <Button variant="ghost" size="sm" role="tab" aria-selected="false" data-config="4">
               {"输出格式"}
-            </button>
+            </Button>
           </div>
           <div className="config-body">
             <div className="config-content" data-config-panel>

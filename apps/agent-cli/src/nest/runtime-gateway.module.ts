@@ -26,6 +26,7 @@ export class RuntimeGatewayModule {
         useValue: {
           createSession: service.createSession.bind(service),
           listSessions: service.listSessions.bind(service),
+          deleteSession: service.deleteSession.bind(service),
           getSessionDetail: service.getSessionDetail.bind(service),
           compactSession: service.compactSession.bind(service),
         },

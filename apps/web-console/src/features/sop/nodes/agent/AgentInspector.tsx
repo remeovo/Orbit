@@ -1,3 +1,6 @@
+import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
+import { WorkspaceSelect } from "../../../../components/controls/WorkspaceSelect";
+import { Button } from "../../../../components/beui/components/motion/button/base";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import type { NodeConfigInspectorProps } from "../types";
 import { StageECapabilityNotice } from "../stage-e/StageEContractInspector";
@@ -16,18 +19,18 @@ export function AgentInspector({ node, onChange, agentReferences, availableVaria
       <StageECapabilityNotice type={node.type} />
       <div className="sop-reference-heading">
         <div className="sop-field-group-title">固定 AgentVersion</div>
-        <button type="button" aria-label="刷新 Agent 版本" onClick={agentReferences.refresh}><RefreshCw aria-hidden="true" /></button>
+        <Button variant="ghost" size="sm" type="button" aria-label="刷新 Agent 版本" onClick={agentReferences.refresh}><RefreshCw aria-hidden="true" /></Button>
       </div>
       <label className="sop-field">
         <span>Agent / Version</span>
-        <select value={node.config.agentVersionId} disabled={agentReferences.state === "loading"} onChange={(event) => {
-          const version = agentReferences.options.find((candidate) => candidate.id === event.target.value);
+        <WorkspaceSelect value={node.config.agentVersionId} disabled={agentReferences.state === "loading"} onValueChange={selectedValue => {
+          const version = agentReferences.options.find((candidate) => candidate.id === selectedValue);
           if (version) updateConfig(applyAgentVersion(node.config, version));
         }}>
           <option value="">{agentReferences.state === "loading" ? "正在读取发布版本…" : "选择不可变发布版本"}</option>
           {!selectedExists && node.config.agentVersionId ? <option value={node.config.agentVersionId}>当前引用不可用 · {node.config.agentVersionId}</option> : null}
           {agentReferences.options.map((version) => <option key={version.id} value={version.id}>{version.name} · v{version.version} · {version.contentHash.slice(0, 8)}</option>)}
-        </select>
+        </WorkspaceSelect>
       </label>
       {agentReferences.state === "error" ? <div className="sop-valid-item err">AgentVersion 目录读取失败：{agentReferences.message}</div> : null}
       <div className="sop-reference-identity">
@@ -46,13 +49,13 @@ export function AgentInspector({ node, onChange, agentReferences, availableVaria
 
       <div className="sop-reference-heading">
         <div className="sop-field-group-title">输入绑定</div>
-        <button type="button" aria-label="新增 Agent 输入" onClick={() => updateConfig(addAgentInputBinding(node.config))}><Plus aria-hidden="true" /></button>
+        <Button variant="ghost" size="sm" type="button" aria-label="新增 Agent 输入" onClick={() => updateConfig(addAgentInputBinding(node.config))}><Plus aria-hidden="true" /></Button>
       </div>
       {Object.entries(node.config.inputBindings).length === 0 ? <div className="sop-valid-item warn">尚未配置输入；运行时不会隐式读取其他节点变量。</div> : null}
       {Object.entries(node.config.inputBindings).map(([name, value]) => <div key={name} className="sop-agent-binding-card">
         <div className="sop-agent-binding-name">
-          <input aria-label="Agent 输入名称" defaultValue={name} onBlur={(event) => updateConfig(renameAgentInputBinding(node.config, name, event.target.value))} />
-          <button type="button" aria-label={`删除 Agent 输入 ${name}`} onClick={() => updateConfig(removeAgentInputBinding(node.config, name))}><Trash2 aria-hidden="true" /></button>
+          <WorkspaceInput aria-label="Agent 输入名称" defaultValue={name} onBlur={(event) => updateConfig(renameAgentInputBinding(node.config, name, event.target.value))} />
+          <Button variant="ghost" size="sm" type="button" aria-label={`删除 Agent 输入 ${name}`} onClick={() => updateConfig(removeAgentInputBinding(node.config, name))}><Trash2 aria-hidden="true" /></Button>
         </div>
         <TypedValueOrVariableInput label="值" value={value} dataType="any" variables={availableVariables} onChange={(next) => updateConfig({ ...node.config, inputBindings: { ...node.config.inputBindings, [name]: next } })} />
       </div>)}

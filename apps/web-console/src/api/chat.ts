@@ -62,6 +62,7 @@ function normalizeSessionSummary(value: unknown): SessionSummary {
   const record = asObject(value);
   return {
     id: asString(record.id),
+    ...(typeof record.title === "string" ? { title: record.title } : {}),
     createdAt: asNumber(record.createdAt),
     updatedAt: asNumber(record.updatedAt),
     busy: asBoolean(record.busy),
@@ -231,13 +232,20 @@ export async function fetchSessions(): Promise<SessionSummary[]> {
 /** Creates a new local agent session through the BFF. */
 export async function createSession(
   agent?: AgentRuntimeContext | null,
+  workspaceId?: string,
 ): Promise<SessionSummary> {
-  const response = await requestJson<JsonObject>("/api/sessions", {
+  const path = workspaceId ? `/api/local-agent-spaces/${encodeURIComponent(workspaceId)}/conversations` : "/api/sessions";
+  const response = await requestJson<JsonObject>(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ agent: agent ?? null }),
   });
   return normalizeSessionSummary(response.session);
+}
+
+/** Permanently removes a local conversation from Orbit history. */
+export async function deleteSession(sessionId: string): Promise<void> {
+  await requestJson(`/api/local-agent-spaces/conversations/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
 }
 
 /** Fetches one session and its transcript through the BFF. */
@@ -278,10 +286,12 @@ export async function sendSessionMessageStream(
   message: string,
   onEvent: (event: StreamMessageEvent) => void,
   agent?: AgentRuntimeContext | null,
+  signal?: AbortSignal,
 ): Promise<void> {
   const response = await fetchResponse(
     `/api/sessions/${encodeURIComponent(sessionId)}/messages/stream`,
     {
+      signal,
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -299,6 +309,7 @@ export async function sendSessionMessageStream(
   try {
     await readSseResponse(response, onEvent);
   } catch (error) {
+    if (signal?.aborted) throw error;
     throw createAppError(error, { code: "CHAT_STREAM_FAILED" });
   }
 }

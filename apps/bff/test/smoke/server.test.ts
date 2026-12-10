@@ -1,5 +1,8 @@
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { createHash } from "node:crypto";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -52,8 +55,9 @@ async function listen(server: Server): Promise<string> {
   return `http://127.0.0.1:${address.port}`;
 }
 
-async function startMockAgent(): Promise<{ baseUrl: string; seen: SeenRequest[] }> {
+async function startMockAgent(persistNewSessions = false): Promise<{ baseUrl: string; seen: SeenRequest[] }> {
   const seen: SeenRequest[] = [];
+  const conversations = new Map<string, { id: string; busy: boolean; messageCount: number; title?: string; messages: { role: string; content: string }[] }>();
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const method = req.method ?? "GET";
@@ -65,11 +69,23 @@ async function startMockAgent(): Promise<{ baseUrl: string; seen: SeenRequest[] 
       return;
     }
     if (method === "GET" && url.pathname === "/sessions") {
-      json(res, 200, { ok: true, sessions: [{ id: "s1", busy: false, messageCount: 2 }] });
+      json(res, 200, { ok: true, sessions: [{ id: "s1", busy: false, messageCount: 2, title: "hello" }, ...conversations.values()] });
       return;
     }
     if (method === "POST" && url.pathname === "/sessions") {
-      json(res, 201, { ok: true, session: { id: "s2", busy: false, messageCount: 0 } });
+      const session = { id: persistNewSessions ? `s${conversations.size + 2}` : "s2", busy: false, messageCount: 0, messages: [] };
+      if (persistNewSessions) conversations.set(session.id, session);
+      json(res, 201, { ok: true, session });
+      return;
+    }
+    if (method === "DELETE" && url.pathname.startsWith("/sessions/")) {
+      conversations.delete(url.pathname.slice("/sessions/".length));
+      json(res, 200, { ok: true });
+      return;
+    }
+    const existing = conversations.get(url.pathname.slice("/sessions/".length));
+    if (method === "GET" && url.pathname.startsWith("/sessions/") && existing) {
+      json(res, 200, { ok: true, session: existing });
       return;
     }
     if (method === "GET" && url.pathname === "/sessions/s1") {
@@ -96,6 +112,13 @@ async function startMockAgent(): Promise<{ baseUrl: string; seen: SeenRequest[] 
       return;
     }
     if (method === "POST" && url.pathname === "/chat/stream") {
+      const input = asObject(body);
+      const session = typeof input.session_id === "string" ? conversations.get(input.session_id) : undefined;
+      if (session) {
+        session.messages.push({ role: "user", content: String(input.message) }, { role: "assistant", content: "reply" });
+        session.messageCount = session.messages.length;
+        session.title ??= String(input.message);
+      }
       res.statusCode = 200;
       res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
       res.write("event: message.start\n");
@@ -473,6 +496,151 @@ afterEach(async () => {
 });
 
 describe("bff server", () => {
+  it("binds Orbit chats to local workspace folders without changing their history", async () => {
+    const agent = await startMockAgent();
+    const bff = await startBff(agent.baseUrl);
+    const root = `${bff}/api/local-agent-spaces`;
+    const mutate = (url: string, method: string, body: unknown) => fetch(url, {
+      method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const read = async (response: Response, status = 200) => {
+      expect(response.status).toBe(status);
+      return response.json();
+    };
+    const { data: workspace } = await read(await mutate(root, "POST", { name: "销售运营" }), 201);
+    expect(await read(await fetch(root))).toMatchObject({ data: { spaces: [workspace], conversations: [] } });
+    expect((await mutate(`${root}/unknown/conversations`, "POST", {})).status).toBe(404);
+    expect(agent.seen.some(request => request.method === "POST" && request.pathname === "/sessions")).toBe(false);
+    const { session } = await read(await mutate(`${root}/${workspace.id}/conversations`, "POST", {}), 201);
+    expect(session.id).toBe("s2");
+    expect((await mutate(`${root}/conversations/missing`, "PATCH", { workspaceId: workspace.id })).status).toBe(404);
+    await read(await mutate(`${root}/conversations/s1`, "PATCH", { workspaceId: workspace.id }));
+    expect(await read(await fetch(root))).toMatchObject({ data: { conversations: expect.arrayContaining([
+      { sessionId: "s1", workspaceId: workspace.id }, { sessionId: "s2", workspaceId: workspace.id },
+    ]) } });
+    expect(await read(await fetch(`${bff}/api/sessions/s1`))).toMatchObject({ session: {
+      id: "s1", messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "world" }],
+    } });
+    expect((await fetch(root, { headers: { Origin: "https://example.test" } })).status).toBe(403);
+  });
+
+  it.skipIf(!process.env.ORBIT_BROWSER_EXECUTABLE)("opens workspace chats and moves an existing chat in Chrome", async () => {
+    const { chromium } = await import("playwright");
+    const { createStaticWebFixture } = await import("../helpers/static-web-fixture.mjs");
+    const agent = await startMockAgent(true);
+    const bff = await startBff(agent.baseUrl);
+    const web = await listen(createStaticWebFixture());
+    const origin = await listen(createServer((req, res) => {
+      const path = req.url ?? "/";
+      const upstream = httpRequest(new URL(path, path.startsWith("/api/") ? bff : web), { method: req.method, headers: req.headers }, response => {
+        res.writeHead(response.statusCode ?? 502, response.headers);
+        response.pipe(res);
+      });
+      upstream.on("error", () => res.destroy());
+      req.pipe(upstream);
+    }));
+    const browser = await chromium.launch({ executablePath: process.env.ORBIT_BROWSER_EXECUTABLE });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1030, height: 790 } });
+      page.setDefaultTimeout(5_000);
+      await page.goto(`${origin}/studio`);
+      await page.getByRole("button", { name: "新建工作区" }).click();
+      await page.getByRole("textbox", { name: "工作区名称" }).fill("销售运营");
+      await page.getByRole("button", { name: "创建", exact: true }).click();
+      const recent = page.getByRole("list", { name: "最近对话" });
+      await recent.getByRole("button", { name: "对话操作 hello" }).click();
+      const move = page.getByRole("menuitem", { name: "移动位置" });
+      expect(await page.getByRole("menuitem").allTextContents()).toEqual(["置顶", "移动位置", "删除"]);
+      await move.hover();
+      await page.getByRole("menuitem", { name: "销售运营" }).click();
+      const folder = page.getByRole("list", { name: "销售运营的对话" });
+      await folder.getByRole("button", { name: /^hello$/ }).click();
+      await page.getByRole("log").getByText("hello", { exact: true }).waitFor();
+      expect(await recent.getByRole("button", { name: /^hello$/ }).count()).toBe(0);
+      await page.reload();
+      const folderToggle = page.getByRole("button", { name: "销售运营", exact: true });
+      await folderToggle.waitFor();
+      await folder.getByRole("button", { name: "hello", exact: true }).waitFor();
+      await expect.poll(() => folderToggle.getAttribute("aria-expanded")).toBe("true");
+      await expect.poll(() => folder.getByRole("button", { name: "hello", exact: true }).getAttribute("aria-current")).toBe("page");
+      await page.getByRole("log").getByText("hello", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "在 销售运营 新聊天" }).click();
+      await page.getByRole("button", { name: "当前工作区" }).getByText("销售运营", { exact: true }).waitFor();
+      await page.getByRole("heading", { name: "你想在 销售运营 中构建什么？", exact: true }).waitFor();
+      const composer = page.getByRole("textbox", { name: "消息" });
+      await composer.fill("仅用于销售运营的草稿");
+      await page.getByRole("button", { name: "新聊天", exact: true }).click();
+      expect(await composer.inputValue()).toBe("");
+      await composer.fill("仅用于全局对话的草稿");
+      await page.getByRole("button", { name: "在 销售运营 新聊天" }).click();
+      expect(await composer.inputValue()).toBe("仅用于销售运营的草稿");
+      await composer.fill("汇总本周销售");
+      const created = page.waitForResponse(response => response.request().method() === "POST" && /\/local-agent-spaces\/[^/]+\/conversations$/.test(response.url()));
+      await page.getByRole("button", { name: "发送", exact: true }).click();
+      expect((await created).status()).toBe(201);
+      await page.getByRole("button", { name: "当前工作区" }).waitFor({ state: "hidden" });
+      expect(await page.getByRole("region", { name: "Orbit 对话" }).getByText("销售运营", { exact: true }).count()).toBe(1);
+      await folder.getByRole("button", { name: "汇总本周销售", exact: true }).waitFor();
+      await page.getByRole("log").getByText("汇总本周销售", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "新聊天", exact: true }).click();
+      await page.getByRole("button", { name: "当前工作区" }).getByText("无工作区", { exact: true }).waitFor();
+      await page.getByRole("heading", { name: "你想在 Orbit 中构建什么？", exact: true }).waitFor();
+      await composer.fill("全局对话可以发送");
+      const unbound = page.waitForResponse(response => response.request().method() === "POST" && response.url() === `${origin}/api/sessions`);
+      await page.getByRole("button", { name: "发送", exact: true }).click();
+      expect((await unbound).status()).toBe(201);
+      await recent.getByRole("button", { name: "全局对话可以发送", exact: true }).waitFor();
+      await page.getByRole("button", { name: "公共空间", exact: true }).click();
+      const publicSpace = page.getByRole("complementary", { name: "公共空间" });
+      await publicSpace.getByRole("button", { name: "全局对话可以发送", exact: true }).waitFor();
+      expect(await publicSpace.getByRole("button", { name: "汇总本周销售", exact: true }).count()).toBe(0);
+      await publicSpace.getByRole("button", { name: "关闭公共空间" }).click();
+      await page.getByRole("button", { name: "Agent", exact: true }).click();
+      await page.getByRole("button", { name: "主页", exact: true }).click();
+      await page.getByRole("log").getByText("全局对话可以发送", { exact: true }).waitFor();
+      const actions = folder.getByRole("button", { name: "对话操作 hello", exact: true });
+      await actions.click();
+      await page.getByRole("menuitem", { name: "置顶", exact: true }).click();
+      await move.waitFor({ state: "detached" });
+      expect(await folder.locator("button[title]").first().getAttribute("title")).toBe("hello");
+      await folder.getByRole("button", { name: "对话操作 汇总本周销售", exact: true }).click();
+      await move.hover();
+      await page.getByRole("menuitem", { name: "无工作区（最近）" }).click();
+      await recent.getByRole("button", { name: "汇总本周销售", exact: true }).waitFor();
+      await recent.getByRole("button", { name: "对话操作 汇总本周销售", exact: true }).click();
+      page.once("dialog", dialog => dialog.accept());
+      await page.getByRole("menuitem", { name: "删除" }).click();
+      await recent.getByRole("button", { name: "汇总本周销售", exact: true }).waitFor({ state: "hidden" });
+      expect((await page.request.get(`${origin}/api/sessions/s2`)).status()).toBe(404);
+    } finally { await browser.close(); }
+  }, 25_000);
+
+  it("产品 CLI 创建 Web 可见的 Agent，绑定会话并通过 BFF 发送消息", async () => {
+    const agent = await startMockAgent();
+    const baseUrl = await startBff(agent.baseUrl);
+    const entry = fileURLToPath(new URL("../../../orbit-cli/src/main.js", import.meta.url));
+    const exec = promisify(execFile);
+    const orbit = async (...args: string[]) => {
+      const { stdout } = await exec(process.execPath, [entry, ...args, "--url", baseUrl]);
+      return JSON.parse(stdout);
+    };
+    const draftFile = join(tempDirs.at(-1)!, "agent.json");
+    await writeFile(draftFile, JSON.stringify({ name: "终端助手", systemPrompt: "总结用户提供的文本。", skills: [] }));
+    const { agent: profile } = await orbit("agent", "create", "--file", draftFile);
+    await expect(requestJson(`${baseUrl}/api/agents`)).resolves.toMatchObject({
+      body: { agents: expect.arrayContaining([expect.objectContaining({ id: profile.id, name: "终端助手" })]) },
+    });
+
+    expect(await orbit("session", "new", "--agent", profile.id)).toMatchObject({ session: { id: "s2" } });
+    expect(agent.seen).toContainEqual(expect.objectContaining({
+      method: "POST", pathname: "/sessions", body: { agent: { id: profile.id, name: "终端助手", skills: [] } },
+    }));
+    expect(await orbit("session", "send", "s1", "你好，Orbit")).toMatchObject({ assistant: "reply" });
+    expect(agent.seen).toContainEqual(expect.objectContaining({
+      method: "POST", pathname: "/chat", body: expect.objectContaining({ session_id: "s1", message: "你好，Orbit" }),
+    }));
+  });
+
   it("forwards health, session, message, audit, and security APIs to the agent service", async () => {
     const agent = await startMockAgent();
     const bffBaseUrl = await startBff(agent.baseUrl);

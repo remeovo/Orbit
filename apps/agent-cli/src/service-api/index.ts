@@ -63,6 +63,20 @@ export class AgentService {
     return this.chats.createSession(agent);
   }
 
+  /** Deletes a local conversation after excluding concurrent messages and compaction. */
+  async deleteSession(sessionId: string): Promise<"deleted" | "missing" | "busy"> {
+    const session = this.host.getSession(sessionId);
+    if (!session) return "missing";
+    if (session.busy) return "busy";
+    session.busy = true;
+    try {
+      await this.host.deleteSession(sessionId);
+      return "deleted";
+    } finally {
+      session.busy = false;
+    }
+  }
+
   async runtimeInfo(): Promise<Record<string, unknown>> {
     if (this.runtimeInfoProvider) return this.runtimeInfoProvider();
     const [agent, workflow] = await Promise.all([

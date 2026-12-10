@@ -80,6 +80,7 @@ export {
   fetchHealth,
   fetchSessions,
   createSession,
+  deleteSession,
   fetchSession,
   sendSessionMessage,
   sendSessionMessageStream,

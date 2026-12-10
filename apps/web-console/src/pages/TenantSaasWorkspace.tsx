@@ -1,3 +1,4 @@
+import { Button } from "../components/beui/components/motion/button/base";
 import { useState } from "react";
 import type { BrowserIdentityConfiguration, BrowserIdentitySession } from "@orbit/runtime-contracts";
 import { TenantWorkflowPage } from "./TenantWorkflowPage";
@@ -9,7 +10,7 @@ export function TenantSaasWorkspace({ config, session, onSessionInvalid }: { con
   const [page, setPage] = useState<"workflow" | "skills" | "agents">("workflow");
   const skills = config.skillAccess === "restricted";
   return <>
-    {skills ? <nav className="tenant-navigation" aria-label="组织工作台"><button aria-current={page === "workflow" ? "page" : undefined} onClick={() => setPage("workflow")}>工作流</button><button aria-current={page === "skills" ? "page" : undefined} onClick={() => setPage("skills")}>技能管理</button><button aria-current={page === "agents" ? "page" : undefined} onClick={() => setPage("agents")}>Agent 配置</button></nav> : null}
+    {skills ? <nav className="tenant-navigation" aria-label="组织工作台"><Button variant="ghost" size="sm" aria-current={page === "workflow" ? "page" : undefined} onClick={() => setPage("workflow")}>工作流</Button><Button variant="ghost" size="sm" aria-current={page === "skills" ? "page" : undefined} onClick={() => setPage("skills")}>技能管理</Button><Button variant="ghost" size="sm" aria-current={page === "agents" ? "page" : undefined} onClick={() => setPage("agents")}>Agent 配置</Button></nav> : null}
     {skills && page === "skills" ? <TenantSkillsPage session={session} onSessionInvalid={onSessionInvalid} />
       : skills && page === "agents" ? <TenantAgentsPage session={session} onSessionInvalid={onSessionInvalid} />
       : config.workflowAccess === "restricted" ? <TenantWorkflowPage session={session} onSessionInvalid={onSessionInvalid} />

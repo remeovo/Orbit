@@ -352,6 +352,7 @@ export async function startAgentTest(agentId: string, inputs: Record<string, unk
 /** 获取 Runtime 实际注册的工具供用户明确授权。 */
 export async function fetchAgentTools(): Promise<AgentToolOption[]> {
   const response = await requestJson<{ tools: AgentToolOption[] }>("/api/agents/tools/catalog");
+  if (!response || !Array.isArray(response.tools) || response.tools.some(tool => !tool || typeof tool.name !== "string" || typeof tool.description !== "string")) throw new Error("工具目录格式无效，请刷新或检查服务版本。");
   return response.tools;
 }
 

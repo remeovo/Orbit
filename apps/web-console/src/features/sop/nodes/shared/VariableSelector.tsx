@@ -1,3 +1,5 @@
+import { WorkspaceSelect } from "../../../../components/controls/WorkspaceSelect";
+import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
 import { useMemo, useState } from "react";
 import { stableSerialize, type AvailableVariable, type VariableRef } from "@orbit/workflow-core";
 
@@ -8,11 +10,11 @@ export function VariableSelector({ variables, value, onChange }: { variables: Av
   const filtered = useMemo(() => variables.filter((item) => `${item.label} ${item.group} ${item.dataType}`.toLowerCase().includes(query.trim().toLowerCase())), [query, variables]);
   return (
     <div className="sop-variable-selector">
-      <input value={query} placeholder="搜索变量…" onChange={(event) => setQuery(event.target.value)} />
-      <select value={selected?.id ?? ""} onChange={(event) => { const item = variables.find((candidate) => candidate.id === event.target.value); if (item) onChange(item.ref); }}>
+      <WorkspaceInput value={query} placeholder="搜索变量…" onChange={(event) => setQuery(event.target.value)} />
+      <WorkspaceSelect value={selected?.id ?? ""} onValueChange={selectedValue => { const item = variables.find((candidate) => candidate.id === selectedValue); if (item) onChange(item.ref); }}>
         <option value="">选择可用变量…</option>
         {filtered.map((item) => <option key={item.id} value={item.id}>{item.group} · {item.label} · {item.dataType}</option>)}
-      </select>
+      </WorkspaceSelect>
       {value && !selected ? <div className="sop-valid-item err">该变量引用已失效或在当前节点不可达。</div> : null}
     </div>
   );
