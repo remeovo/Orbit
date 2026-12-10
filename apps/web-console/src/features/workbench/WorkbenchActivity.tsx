@@ -8,6 +8,7 @@ const tools: Record<string, string> = { list_skills: "查询技能", get_skill: 
 export function WorkbenchActivity({ session, onDesign, onAgent, onRun, onWorkflow, onSkill }: { session: WorkbenchSessionView; onDesign: (taskId: string) => void; onAgent: (id: string) => void; onRun: (id: string) => void; onWorkflow?: (id: string) => void; onSkill?: (id: string) => void }) {
   const turn = session.turns.at(-1);
   const operations = session.operations.filter(operation => operation.turnId === turn?.id);
+  if (!operations.length && !turn?.error && !session.tasks.length && !session.resources.length) return null;
   return <div className="mt-5 grid w-full min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 text-sm">
     {operations.length ? <AgentActivity className="min-w-0 max-w-full overflow-hidden" summary={`本轮 ${operations.length} 项操作`} activeLabel="主助手正在处理" status={turn?.status === "running" ? "working" : "complete"} items={operations.map(operation => ({ id: operation.id, type: "trace", kind: "run", label: `${tools[operation.tool] ?? operation.tool} · ${statuses[operation.status] ?? operation.status}`, detail: <p>{operation.error ? `${operation.error.message}（${operation.error.code}）` : operation.resources.length ? `关联 ${operation.resources.length} 项资源` : "已记录本次调用"}</p> }))} /> : null}
     {turn?.error ? <p role="status" className="rounded-lg border border-border p-3 text-muted-foreground">{statuses[turn.status]} · {turn.error.message}（{turn.error.code}）</p> : null}

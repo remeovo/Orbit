@@ -14,3 +14,13 @@ it("任务、操作失败与资源分别展示，失败记录不会渲染为成�
   for (const text of ["查看 Skill", "流程子 Agent", "打开 Workflow 画布", "等待你继续", "查看方案", "失败", "WORKBENCH_TOOL_FAILED", "打开 Agent 与试跑", "查看运行结果"]) expect(html).toContain(text);
   expect(html).not.toContain("试跑通过");
 });
+
+it("无消息且无活动的已保存会话不占用欢迎区的布局空间", () => {
+  const session: WorkbenchSessionView = {
+    id: "s", type: "workbench", title: "空对话", modelId: "qa", revision: 0, lifecycle: "active",
+    createdAt: 1, updatedAt: 1, turns: [], tasks: [], resources: [], operations: [],
+    history: { totalTurns: 0 }, lastSequence: 1,
+  };
+  const html = renderToStaticMarkup(createElement(WorkbenchActivity, { session, onDesign: () => {}, onAgent: () => {}, onRun: () => {} }));
+  expect(html).toBe("");
+});
