@@ -1,3 +1,5 @@
+import { BuilderWorkflowController } from "./builder-workflow.controller.js";
+import { BuilderWorkflowService } from "./builder-workflow.service.js";
 import { Module, type DynamicModule } from "@nestjs/common";
 import { AgentBuilderController } from "./agent-builder.controller.js";
 import { AgentBuilderService } from "./agent-builder.service.js";
@@ -6,6 +8,6 @@ import { AgentBuilderService } from "./agent-builder.service.js";
 @Module({})
 export class AgentBuilderModule {
   static register(imports: DynamicModule[]): DynamicModule {
-    return { module: AgentBuilderModule, imports, controllers: [AgentBuilderController], providers: [AgentBuilderService] };
+    return { module: AgentBuilderModule, imports, controllers: [AgentBuilderController, BuilderWorkflowController], providers: [AgentBuilderService, BuilderWorkflowService], exports: [AgentBuilderService, BuilderWorkflowService] };
   }
 }

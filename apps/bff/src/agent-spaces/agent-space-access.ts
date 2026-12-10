@@ -1,6 +1,6 @@
 import { Injectable, Inject } from "@nestjs/common";
 import type { AgentSpaceRole } from "@orbit/runtime-contracts";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { requireTenantContext } from "../identity/tenant-context.js";
 import { personalTenantId } from "../identity/organization-claims.js";
 
@@ -20,7 +20,7 @@ const actions: Record<AgentSpaceRole, readonly SpaceAction[]> = {
 /** 每次访问同时校验签名账号、issuer、空间和当前成员角色。 */
 @Injectable()
 export class AgentSpaceAccess {
-  constructor(@Inject(SopDatabase) private readonly storage: SopDatabase) {}
+  constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase) {}
 
   actor() {
     const actor = requireTenantContext();

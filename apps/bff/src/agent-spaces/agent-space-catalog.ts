@@ -4,6 +4,14 @@ import type { AgentSpace } from "@orbit/runtime-contracts";
 import { AgentSpaceError } from "./agent-space-access.js";
 import { spaceText } from "./agent-space-input.js";
 
+// Verified SaaS issuers cannot be empty. The local workbench has one account scope.
+export const localWorkspaceScope = ["", "local"] as const;
+
+/** Checks workspace membership in the server's local account scope. */
+export function hasLocalWorkspace(database: Database.Database, workspaceId: string) {
+  return Boolean(database.prepare("select 1 from agent_spaces where issuer=? and owner=? and id=?").get(...localWorkspaceScope, workspaceId));
+}
+
 /** Creates one workspace in an identity scope already resolved by the server. */
 export function createAgentSpace(database: Database.Database, issuer: string, subject: string, input: Record<string, unknown>): AgentSpace {
   if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(key => key !== "name")) {

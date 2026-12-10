@@ -12,6 +12,7 @@ export type SpaceConversationTreeProps = {
   directory: ReturnType<typeof useSpaceNavigation>;
   conversations: (SidebarResource & { pinned?: boolean; busy?: boolean })[];
   onPin: (id: string) => void;
+  onMove?: (id: string, workspaceId: string | null) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   activeId: string | null;
   activeWorkspaceId?: string;
@@ -21,7 +22,7 @@ export type SpaceConversationTreeProps = {
 };
 
 /** Workspace folders precede the flat list of recent unbound chats. */
-export function SpaceConversationTree({ directory, conversations, activeId, activeWorkspaceId, locked, onSelect, onNewChat, onPin, onDelete }: SpaceConversationTreeProps) {
+export function SpaceConversationTree({ directory, conversations, activeId, activeWorkspaceId, locked, onSelect, onNewChat, onPin, onDelete, onMove = directory.move }: SpaceConversationTreeProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
     const saved = readChatNavigation("expandedWorkspaces", value =>
       Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [],
@@ -54,14 +55,14 @@ export function SpaceConversationTree({ directory, conversations, activeId, acti
     return <li key={conversation.id} className="min-w-0">
       <div className="group flex min-w-0 items-center rounded-md hover:bg-muted/70" data-active={conversation.id === activeId}>
         <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start px-2 group-data-[active=true]:bg-muted" title={conversation.label}
-          aria-current={conversation.id === activeId ? "page" : undefined} disabled={conversation.disabled || saving}
+          aria-current={conversation.id === activeId ? "page" : undefined} disabled={locked || conversation.disabled || saving}
           onClick={() => onSelect(conversation.id)}>
           <span className="truncate">{conversation.label}</span>
         </Button>
         <ConversationMenu label={conversation.label} pinned={conversation.pinned === true} workspaceId={currentWorkspace}
           spaces={directory.spaces} disabled={locked || saving || conversation.busy === true} onPin={() => onPin(conversation.id)}
           onMove={workspaceId => void save(async () => {
-            await directory.move(conversation.id, workspaceId);
+            await onMove(conversation.id, workspaceId);
             if (workspaceId) setExpanded(current => ({ ...current, [workspaceId]: true }));
           })}
           onDelete={() => {

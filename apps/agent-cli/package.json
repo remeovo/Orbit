@@ -34,7 +34,8 @@
     "release:check": "tsx test/smoke/release-gate.ts",
     "test:models": "vitest run test/smoke/multi-model-runtime.test.ts test/unit/mastra/models test/unit/mastra/agents test/unit/mastra/workflows/agent-step-resolver.test.ts test/unit/tools/subagent/subagent-executor.test.ts --no-cache",
     "test:models:live": "tsx test/smoke/live-model-smoke.ts",
-    "test:builder": "vitest run test/unit/mastra/builder test/smoke/agent-builder-runtime.test.ts test/smoke/builder-memory-runtime.test.ts --no-cache"
+    "test:builder": "vitest run test/unit/mastra/builder test/smoke/agent-builder-runtime.test.ts test/smoke/builder-memory-runtime.test.ts test/smoke/builder-run-control.test.ts test/smoke/builder-sources-runtime.test.ts test/smoke/builder-model-capabilities.test.ts test/smoke/builder-workflow-runtime.test.ts test/smoke/builder-workflow-product.test.ts --no-cache",
+    "test:single-agent": "vitest run test/unit/mastra/builder test/unit/mastra/agents test/unit/mastra/models test/unit/mastra/memory test/unit/tools/tool-execution-port.test.ts test/smoke/agent-builder-runtime.test.ts test/smoke/builder-memory-runtime.test.ts test/smoke/builder-run-control.test.ts test/smoke/builder-sources-runtime.test.ts test/smoke/builder-model-capabilities.test.ts test/smoke/agent-workbench-runtime.test.ts test/smoke/multi-model-runtime.test.ts --no-cache"
   },
   "dependencies": {
     "@libsql/client": "0.17.4",

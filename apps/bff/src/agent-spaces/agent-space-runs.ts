@@ -5,7 +5,7 @@ import { AGENT_VERSION_REPOSITORY, type AgentVersionRepository } from "../agents
 import { personalTenantId } from "../identity/organization-claims.js";
 import { runWithTenant } from "../identity/tenant-context.js";
 import { AgentProxyService } from "../runtime-connection/agent-proxy.service.js";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { AgentSpaceAccess, AgentSpaceError } from "./agent-space-access.js";
 import { AgentSpaceFiles } from "./agent-space-files.js";
 import { spaceCsv, spaceText } from "./agent-space-input.js";
@@ -18,7 +18,7 @@ const runFields = "id,subject,version_id as versionId,inputs,status,output_id as
 export class AgentSpaceRuns implements OnModuleInit, OnModuleDestroy {
   private readonly shutdown = new AbortController();
 
-  constructor(@Inject(SopDatabase) private readonly storage: SopDatabase,
+  constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase,
     @Inject(AGENT_VERSION_REPOSITORY) private readonly versions: AgentVersionRepository,
     @Inject(AgentSpaceAccess) private readonly access: AgentSpaceAccess,
     @Inject(AgentSpaceFiles) private readonly files: AgentSpaceFiles,

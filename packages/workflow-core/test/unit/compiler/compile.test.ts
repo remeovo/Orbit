@@ -95,7 +95,7 @@ describe("compileWorkflow", () => {
     });
   });
 
-  it("迁移 v1 草稿后再进入编译流水线", () => {
+  it("拒绝缺少 Workflow v2 格式的草稿", () => {
     const result = compileWorkflow({
       id: "legacy",
       name: "旧流程",
@@ -108,8 +108,7 @@ describe("compileWorkflow", () => {
       edges: [{ id: "edge", source: "start", target: "end" }],
     });
 
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(result.ir.source).toMatchObject({ kind: "draft", workflowId: "legacy", migrated: true });
+    expect(result).toMatchObject({ ok: false, diagnostics: [{ code: "compile.input" }] });
   });
 
   it("同时报告 schema、节点版本、executor 和资源限制错误", () => {

@@ -1,3 +1,5 @@
+import { WorkbenchExecution } from "./workbench/workbench-execution.service.js";
+import { WorkbenchOperations } from "./workbench/workbench-operations.service.js";
 import { localBuilderBoundary } from "./agent-builder/local-builder-boundary.js";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
@@ -65,6 +67,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
     } else {
       app.use("/api/agent-builder", localBuilderBoundary);
       app.use("/api/local-agent-spaces", localBuilderBoundary);
+      app.use("/api/workbench", localBuilderBoundary);
 
       app.use((_req: unknown, res: { setHeader(name: string, value: string): void }, next: () => void) => {
         applyHeaderSetters(res);
@@ -83,7 +86,11 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
     if (saas) app.use(saas.errorHandler);
     const server = app.getHttpServer() as Server;
     server.once("close", () => {
-      void app.close().catch((error: unknown) => console.error("BFF shutdown failed", error)).finally(() => { saas?.store.close(); traffic?.close(); });
+      void (async () => {
+        // 已接收的主回合和工具副作用先收敛，再让 Nest 关闭共享存储。
+        if (!saas) { await app.get(WorkbenchExecution).onModuleDestroy(); await app.get(WorkbenchOperations).drain(); }
+        await app.close();
+      })().catch((error: unknown) => console.error("BFF shutdown failed", error)).finally(() => { saas?.store.close(); traffic?.close(); });
     });
     return server;
   } catch (error) {

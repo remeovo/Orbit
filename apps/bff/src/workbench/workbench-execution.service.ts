@@ -1,0 +1,85 @@
+import { WorkbenchAttachments } from "./workbench-attachments.service.js";
+import { Inject, Injectable, type OnModuleDestroy } from "@nestjs/common";
+import { readWorkbenchRuntimeEvents, WORKBENCH_RUN_LIMITS, parseWorkbenchMessage, type WorkbenchMessageInput, type WorkbenchRuntimeEvent } from "@orbit/runtime-contracts";
+import { AgentProxyService } from "../runtime-connection/agent-proxy.service.js";
+import { validateBuilderProgress } from "../agent-builder/builder-run-state.js";
+import { WorkbenchStateService } from "./workbench-state.service.js";
+import { WorkbenchGrants } from "./workbench-grants.service.js";
+import { WorkbenchToolRegistry } from "./workbench-tool-registry.js";
+import { WorkbenchError } from "./workbench.errors.js";
+
+/** 主回合的异步执行生命周期；断开查询不会重发或取消，停止显式传播到 Runtime。 */
+@Injectable()
+export class WorkbenchExecution implements OnModuleDestroy {
+  private readonly running = new Map<string, Promise<void>>();
+  private closing = false;
+  constructor(
+    @Inject(WorkbenchStateService) private readonly state: WorkbenchStateService,
+    @Inject(WorkbenchGrants) private readonly grants: WorkbenchGrants,
+    @Inject(AgentProxyService) private readonly runtime: AgentProxyService,
+    @Inject(WorkbenchAttachments) private readonly attachments: WorkbenchAttachments,
+    @Inject(WorkbenchToolRegistry) private readonly tools: WorkbenchToolRegistry,
+  ) {}
+  start(id: string, input: WorkbenchMessageInput) {
+    if (this.closing) throw new WorkbenchError("WORKBENCH_UNAVAILABLE", "主助手正在停止。", 503);
+    // 重复请求即使本轮已结束也只返回记录，不能重新创建临时授权或启动模型。
+    try { input = parseWorkbenchMessage(input); } catch { throw new WorkbenchError("WORKBENCH_INPUT_INVALID", "主会话消息参数无效。"); }
+    this.state.get(id);
+    let existing;
+    try { existing = this.state.getTurn(id, input.turnId); }
+    catch (error) { if (!(error instanceof WorkbenchError) || error.code !== "WORKBENCH_NOT_FOUND") throw error; }
+    if (existing) return this.state.begin(id, input);
+    const { token, grant } = this.grants.open(id, input?.turnId);
+    try {
+      const accepted = this.state.begin(id, input);
+      if (accepted.replayed) { this.grants.close(token); return accepted; }
+      const key = `${id}:${accepted.turn.id}`;
+      // run 首次 await 前已安装授权及回合锁；异步失败转为可查询终态。
+      const pending = this.run(id, accepted.turn.id, token, grant.controller).finally(() => this.running.delete(key));
+      this.running.set(key, pending); return accepted;
+    } catch (error) { this.grants.close(token); throw error; }
+  }
+  cancel(id: string, turnId: string) {
+    const stopped = this.state.cancel(id, turnId);
+    this.grants.abort(id, turnId); return stopped;
+  }
+  async onModuleDestroy() {
+    this.closing = true;
+    for (const key of this.running.keys()) { const [id, turnId] = key.split(":"); this.cancel(id!, turnId!); }
+    await Promise.allSettled(this.running.values());
+  }
+  private async run(id: string, turnId: string, token: string, controller: AbortController) {
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, WORKBENCH_RUN_LIMITS.timeoutMs + 5000);
+    try {
+      const view = this.state.get(id), turn = view.turns.find(item => item.id === turnId)!;
+      const response = await this.runtime.workbenchTurnStream({ sessionId: id, turnId, modelId: view.modelId, grant: token, toolIds: this.tools.toolIds, message: turn.message,
+        ...this.state.context(id, turnId), attachments: await this.attachments.list(id), tasks: view.tasks, resources: view.resources, operations: view.operations.map(({ id, tool, status, reservedId, resources, error }) => ({ id, tool, status, reservedId, resources, error })) }, controller.signal);
+      if (!response.ok || !response.body) throw new WorkbenchError("WORKBENCH_UNAVAILABLE", "主助手运行服务未连接。", 502);
+      let result: Extract<WorkbenchRuntimeEvent, { type: "result" }> | undefined;
+      let progress;
+      let partialReply = "", lastSaved = Date.now(), savedLength = 0;
+      for await (const event of readWorkbenchRuntimeEvents(response.body, controller.signal)) {
+        if (result) throw new WorkbenchError("WORKBENCH_RESULT_INVALID", "主助手在最终结果之后返回其他事件。", 502);
+        if (event.type === "text") {
+          partialReply += event.delta;
+          if (partialReply.length > WORKBENCH_RUN_LIMITS.maxOutputChars) throw new WorkbenchError("WORKBENCH_RESULT_INVALID", "主助手增量回复超过预算。", 502);
+          if (Date.now() - lastSaved > 250 || partialReply.length - savedLength >= 1000) { this.state.partialReply(id, turnId, partialReply); lastSaved = Date.now(); savedLength = partialReply.length; }
+        }
+        if (event.type === "error") throw new WorkbenchError(event.code, event.message, 502);
+        if (event.type === "progress") { progress = validateBuilderProgress(event.progress, progress); this.state.progress(id, turnId, progress); this.grants.progress(token, progress); }
+        if (event.type === "result") {
+          const final = validateBuilderProgress(event.progress, progress);
+          if (!progress || JSON.stringify(final) !== JSON.stringify(progress) || final.generation.calls < 1 || final.generation.calls !== final.generation.completedCalls) throw new WorkbenchError("WORKBENCH_RESULT_INVALID", "主助手最终统计不完整。", 502);
+          result = event;
+        }
+      }
+      controller.signal.throwIfAborted();
+      if (!result) throw new WorkbenchError("WORKBENCH_RESULT_INVALID", "主助手回复未完整返回。", 502);
+      this.state.complete(id, turnId, { reply: result.text, context: result });
+    } catch (error) {
+      const current = this.state.get(id).turns.find(item => item.id === turnId);
+      if (current?.status === "running") this.state.complete(id, turnId, { error: { code: timedOut ? "WORKBENCH_TIMEOUT" : error instanceof WorkbenchError ? error.code : "WORKBENCH_EXECUTION_FAILED", message: timedOut ? "本轮超时，已产生资源保留。" : error instanceof WorkbenchError ? error.message : "本轮执行未完成，请检查操作记录；已产生资源保留。" } });
+    } finally { clearTimeout(timer); this.grants.close(token); }
+  }
+}

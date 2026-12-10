@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { runWithServiceTenant } from "@orbit/service-auth";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { OrganizationModelConnectionsRepository } from "../../../src/models/organization-model-connections.repository.js";
 import { ModelInvocationsService } from "../../../src/models/model-invocations.service.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-const databases: SopDatabase[] = [];
+const databases: WorkflowDatabase[] = [];
 afterEach(() => databases.splice(0).forEach((database) => database.onModuleDestroy()));
 const tenant = { issuer: "https://id.example", tenantId: "alpha", subject: "alice" };
 function fixture() {
-  const database = new SopDatabase({ sopDatabasePath: ":memory:", requireTenantContext: true }); databases.push(database);
+  const database = new WorkflowDatabase({ workflowDatabasePath: ":memory:", requireTenantContext: true }); databases.push(database);
   const models = new OrganizationModelConnectionsRepository(database);
   let now = Date.now();
   const service = new ModelInvocationsService(database, models, () => now);
@@ -52,7 +52,7 @@ describe("模型调用的原子准入与用量账本", () => {
       expect(() => begin()).toThrowError(expect.objectContaining({ statusCode: 404 }));
     });
     const root = await mkdtemp(join(tmpdir(), "orbit-model-ledger-restart-"));
-    let disk = new SopDatabase({ sopDataRoot: root, requireTenantContext: true });
+    let disk = new WorkflowDatabase({ workflowDataRoot: root, requireTenantContext: true });
     try {
       runWithServiceTenant(tenant, () => {
         const connections = new OrganizationModelConnectionsRepository(disk);
@@ -61,7 +61,7 @@ describe("模型调用的原子准入与用量账本", () => {
         const call = ledger.begin({ reference: connection.reference, runId: "run", nodeId: "llm" });
         ledger.complete(call.id, { outcome: "succeeded", inputTokens: 8, outputTokens: 4 });
         ledger.begin({ reference: connection.reference, runId: "run", nodeId: "llm" });
-        disk.onModuleDestroy(); disk = new SopDatabase({ sopDataRoot: root, requireTenantContext: true });
+        disk.onModuleDestroy(); disk = new WorkflowDatabase({ workflowDataRoot: root, requireTenantContext: true });
         expect(new ModelInvocationsService(disk, new OrganizationModelConnectionsRepository(disk)).usage())
           .toMatchObject({ calls: 2, known: 1, active: 1, chargedTokens: 9_228, inputTokens: 8, outputTokens: 4 });
       });

@@ -144,3 +144,27 @@ describe("模型接入方式", () => {
   });
 
 });
+it("模型能力声明可保存并修改为未知，非法容量不发请求", async () => {
+  const connection = { id: "1", reference: "connection:old", name: "QA", provider: "openai-compatible", modelId: "test", baseUrl: "https://example.com/v1", hasApiKey: false, createdAt: 1, supportsTools: true, contextWindowTokens: 64000 };
+  const render = () => { hooks.cursor = 0; return ModelConnectionForm({ connection, onSaved: vi.fn(), onCancel: vi.fn() }); };
+  expect(find(render(), "id", "connection-tools").props.value).toBe("yes"); expect(find(render(), "id", "connection-context").props.value).toBe("64000");
+  vi.mocked(updateModelConnection).mockResolvedValue(connection);
+  find(render(), "id", "connection-tools").props.onValueChange("no");
+  find(render(), "id", "connection-context").props.onChange({ target: { value: "8192" } });
+  await find(render(), "data-action", "save-connection").props.onClick();
+  expect(updateModelConnection).toHaveBeenLastCalledWith("1", expect.objectContaining({ supportsTools: false, contextWindowTokens: 8192 }));
+  find(render(), "id", "connection-tools").props.onValueChange("unknown");
+  find(render(), "id", "connection-context").props.onChange({ target: { value: "" } });
+  await find(render(), "data-action", "save-connection").props.onClick();
+  expect(vi.mocked(updateModelConnection).mock.calls.at(-1)![1]).not.toHaveProperty("supportsTools"); expect(vi.mocked(updateModelConnection).mock.calls.at(-1)![1]).not.toHaveProperty("contextWindowTokens");
+  find(render(), "id", "connection-context").props.onChange({ target: { value: "2.5" } });
+  await find(render(), "data-action", "save-connection").props.onClick(); expect(updateModelConnection).toHaveBeenCalledTimes(2);
+});
+it("更换模型 ID 或协议时清空旧能力声明，不能把上一模型的容量带入新模型", () => {
+  const connection = { id: "1", reference: "connection:old", name: "QA", provider: "openai-compatible", modelId: "test", baseUrl: "https://example.com/v1", hasApiKey: false, createdAt: 1, supportsTools: true, contextWindowTokens: 64000 };
+  const render = () => { hooks.cursor = 0; return ModelConnectionForm({ connection, onSaved: vi.fn(), onCancel: vi.fn() }); };
+  find(render(), "id", "connection-model").props.onChange("other-model");
+  expect(find(render(), "id", "connection-tools").props.value).toBe("unknown"); expect(find(render(), "id", "connection-context").props.value).toBe("");
+  find(render(), "id", "connection-tools").props.onValueChange("yes");
+  find(render(), "type", ModelProviderSelect).props.onChange("deepseek"); expect(find(render(), "id", "connection-tools").props.value).toBe("unknown");
+});

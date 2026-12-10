@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBffHttpServer } from "../../src/server.js";
-import { createTestDraft } from "../unit/sops/test-fixtures.js";
+import { createTestDraft } from "../unit/workflows/test-fixtures.js";
 
 const servers: Server[] = [];
 const roots: string[] = [];
@@ -30,26 +30,26 @@ describe("Workflow 输入资源 HTTP 回归", () => {
     let hits = 0;
     const agent = await listen(createServer((_req, res) => { hits++; res.writeHead(500); res.end(); }));
     const base = await listen(await createBffHttpServer({ agentBaseUrl: agent,
-      filePath: join(root, "local.json"), sopDataRoot: join(root, "sops"), skillDataRoot: join(root, "skills") }));
+      filePath: join(root, "local.json"), workflowDataRoot: join(root, "workflows"), skillDataRoot: join(root, "skills") }));
     const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const oversized = await post("/api/sops", { draft: { ...createTestDraft(), metadata: { text: "中".repeat(400_000) } } });
+    const oversized = await post("/api/workflows", { draft: { ...createTestDraft(), metadata: { text: "中".repeat(400_000) } } });
     expect(oversized.status).toBe(413);
     expect(await oversized.json()).toMatchObject({ error: { code: "WORKFLOW_RESOURCE_LIMIT" } });
     const chunkedStatus = await new Promise<number>((resolve, reject) => {
-      const req = request(`${base}/api/sops`, { method: "POST", headers: { "Content-Type": "application/json", "Transfer-Encoding": "chunked" } }, (res) => { res.resume(); res.once("end", () => resolve(res.statusCode!)); });
+      const req = request(`${base}/api/workflows`, { method: "POST", headers: { "Content-Type": "application/json", "Transfer-Encoding": "chunked" } }, (res) => { res.resume(); res.once("end", () => resolve(res.statusCode!)); });
       req.once("error", reject);
       req.write('{"text":"');
       for (let i = 0; i < 33; i++) req.write("x".repeat(65_536));
       req.end('"}');
     });
     expect(chunkedStatus).toBe(413);
-    const compressed = await fetch(`${base}/api/sops`, { method: "POST", headers: { "Content-Type": "application/json", "Content-Encoding": "gzip" }, body: gzipSync('{"draft":{}}') });
+    const compressed = await fetch(`${base}/api/workflows`, { method: "POST", headers: { "Content-Type": "application/json", "Content-Encoding": "gzip" }, body: gzipSync('{"draft":{}}') });
     expect(compressed.status).toBe(415);
-    expect((await post("/api/sops", { draft: createTestDraft("valid") })).status).toBe(201);
+    expect((await post("/api/workflows", { draft: createTestDraft("valid") })).status).toBe(201);
     const invalidRun = await post("/api/workflow-runs", { workflowId: "valid", mode: "draft", inputs: { text: "x".repeat(262_144) } });
     expect(invalidRun.status).toBe(413);
     expect(await invalidRun.json()).toMatchObject({ error: { code: "WORKFLOW_RESOURCE_LIMIT" } });
-    const list = await fetch(`${base}/api/sops`);
+    const list = await fetch(`${base}/api/workflows`);
     expect(await list.json()).toMatchObject({ data: [expect.objectContaining({ id: "valid" })] });
     expect(hits).toBe(0);
   });

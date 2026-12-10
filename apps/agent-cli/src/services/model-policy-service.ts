@@ -20,6 +20,13 @@ export type ModelPolicyServiceLike = {
   finalizeUsage(usage: ModelPolicyFinalizeUsage, traceId?: string): Promise<void>;
 };
 
+/** 执行策略拒绝指定模型时保留稳定原因，供调用方映射安全提示。 */
+export class ModelPolicyRejection extends Error {
+  constructor(readonly reason: "budget" | "selection", message: string) {
+    super(message);
+  }
+}
+
 export class ModelPolicyService implements ModelPolicyServiceLike {
   async selectModel(role: ModelRole, defaultModel: string, estimatedPromptTokens: number): Promise<ModelSelection> {
     return MODEL_POLICY.selectModel(role, defaultModel, estimatedPromptTokens);

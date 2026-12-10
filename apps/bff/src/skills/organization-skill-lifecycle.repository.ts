@@ -1,12 +1,12 @@
 import { currentServiceTenant, requireServiceTenant } from "@orbit/service-auth";
 import type { OrganizationSkillReferences, OrganizationSkillTransition } from "@orbit/runtime-contracts";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { OrganizationSkillsRepository } from "./organization-skills.repository.js";
 import { OrganizationSkillError } from "./organization-skill-package.js";
 
 /** 生命周期与引用检查共享 SQLite 写事务，避免检查后发生新绑定。 */
 export class OrganizationSkillLifecycleRepository {
-  constructor(private readonly storage: SopDatabase, private readonly skills: OrganizationSkillsRepository) {}
+  constructor(private readonly storage: WorkflowDatabase, private readonly skills: OrganizationSkillsRepository) {}
   references(reference: string): OrganizationSkillReferences { this.skills.get(reference); return this.findReferences(reference, false); }
   private findReferences(reference: string, platform: boolean): OrganizationSkillReferences {
     const { issuer, tenantId } = platform ? { issuer: "", tenantId: "" } : requireServiceTenant();

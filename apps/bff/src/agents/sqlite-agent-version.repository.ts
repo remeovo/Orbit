@@ -1,8 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { AgentVersion } from "@orbit/workflow-core";
 import { randomUUID } from "node:crypto";
-import { SopDatabase } from "../storage/sop-database.js";
-import { SopStorageError } from "../sops/sops.errors.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
+import { WorkflowStorageError } from "../workflows/workflows.errors.js";
 import type { AgentVersionRepository, PublishAgentVersionRecord } from "./agent-version.repository.js";
 
 type AgentVersionRow = { snapshot_json: string };
@@ -13,14 +13,14 @@ function parseVersion(raw: string): AgentVersion {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("snapshot must be an object");
     return value as AgentVersion;
   } catch (error) {
-    throw new SopStorageError("AgentVersion 快照 JSON 已损坏。", { cause: String(error) });
+    throw new WorkflowStorageError("AgentVersion 快照 JSON 已损坏。", { cause: String(error) });
   }
 }
 
 /** 使用产品 SQLite 持久化不可变 AgentVersion。 */
 @Injectable()
 export class SqliteAgentVersionRepository implements AgentVersionRepository {
-  constructor(@Inject(SopDatabase) private readonly storage: SopDatabase) {}
+  constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase) {}
 
   publish(input: PublishAgentVersionRecord): AgentVersion {
     return this.storage.database.transaction(() => {

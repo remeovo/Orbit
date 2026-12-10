@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getProviderConfig, PROVIDER_REGISTRY, type ProviderConfig } from "@mastra/core/llm";
-import type { ModelProviderSummary } from "@orbit/runtime-contracts";
+import type { ModelCapabilities, ModelProviderSummary } from "@orbit/runtime-contracts";
 import { loadModelConfig } from "../../config/model-config.js";
 import { ModelConnectionStore, ModelConnectionError, parseModelConnection, assertLocalModelAccess } from "../../services/model-connection-store.js";
 
@@ -28,9 +28,22 @@ export class ModelCatalog {
   /** 返回工作台可选模型，不暴露密钥和部署配置中的凭据。 */
   listConnections() {
     assertLocalModelAccess();
-    return { connections: this.connections.list(), deletedConnections: this.connections.list(true), configuredModels: Object.keys(this.settings.models), defaultModel: this.env.MODEL_ID?.trim() ?? "" };
+    const connections = this.connections.list();
+    const references = [...new Set([...connections.map(item => item.reference), ...Object.keys(this.settings.models), ...(this.env.MODEL_ID?.trim() ? [this.env.MODEL_ID.trim()] : [])])];
+    return { connections, modelCapabilities: references.map(reference => ({ reference, capabilities: this.describe(reference) })), deletedConnections: this.connections.list(true), configuredModels: Object.keys(this.settings.models), defaultModel: this.env.MODEL_ID?.trim() ?? "" };
   }
 
+  /** 只检查本地解析和显式声明，不发网络请求，也不返回原始配置错误。 */
+  describe(reference: string): ModelCapabilities {
+    assertLocalModelAccess();
+    try {
+      const model = this.resolve(reference);
+      if (model.config.gateway !== "models.dev" || !model.config.url || model.config.url.includes("${")) throw new Error("unconfigured gateway");
+      return { tools: model.supportsTools === undefined ? "unknown" : model.supportsTools ? "supported" : "unsupported", configuration: "ready",
+        ...(model.contextWindowTokens !== undefined ? { contextWindowTokens: model.contextWindowTokens } : {}),
+      };
+    } catch { return { tools: "unknown", configuration: "invalid", reason: "模型连接无法解析，请检查供应商、地址和凭据。" }; }
+  }
   /** 读取框架随版本发布的公开目录，不联网刷新，也不读取凭据。 */
   listProviders(): ModelProviderSummary[] {
     const providers = Object.entries(PROVIDER_REGISTRY).map(([id, config]) => ({
@@ -139,7 +152,8 @@ export class ModelCatalog {
       const config = this.providerConfig(saved.provider, saved.baseUrl);
       const apiKey = saved.apiKey || [config.apiKeyEnvVar].flat().map((key) => this.env[key]?.trim()).find(Boolean);
       if (saved.provider !== "openai-compatible" && !apiKey) throw new ModelConnectionError("模型连接缺少 API Key。");
-      return { connectionId: saved.id, providerId: saved.provider, modelId: saved.modelId, config, baseUrl: saved.baseUrl, apiKey, supportsTools: undefined, supportsTemperature: undefined, providerOptions: undefined };
+      if (requirements.tools && saved.supportsTools === false) throw new ModelConnectionError("该模型连接声明不支持工具调用。");
+      return { connectionId: saved.id, providerId: saved.provider, modelId: saved.modelId, config, baseUrl: saved.baseUrl, apiKey, supportsTools: saved.supportsTools, contextWindowTokens: saved.contextWindowTokens, supportsTemperature: undefined, providerOptions: undefined };
     }
     const alias = Object.hasOwn(this.settings.models, value)
       ? this.settings.models[value]
@@ -172,6 +186,7 @@ export class ModelCatalog {
       baseUrl: connection.baseUrl,
       apiKey,
       supportsTools: alias?.supportsTools,
+      contextWindowTokens: alias?.contextWindowTokens,
       supportsTemperature: alias?.supportsTemperature,
       providerOptions: alias?.providerOptions,
     };

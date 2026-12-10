@@ -64,6 +64,23 @@ async function startMockAgent(persistNewSessions = false): Promise<{ baseUrl: st
     const body = method === "GET" ? {} : await readBody(req);
     seen.push({ method, pathname: url.pathname, search: url.search, body });
 
+    if (persistNewSessions && method === "GET" && url.pathname === "/model-connections") {
+      json(res, 200, { connections: [], configuredModels: ["qa"], defaultModel: "qa" });
+      return;
+    }
+    if (persistNewSessions && method === "POST" && url.pathname === "/workbench/turn") {
+      if (asObject(body).message === "等待停止") {
+        res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+        res.flushHeaders();
+        return;
+      }
+      const input = body as import("@orbit/runtime-contracts").WorkbenchRuntimeInput;
+      const progress = { generation: { calls: 1, completedCalls: 1, knownUsageCalls: 0 }, summary: { calls: 0, completedCalls: 0, knownUsageCalls: 0 }, reservedTokens: 5000, contextWindowTokens: 16000 };
+      res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+      res.write(JSON.stringify({ type: "progress", progress }) + "\n");
+      res.end(JSON.stringify({ type: "result", text: "测试回复", progress, contextSnapshot: { sessionRevision: input.sessionRevision, memoryRevision: 0, includedMessageIds: input.history.flatMap(pair => [`w${pair.ordinal}-user`, `w${pair.ordinal}-assistant`]), estimatedInputTokens: 2000, inputBudgetTokens: 7808, contextWindowTokens: 16000, outputReserveTokens: 4096, toolReserveTokens: 4096, estimator: "tokenx-1.3-margin-20pct", summaryCalls: 0 } }) + "\n");
+      return;
+    }
     if (method === "GET" && url.pathname === "/health") {
       json(res, 200, { ok: true, status: "ok" });
       return;
@@ -440,7 +457,7 @@ async function startBff(
     await createBffHttpServer({
       agentBaseUrl,
       filePath: join(tempDir, "state.json"),
-      sopDataRoot: join(tempDir, "sops-data"),
+      workflowDataRoot: join(tempDir, "workflows-data"),
       skillsRoot: options.skillsRoot,
       skillDataRoot: options.skillDataRoot ?? join(tempDir, "skills-data"),
       remoteRegistryUrl,
@@ -524,7 +541,7 @@ describe("bff server", () => {
     expect((await fetch(root, { headers: { Origin: "https://example.test" } })).status).toBe(403);
   });
 
-  it.skipIf(!process.env.ORBIT_BROWSER_EXECUTABLE)("opens workspace chats and moves an existing chat in Chrome", async () => {
+  it.skipIf(!process.env.ORBIT_BROWSER_EXECUTABLE)("opens workspace chats and moves the same main session in Chrome", async () => {
     const { chromium } = await import("playwright");
     const { createStaticWebFixture } = await import("../helpers/static-web-fixture.mjs");
     const agent = await startMockAgent(true);
@@ -575,20 +592,27 @@ describe("bff server", () => {
       await page.getByRole("button", { name: "在 销售运营 新聊天" }).click();
       expect(await composer.inputValue()).toBe("仅用于销售运营的草稿");
       await composer.fill("汇总本周销售");
-      const created = page.waitForResponse(response => response.request().method() === "POST" && /\/local-agent-spaces\/[^/]+\/conversations$/.test(response.url()));
+      await page.getByRole("button", { name: "主助手模型" }).click();
+      await page.getByRole("option", { name: "qa", exact: true }).click();
+      const mainSessions = `${origin}/api/workbench/sessions`;
+      const created = page.waitForResponse(response => response.request().method() === "POST" && response.url() === mainSessions);
       await page.getByRole("button", { name: "发送", exact: true }).click();
-      expect((await created).status()).toBe(201);
+      const spaceSession = (await (await created).json()).data;
+      expect(spaceSession.workspaceId).toEqual(expect.any(String));
       await page.getByRole("button", { name: "当前工作区" }).waitFor({ state: "hidden" });
-      expect(await page.getByRole("region", { name: "Orbit 对话" }).getByText("销售运营", { exact: true }).count()).toBe(1);
+      await page.getByRole("region", { name: "Orbit 对话" }).getByText("销售运营", { exact: true }).waitFor();
       await folder.getByRole("button", { name: "汇总本周销售", exact: true }).waitFor();
       await page.getByRole("log").getByText("汇总本周销售", { exact: true }).waitFor();
+      await page.getByRole("log").getByText("测试回复", { exact: true }).waitFor();
       await page.getByRole("button", { name: "新聊天", exact: true }).click();
       await page.getByRole("button", { name: "当前工作区" }).getByText("无工作区", { exact: true }).waitFor();
       await page.getByRole("heading", { name: "你想在 Orbit 中构建什么？", exact: true }).waitFor();
       await composer.fill("全局对话可以发送");
-      const unbound = page.waitForResponse(response => response.request().method() === "POST" && response.url() === `${origin}/api/sessions`);
+      const unbound = page.waitForResponse(response => response.request().method() === "POST" && response.url() === mainSessions);
       await page.getByRole("button", { name: "发送", exact: true }).click();
-      expect((await unbound).status()).toBe(201);
+      const globalSession = (await (await unbound).json()).data;
+      expect(globalSession.workspaceId).toBeUndefined();
+      await page.getByRole("log").getByText("测试回复", { exact: true }).waitFor();
       await recent.getByRole("button", { name: "全局对话可以发送", exact: true }).waitFor();
       await page.getByRole("button", { name: "公共空间", exact: true }).click();
       const publicSpace = page.getByRole("complementary", { name: "公共空间" });
@@ -598,6 +622,50 @@ describe("bff server", () => {
       await page.getByRole("button", { name: "Agent", exact: true }).click();
       await page.getByRole("button", { name: "主页", exact: true }).click();
       await page.getByRole("log").getByText("全局对话可以发送", { exact: true }).waitFor();
+      const globalMenu = recent.getByRole("button", { name: "对话操作 全局对话可以发送" });
+      await globalMenu.click();
+      await move.hover();
+      await page.getByRole("menuitem", { name: "销售运营" }).click();
+      await folder.getByRole("button", { name: "全局对话可以发送", exact: true }).waitFor();
+      const moved = (await (await page.request.get(`${mainSessions}/${globalSession.id}`)).json()).data;
+      expect(moved).toMatchObject({ id: globalSession.id, workspaceId: spaceSession.workspaceId, turns: [{ message: "全局对话可以发送", reply: "测试回复" }] });
+      await page.reload();
+      await expect.poll(() => folder.getByRole("button", { name: "全局对话可以发送", exact: true }).getAttribute("aria-current")).toBe("page");
+      await page.getByRole("log").getByText("全局对话可以发送", { exact: true }).waitFor();
+      await composer.fill("等待停止");
+      await page.getByRole("button", { name: "发送", exact: true }).click();
+      await page.getByRole("button", { name: "停止生成" }).waitFor();
+      await expect.poll(() => folder.getByRole("button", { name: "hello", exact: true }).isDisabled()).toBe(true);
+      await expect.poll(async () => (await (await page.request.get(`${mainSessions}/${globalSession.id}`)).json()).data.turns.at(-1)?.status).toBe("running");
+      await page.reload();
+      await page.getByRole("log").getByText("等待停止", { exact: true }).waitFor();
+      await expect.poll(() => folder.getByRole("button", { name: "hello", exact: true }).isDisabled()).toBe(true);
+      expect(agent.seen.filter(request => request.pathname === "/workbench/turn" && asObject(request.body).message === "等待停止")).toHaveLength(1);
+      await page.getByRole("button", { name: "停止生成" }).click();
+      await expect.poll(async () => (await (await page.request.get(`${mainSessions}/${globalSession.id}`)).json()).data.turns.at(-1)?.status).toBe("cancelled");
+      await page.getByText("本轮已停止。", { exact: true }).waitFor();
+      await composer.fill("只留在已停止会话");
+      await folder.getByRole("button", { name: "汇总本周销售", exact: true }).click();
+      await page.getByRole("log").getByText("汇总本周销售", { exact: true }).waitFor();
+      expect(await composer.inputValue()).toBe("");
+      expect(await page.getByText("本轮已停止。", { exact: true }).count()).toBe(0);
+      await composer.fill("只留在第一条空间会话");
+      await page.getByRole("button", { name: "新建工作区" }).click();
+      await page.getByRole("textbox", { name: "工作区名称" }).fill("产品研究");
+      await page.getByRole("button", { name: "创建", exact: true }).click();
+      await page.getByRole("button", { name: "在 产品研究 新聊天" }).click();
+      expect(await composer.inputValue()).toBe("");
+      await composer.fill("整理研究材料");
+      await page.getByRole("button", { name: "发送", exact: true }).click();
+      const research = page.getByRole("list", { name: "产品研究的对话" });
+      await research.getByRole("button", { name: "整理研究材料", exact: true }).waitFor();
+      await page.getByRole("log").getByText("测试回复", { exact: true }).waitFor();
+      await folder.getByRole("button", { name: "全局对话可以发送", exact: true }).click();
+      await page.getByText("本轮已停止。", { exact: true }).waitFor();
+      expect(await composer.inputValue()).toBe("只留在已停止会话");
+      await folder.getByRole("button", { name: "汇总本周销售", exact: true }).click();
+      await page.getByRole("log").getByText("汇总本周销售", { exact: true }).waitFor();
+      expect(await composer.inputValue()).toBe("只留在第一条空间会话");
       const actions = folder.getByRole("button", { name: "对话操作 hello", exact: true });
       await actions.click();
       await page.getByRole("menuitem", { name: "置顶", exact: true }).click();
@@ -611,9 +679,9 @@ describe("bff server", () => {
       page.once("dialog", dialog => dialog.accept());
       await page.getByRole("menuitem", { name: "删除" }).click();
       await recent.getByRole("button", { name: "汇总本周销售", exact: true }).waitFor({ state: "hidden" });
-      expect((await page.request.get(`${origin}/api/sessions/s2`)).status()).toBe(404);
+      expect((await page.request.get(`${mainSessions}/${spaceSession.id}`)).status()).toBe(404);
     } finally { await browser.close(); }
-  }, 25_000);
+  }, 40_000);
 
   it("产品 CLI 创建 Web 可见的 Agent，绑定会话并通过 BFF 发送消息", async () => {
     const agent = await startMockAgent();

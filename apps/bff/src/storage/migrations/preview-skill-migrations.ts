@@ -11,7 +11,7 @@ export function reconcilePreviewSkillMigrations(database: Database.Database) {
     const hasSkillLifecycle = database.prepare("select 1 from pragma_table_info('organization_skill_versions') where name = 'revision'").get();
     const hasPlatformAudit = database.prepare("select 1 from sqlite_master where type = 'table' and name = 'platform_skill_audit'").get();
     if (!hasSkillLifecycle || Boolean(hasPlatformAudit) !== (version === 16)) {
-      throw new Error(`SOP SQLite v${version} 缺少工作流运行定义列，且不匹配 M4 预览架构。`);
+      throw new Error(`Workflow SQLite v${version} 缺少工作流运行定义列，且不匹配 M4 预览架构。`);
     }
 
     database.exec(`

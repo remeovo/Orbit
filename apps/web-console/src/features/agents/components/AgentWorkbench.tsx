@@ -257,7 +257,7 @@ export function AgentWorkbench({
           <p className="draft-sub">
             {dirty
               ? "请先保存修改，再发布版本。"
-              : "发布版本可在 SOP 的 Agent 节点中选择；后续修改草稿不会改变该版本。"}
+              : "发布版本可在 Workflow 的 Agent 节点中选择；后续修改草稿不会改变该版本。"}
           </p>
           {!workbench.versions.length ? (
             <p>尚未发布版本。建议先完成独立试跑。</p>

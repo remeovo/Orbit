@@ -35,6 +35,5 @@ export function migrateAgentSpaces(database: Database.Database) {
         foreign key(issuer,space_id,run_id) references agent_space_runs(issuer,space_id,id)
       );
     `);
-    database.prepare("insert into schema_migrations(version,applied_at) values(18,?)").run(Date.now());
   })();
 }

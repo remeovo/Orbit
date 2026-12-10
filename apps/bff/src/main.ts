@@ -4,7 +4,7 @@ import {
   resolveSkillHubDataRoot,
   resolveSkillRegistryAdminToken,
   resolveSkillRegistryServiceUrl,
-  resolveSopDataRoot,
+  resolveWorkflowDataRoot,
 } from "./config.js";
 import { createBffHttpServer } from "./server.js";
 
@@ -13,13 +13,13 @@ const agentBaseUrl = resolveAgentServiceBaseUrl();
 const skillDataRoot = resolveSkillHubDataRoot();
 const registryServiceUrl = resolveSkillRegistryServiceUrl();
 const registryAdminToken = resolveSkillRegistryAdminToken();
-const sopDataRoot = resolveSopDataRoot();
+const workflowDataRoot = resolveWorkflowDataRoot();
 const server = await createBffHttpServer({
   agentBaseUrl,
   skillDataRoot,
   registryServiceUrl,
   registryAdminToken,
-  sopDataRoot,
+  workflowDataRoot,
 });
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
@@ -38,5 +38,5 @@ server.listen(port, "0.0.0.0", () => {
   if (registryServiceUrl) {
     process.stdout.write(`skill registry ${registryServiceUrl}\n`);
   }
-  process.stdout.write(`sop data root ${sopDataRoot}\n`);
+  process.stdout.write(`workflow data root ${workflowDataRoot}\n`);
 });

@@ -5,7 +5,7 @@ import {
   DEFAULT_AGENT_CONFIGURATION,
   type AgentVersion,
 } from "@orbit/workflow-core";
-import { AgentProfileService, type AgentProfile } from "./agent-profile.service.js";
+import { AgentProfileService, AgentRevisionConflictError, type AgentProfile } from "./agent-profile.service.js";
 import { AGENT_VERSION_REPOSITORY, type AgentVersionRepository } from "./agent-version.repository.js";
 
 /** AgentVersion 发布或查询找不到产品实体。 */
@@ -52,9 +52,10 @@ export class AgentVersionService {
   }
 
   /** 用于独立试跑的草稿快照；不写入发布版本目录。 */
-  async draftSnapshot(agentProfileId: string): Promise<AgentVersion> {
+  async draftSnapshot(agentProfileId: string, expectedRevision?: number): Promise<AgentVersion> {
     const profile = await this.profiles.getAgent(agentProfileId);
     if (!profile) throw new AgentVersionNotFoundError("profile", agentProfileId);
+    if (expectedRevision !== undefined && profile.revision !== expectedRevision) throw new AgentRevisionConflictError();
     const snapshot = this.snapshot(profile);
     const contentHash = await createContentHash(snapshot);
     return { ...snapshot, id: `draft-${contentHash}`, version: 1, contentHash, createdAt: Date.now(), createdBy: "local-user", releaseNotes: "草稿试跑" };

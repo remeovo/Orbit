@@ -6,7 +6,7 @@ import type {
   AgentInputMessage,
   AgentUsage,
 } from "@orbit/runtime-contracts";
-import type { Agent, ToolsInput, PublicStructuredOutputOptions } from "@mastra/core/agent";
+import type { Agent, DelegationConfig, SubAgent, ToolsInput, PublicStructuredOutputOptions } from "@mastra/core/agent";
 import { toStandardSchema, type PublicSchema } from "@mastra/core/schema";
 import type { MastraMemory } from "@mastra/core/memory";
 import {
@@ -18,7 +18,7 @@ import { ModelCatalog } from "../models/model-catalog.js";
 import { resolveMastraModel } from "../models/model-resolver.js";
 import { buildPromptEnvelope } from "../../prompt/builder.js";
 import type { StaticPromptSource } from "../../prompt/types.js";
-import type { ModelPolicyServiceLike } from "../../services/model-policy-service.js";
+import { ModelPolicyRejection, type ModelPolicyServiceLike } from "../../services/model-policy-service.js";
 import { MastraAgentDefinitionRegistry } from "./definition-registry.js";
 import {
   ORBIT_EXECUTOR_KIND_KEY,
@@ -56,11 +56,12 @@ export type MastraAgentStreamOutput = {
 export type MastraAgentExecutionOptions = {
   maxSteps?: number;
   inputProcessors?: InputProcessorOrWorkflow[];
-  modelSettings?: { maxOutputTokens: number };
+  modelSettings?: { maxOutputTokens: number; maxRetries?: number };
   runId: string;
   abortSignal: AbortSignal;
   requestContext: RequestContext;
   activeTools: string[];
+  delegation?: DelegationConfig;
   structuredOutput?: PublicStructuredOutputOptions<Record<string, unknown>>;
   providerOptions?: Awaited<ReturnType<typeof resolveMastraModel>>["providerOptions"];
   memory?: { resource: string; thread: string };
@@ -103,6 +104,7 @@ type ResolverOptions = {
   modelPolicyService: ModelPolicyServiceLike;
   defaultModel: string;
   promptSource: StaticPromptSource;
+  resolveSubagents?: (command: AgentExecutionContext, model: Awaited<ReturnType<typeof resolveMastraModel>>["model"]) => Record<string, SubAgent> | undefined;
   resolveTools?: (command: AgentExecutionContext) => Promise<ToolsInput>;
   resolveSkillInstructions?: (command: AgentExecutionContext) => Promise<string[]>;
   memory?: MastraMemory;
@@ -238,9 +240,9 @@ export class OrbitMastraAgentExecutionResolver implements MastraAgentExecutionRe
       estimatedPromptTokens,
     );
     if (selection.budgetAction === "deny")
-      throw new Error(`模型预算拒绝执行：${selection.budgetReason ?? "budget denied"}`);
+      throw new ModelPolicyRejection("budget", `模型预算拒绝执行：${selection.budgetReason ?? "budget denied"}`);
     if (command.modelId && selection.model !== preferredModel)
-      throw new Error(
+      throw new ModelPolicyRejection("selection",
         `模型策略选择了 ${selection.model}，与 Agent 配置的 ${preferredModel} 不一致；请调整模型配置或系统策略。`,
       );
     const resolvedModel = await resolveMastraModel(selection.model, this.modelCatalog, {
@@ -254,6 +256,7 @@ export class OrbitMastraAgentExecutionResolver implements MastraAgentExecutionRe
       model: resolvedModel.model,
       modelConfigKey: resolvedModel.modelConfigKey,
       tools,
+      agents: this.options.resolveSubagents?.(command, resolvedModel.model),
       toolIds: command.policy.allowedToolIds,
       skillIds: command.policy.allowedSkillIds,
       memory: command.memory === false ? undefined : this.options.memory,

@@ -2,7 +2,7 @@ import { userInfo, hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 import { currentServiceTenant } from "@orbit/service-auth";
 import type { OrganizationSkillVersion, OrganizationSkillTransition } from "@orbit/runtime-contracts";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { OrganizationSkillsRepository } from "./organization-skills.repository.js";
 import { OrganizationSkillLifecycleRepository } from "./organization-skill-lifecycle.repository.js";
 import { OrganizationSkillError } from "./organization-skill-package.js";
@@ -11,7 +11,7 @@ import { OrganizationSkillError } from "./organization-skill-package.js";
 export class PlatformSkillsService {
   private readonly skills: OrganizationSkillsRepository;
   private readonly lifecycle: OrganizationSkillLifecycleRepository;
-  constructor(private readonly storage: SopDatabase) {
+  constructor(private readonly storage: WorkflowDatabase) {
     this.skills = new OrganizationSkillsRepository(storage);
     this.lifecycle = new OrganizationSkillLifecycleRepository(storage, this.skills);
   }

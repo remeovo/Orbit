@@ -18,7 +18,7 @@ describe("SaaS identity and shared database boundary", () => {
     expect((await fetch(baseURL + "/api/organization-agents", { headers })).status).toBe(200);
     expect((await fetch(baseURL + "/api/organization-model-connections", { headers })).status).toBe(200);
     expect((await fetch(baseURL + "/api/organization-skills", { headers })).status).toBe(403);
-    expect((await fetch(baseURL + "/api/sops", { headers })).status).toBe(403);
+    expect((await fetch(baseURL + "/api/workflows", { headers })).status).toBe(403);
 
     state.subject = "user-2";
     const second = await login(baseURL, issuer);
@@ -119,7 +119,8 @@ describe("SaaS identity and shared database boundary", () => {
       await page.getByRole("button", { name: "Agent 配置", exact: true }).click();
       await page.getByLabel("Agent 名称").fill("销售分析");
       await page.getByLabel("Agent 职责").fill("生成销售报表");
-      await page.getByLabel("模型连接").selectOption({ label: "个人模型 · 修订 1" });
+      await page.locator('button[aria-label="模型连接"]').click();
+      await page.getByRole("option", { name: "个人模型 · 修订 1", exact: true }).click();
       await page.getByRole("button", { name: "保存 Agent 草稿" }).click();
       await page.getByRole("button", { name: "发布 Agent 版本" }).click();
       await page.getByText(/发布 v1/).waitFor();
@@ -245,12 +246,17 @@ describe("SaaS identity and shared database boundary", () => {
     const switched = await authorized("/api/profile");
     expect(await switched.json()).toMatchObject({ profile: { displayName: "本地用户" } });
     expect((await write("/api/profile", "PUT", { displayName: "Beta" }, { Origin: "https://evil.example" })).status).toBe(403);
-    for (const path of ["/api/agent-builder/catalog", "/api/agent-builder/sessions", "/api/sessions", "/api/sops", "/api/sops/validations", "/api/skills", "/api/workflow-runs/run/events", "/api/events/stream", "/api/audit/events", "/api/profile/", "/api/%70rofile"]) {
+    for (const path of ["/api/workbench/capabilities", "/api/workbench/sessions", "/api/workbench/sessions/s/events", "/api/agent-builder/profile", "/api/agent-builder/catalog", "/api/agent-builder/sessions", "/api/agent-builder/sessions/s/turns/t", "/api/sessions", "/api/workflows", "/api/workflows/validations", "/api/skills", "/api/workflow-runs/run/events", "/api/events/stream", "/api/audit/events", "/api/profile/", "/api/%70rofile"]) {
       const response = await authorized(path);
       expect(response.status, path).toBe(403);
       expect(await response.json()).toMatchObject({ error: { code: "SAAS_CAPABILITY_NOT_ISOLATED" } });
     }
+    expect((await write("/api/workbench/sessions/s/messages", "POST", { turnId: "t", revision: 0, message: "x" })).status).toBe(403);
+    expect((await write("/api/workbench/internal/tools", "POST", {})).status).toBe(403);
+    expect((await write("/api/agent-builder/sessions/s/plan/undo", "POST", {})).status).toBe(403);
+    expect((await write("/api/agent-builder/sessions/s/profile", "POST", {})).status).toBe(403);
     expect((await write("/api/agent-builder/sessions", "POST", { modelId: "qa" })).status).toBe(403);
+    expect((await write("/api/agent-builder/sessions/s/turns/t/cancel", "POST", {})).status).toBe(403);
     expect(state.upstreamHits).toBe(0);
   }, 15_000);
 

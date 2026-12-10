@@ -52,7 +52,7 @@ JSON 请求体不接受压缩，返回 415，避免压缩体绕过传输体积�
 
 预计步数包括容器自身。例如外层 100 次、内层 100 次、内层一个执行节点，仅执行节点就占 10,000 步，提交时即拒绝。静态预算会按配置的最大次数保守计算，即使实际输入只有一项也可能被拒绝；需要降低配置的最大次数，而非让服务临时放大预算。
 
-[SOP service](../apps/bff/src/sops/sops.service.ts) 在创建、保存、导入、发布及模板写入之前检查，历史数据发布时也重新检查。v1 导入在迁移前后都检查，避免迁移生成更大的 v2 内容。[Workflow service](../apps/bff/src/workflow-runs/workflow-runs.service.ts) 在收集 Agent 依赖和访问上游前检查，审批也不能把数组或 `null` 静默替换成空对象。
+[Workflow service](../apps/bff/src/workflows/workflows.service.ts) 在创建、保存、导入、发布及模板写入之前检查，历史数据发布时也重新检查。导入仅接受 Workflow v2。[Workflow service](../apps/bff/src/workflow-runs/workflow-runs.service.ts) 在收集 Agent 依赖和访问上游前检查，审批也不能把数组或 `null` 静默替换成空对象。
 
 [Agent Adapter](../apps/agent-cli/src/mastra/adapters/workflow-runtime-adapter.ts) 在创建运行前再次检查输入和定义，不能因为调用绕过 BFF 就失去限制。[共享编译器](../packages/workflow-core/src/compiler/compile.ts) 在归一化和递归校验前检查定义与依赖；既有语义、能力和资源估算校验继续保留。
 
@@ -134,7 +134,7 @@ HTTP 启动接受后才发生的输出超限体现为 **运行状态 failed**，
 ## 验证入口
 
 - [共享预算测试](../packages/workflow-core/test/unit/validation/resource-limits.test.ts)：UTF-8、精确字节边界、深嵌套、循环 JSON、总节点、乘积步数和依赖展开。
-- [SOP 写入回归](../apps/bff/test/unit/sops/sops-resource-limits.test.ts)：超限不写入，历史数据发布重新检查。
+- [Workflow 写入回归](../apps/bff/test/unit/workflows/workflows-resource-limits.test.ts)：超限不写入，历史数据发布重新检查。
 - [Workflow 代理回归](../apps/bff/test/unit/workflow-runs/workflow-runs-resource-limits.test.ts)：输入/审批超限及递归依赖不访问 Agent。
 - [BFF HTTP smoke](../apps/bff/test/smoke/workflow-resource-limits-api.test.ts)：真实服务接收超大、chunked、压缩请求，随后仍可正常创建与查询。
 - [Agent Runtime 回归](../apps/agent-cli/test/unit/mastra/adapters/workflow-runtime-adapter.test.ts)与[Agent HTTP smoke](../apps/agent-cli/test/smoke/nest-host-compatibility.test.ts)：直接入口拒绝及拒绝后恢复。

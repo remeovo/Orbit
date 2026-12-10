@@ -387,6 +387,7 @@ export function useChat(
     startNewChat,
     selectSession,
     pinSession,
+    sessionMetadata,
     removeSession,
     notice,
     stop: () => request.current?.abort(),

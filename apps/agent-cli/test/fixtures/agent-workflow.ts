@@ -1,6 +1,6 @@
 import { builtinNodeRegistry, type AgentVersion, type WorkflowDraft } from "@orbit/workflow-core";
 
-/** 创建固定版本的串行 Agent SOP，输入沿 result 端口逐步传递。 */
+/** 创建固定版本的串行 Agent WORKFLOW，输入沿 result 端口逐步传递。 */
 export function createAgentTestWorkflow(versions: AgentVersion[], task: string): WorkflowDraft {
   const start = builtinNodeRegistry.get("start")!;
   const agent = builtinNodeRegistry.get("agent")!;
@@ -21,8 +21,8 @@ export function createAgentTestWorkflow(versions: AgentVersion[], task: string):
   };
   return {
     schemaVersion: 2,
-    id: "multi-model-sop",
-    name: "Multi model SOP",
+    id: "multi-model-workflow",
+    name: "Multi model WORKFLOW",
     summary: "",
     revision: 0,
     createdAt: 1,

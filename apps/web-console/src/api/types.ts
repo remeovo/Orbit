@@ -43,17 +43,16 @@ export type HealthStatus = {
   agentStatus: string;
 };
 
-/** BFF 返回的不可变 SOP 版本摘要。 */
-export type SopVersionSummary = Omit<WorkflowVersion, "nodes" | "edges"> & {
+/** BFF 返回的不可变 Workflow 版本摘要。 */
+export type WorkflowVersionSummary = Omit<WorkflowVersion, "nodes" | "edges"> & {
   nodeCount: number;
   edgeCount: number;
 };
 
-/** SOP 导入预检结果。 */
-export type SopImportPreview = {
+/** Workflow 导入预检结果。 */
+export type WorkflowImportPreview = {
   draft: WorkflowDraft;
   diagnostics: WorkflowDiagnostic[];
-  migrated: boolean;
   publishable: boolean;
 };
 

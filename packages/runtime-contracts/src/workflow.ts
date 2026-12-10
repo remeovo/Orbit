@@ -12,7 +12,7 @@ import type { RuntimeBinding } from "./common.js";
 /** Workflow Runtime 接受的权威产品定义。 */
 export type WorkflowExecutionDefinition = WorkflowDraft | WorkflowVersion;
 
-/** 启动一次 SOP Workflow run。 */
+/** 启动一次 Workflow 运行。 */
 export type StartWorkflowRunCommand = {
   runId?: string;
   workflow: WorkflowExecutionDefinition;
@@ -75,7 +75,7 @@ export type WorkflowRuntimeCapabilities = {
   stageE?: WorkflowStageECapabilityRegistry;
 };
 
-/** SOP 执行的框架无关端口。 */
+/** Workflow 执行的框架无关端口。 */
 export interface WorkflowRuntimePort {
   capabilities(): Promise<WorkflowRuntimeCapabilities>;
   start(command: StartWorkflowRunCommand): Promise<WorkflowRunSnapshot>;

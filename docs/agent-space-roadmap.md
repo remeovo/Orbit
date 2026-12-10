@@ -1,6 +1,6 @@
 # Orbit Agent 空间开发路线图
 
-更新于 2026-12-10。当前工作分支为 `codex/agent-space`。阶段 1 和阶段 2 已完成本地验收。下一步先对齐主工作台的会话与数据库契约，再接通空间内的文件和运行入口。
+更新于 2026-12-10。当前工作分支为 `codex/agent-space`。阶段 1 至 3 已通过本地验证。下一步接通空间内的文件和运行入口。
 
 ## 产品目标
 
@@ -26,18 +26,18 @@ flowchart LR
 | --- | --- | --- |
 | 1. 个人空间与 CSV 执行基础 | 已通过本地隔离环境验收 | 无组织账号可登录、自配模型、发布可绑定的 Agent。验证成员 RBAC、跨空间隔离、CSV 汇总和环比、报表复用、删除审批与恢复。提交 `2a1413d2`、`b509271c`。 |
 | 2. 工作区目录与对话归属 | 已通过本地验收 | 在 BeUI 中创建目录、发起空间对话、从「最近」移入。验证刷新恢复、同空间与跨空间草稿和消息隔离、流式生成及停止后的切换。 |
-| 3. 接入统一主会话 | 下一步 | 主会话支持可选的空间归属。目录、历史、归属操作统一读取主会话。验证旧数据与 SQLite 升级。 |
-| 4. 接通空间资料与单次运行 | 待开发 | 在空间内上传或选用 CSV，通过 Orbit 发起一次业务 Agent 运行，显示可追踪的状态与可下载的报表，并在另一条空间对话复用。 |
+| 3. 接入统一主会话 | 已通过本地验证 | 主会话支持可选的空间归属。目录、历史、归属操作统一读取主会话。验证旧数据与 SQLite 升级。 |
+| 4. 接通空间资料与单次运行 | 下一步 | 在空间内上传或选用 CSV，通过 Orbit 发起一次业务 Agent 运行，显示可追踪的状态与可下载的报表，并在另一条空间对话复用。 |
 | 5. 个人协作与综合验收 | 待联调 | 验证个人身份、成员角色、撤权、删除与恢复、重复请求、取消与重启，以及本地到个人账号入口的完整链路。 |
 | 6. 目标环境与后续能力 | 对外前验收，扩展另排 | 在目标 Linux 验证 `runsc` 和真实模型供应商。组织空间和 Workflow 在个人空间闭环后推进。 |
 
 ## 阶段 3 · 接入统一主会话
 
-- 主助手的创建、列表、历史、事件和生命周期已由 `/api/workbench/sessions` 提供。为主会话摘要和创建请求加入可空的 `workspaceId`，按会话修订更新归属，并在事务中校验目标空间及活动回合。目录同时展示主会话和现有 `/api/sessions` 对话。已有对话沿用原 ID、历史和 `/api/local-agent-spaces` 的归属记录。 [当前会话归属服务](../apps/bff/src/agent-spaces/local-space-conversations.service.ts) · [侧栏实现](../apps/web-console/src/features/agent-spaces/SpaceConversationTree.tsx)
-- 两条分支默认都打开 `workflows.sqlite`。Agent 空间在 `18`、`19` 创建空间和旧会话归属表，主工作台在同号迁移创建主会话和操作表，当前版本是 `20`。联调先验证数据库副本，通过实际表结构识别两种旧库，再用新的版本号补齐缺失表。用空库、Agent 空间旧库和主工作台旧库分别验证升级、重启和备份检查，核对已有回合、操作、会话归属、文件与产物。 [Agent 空间数据库](../apps/bff/src/storage/sop-database.ts)
+- 主助手的创建、列表、历史、事件和生命周期已由 `/api/workbench/sessions` 提供。主会话摘要和创建请求支持可空的 `workspaceId`。`PATCH /api/workbench/sessions/:id/workspace` 按会话修订更新归属，并在事务中校验目标空间及活动回合。目录同时展示主会话和现有 `/api/sessions` 对话。已有对话沿用原 ID、历史和 `/api/local-agent-spaces` 的归属记录。 [当前会话归属服务](../apps/bff/src/agent-spaces/local-space-conversations.service.ts) · [侧栏实现](../apps/web-console/src/features/agent-spaces/SpaceConversationTree.tsx)
+- 两条分支默认都打开 `workflows.sqlite`。Agent 空间和主工作台旧库分别使用了不同含义的 `18`、`19`。迁移 `21` 按表结构识别旧库，升级旧 SOP 表名并补齐缺失的表。隔离库通过空库初始化、两种旧库升级、重启和备份恢复测试，保留已有回合、操作、会话归属、文件与产物。 [数据库迁移](../apps/bff/src/storage/migrations/workspace-integration.ts)
 - 主 Agent 模块化负责工具装配、内部委派、回合和取消。空间负责会话归属、角色、文件授权与产物。联调时沿用主工作台的调用上下文和回执，BFF 根据可信会话取当前空间，重新校验传入的资源引用。当前主助手在另一分支以本地模式为验收范围，个人账号入口的接入在阶段 5 验证。
 
-**验收。** 从目录新建与全局新建各一条。把全局对话移入，核对原 ID 和消息。用同一工作区的两条对话、另一工作区的一条对话复验草稿、消息、生成与停止提示的隔离，刷新后恢复选中位置。旧对话也可打开。
+**本地验证。** Chrome 从目录和全局分别创建主会话，把全局对话移入后核对原 ID 和消息。用同一工作区的两条对话、另一工作区的一条对话验证草稿、消息、生成锁和停止提示的隔离，刷新后恢复选中位置。生成期间刷新会继续读取同一回合，测试确认模型请求只发送一次，并可在刷新后停止。旧对话可打开，翻页后打开旧会话继续保留已加载的目录条目。浏览器使用测试模型响应，Mastra 原生委派另通过真实本地 BFF 和 Runtime 的 HTTP 回归。
 
 ## 阶段 4 · 从对话运行 CSV 并保存报表
 
@@ -60,12 +60,12 @@ flowchart LR
 
 ## 本地复验入口
 
-状态复测使用真实 Chrome 或 Ego、实际本机 BFF 与 Mastra Runtime、本地模型协议测试服务。已验证同空间和跨空间草稿、消息及选中项隔离，生成期间锁定切换，停止提示局限在当前对话。个人协作与 CSV 在原版个人空间分别验收，和统一主会话的端到端联调仍在阶段 3–5。
+状态复测使用真实 Chrome 或 Ego、实际本机 BFF 与 Mastra Runtime、本地模型协议测试服务。已验证同空间和跨空间草稿、消息及选中项隔离，生成期间锁定切换，停止提示局限在当前对话。个人协作与 CSV 在原版个人空间分别验收，从统一主会话运行 CSV 和复用产物安排在阶段 4，个人账号入口在阶段 5 验证。
 
 ```bash
 pnpm build
 pnpm --filter agent-web-console test
-pnpm --filter agent-bff test test/smoke/server.test.ts test/smoke/agent-space-members.test.ts test/unit/storage/sop-database.test.ts
+pnpm --filter agent-bff test test/smoke/server.test.ts test/smoke/agent-space-members.test.ts test/unit/storage/workflow-database.test.ts
 pnpm --filter agent-runtime test test/unit/service-api test/smoke/nest-host-compatibility.test.ts
 ```
 

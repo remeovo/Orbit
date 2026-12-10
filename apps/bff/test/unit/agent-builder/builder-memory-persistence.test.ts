@@ -1,5 +1,6 @@
+import { builderProfile } from "../../fixtures/builder-profile.js";
 import { AgentProfileRepository } from "../../../src/agents/agent-profile.repository.js";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,12 +24,12 @@ it("摘要和完整历史一起持久化，重开后只转发未覆盖消息，�
     const shouldSummarize = !input.memory && input.history.length >= 16;
     const memory = shouldSummarize ? { revision: 1, basedOnSessionRevision: input.sessionRevision, coveredThroughMessageId: input.history[7]!.id, summary: "保留 Orbit", confirmedConstraints: [{ text: "保留 Orbit", sourceMessageId: input.history[0]!.id }], openQuestions: [] } : input.memory;
     const included = shouldSummarize ? input.history.slice(8) : input.history;
-    const result = { text: "已记录", plan: input.plan, operations: [], skillVersion: "v1", memory, contextSnapshot: { sessionRevision: input.sessionRevision, memoryRevision: memory?.revision ?? 0, coveredThroughMessageId: memory?.coveredThroughMessageId, includedMessageIds: included.map(m => m.id), estimatedInputTokens: 300, inputBudgetTokens: 9856, contextWindowTokens: 16000, outputReserveTokens: 2048, toolReserveTokens: 4096, estimator: "tokenx-1.3-margin-20pct", summaryCalls: shouldSummarize ? 1 : 0 } };
+    const result = { text: "已记录", plan: input.plan, operations: [], profile: builderProfile, skillVersion: "agent-authoring@1.1.0", memory, contextSnapshot: { sessionRevision: input.sessionRevision, memoryRevision: memory?.revision ?? 0, coveredThroughMessageId: memory?.coveredThroughMessageId, includedMessageIds: included.map(m => m.id), estimatedInputTokens: 300, inputBudgetTokens: 9856, contextWindowTokens: 16000, outputReserveTokens: 2048, toolReserveTokens: 4096, estimator: "tokenx-1.3-margin-20pct", summaryCalls: shouldSummarize ? 1 : 0 } };
     if (cancel) controller.abort();
-    return new Response(JSON.stringify(fail ? { type: "error", message: "摘要失败" } : { type: "result", result }) + "\n");
+    return new Response(JSON.stringify({ type: "profile", profile: builderProfile }) + "\n" + JSON.stringify(fail ? { type: "error", message: "摘要失败" } : { type: "result", result }) + "\n");
   } });
   const skills = { listSkills: async () => [] };
-  const database = new SopDatabase({ sopDatabasePath: ":memory:" });
+  const database = new WorkflowDatabase({ workflowDatabasePath: ":memory:" });
   const make = () => new AgentBuilderService(store, new AgentProfileService(new AgentProfileRepository(store, database), skills), skills, proxy);
   try {
     let service = make(), session = await service.create({ modelId: "qa" });
@@ -43,10 +44,15 @@ it("摘要和完整历史一起持久化，重开后只转发未覆盖消息，�
     session = await service.get(session.id);expect(session.memory?.confirmedConstraints[0]?.text).toBe("保留 Orbit");
     await send("继续调整", "t9");expect(inputs.at(-1)?.history).toHaveLength(10);
     expect(inputs.at(-1)?.history[0]?.id).toBe("t4");expect(session.messages).toHaveLength(20);
-    const saved: AgentBuilderSession = structuredClone(session);
+    const saved: AgentBuilderSession = structuredClone(await service.get(session.id));
     fail = true;await expect(send("失败重试", "failed")).rejects.toThrow("摘要失败");
-    expect(await service.get(session.id)).toEqual(saved);
+    const { turns: _turnsAfterFailure, ...afterFailure } = await service.get(session.id);
+    const { turns: _turnsBefore, ...before } = saved;
+    expect(afterFailure).toEqual(before);
+    expect(await service.getTurn(session.id, "failed")).toMatchObject({ status: "failed" });
     fail = false;cancel = true;await expect(send("取消", "cancelled")).rejects.toThrow();
-    expect(await service.get(session.id)).toEqual(saved);
+    const { turns: _turnsAfterCancel, ...afterCancel } = await service.get(session.id);
+    expect(afterCancel).toEqual(before);
+    expect(await service.getTurn(session.id, "cancelled")).toMatchObject({ status: "cancelled" });
   } finally { database.onModuleDestroy();store.onModuleDestroy();await rm(root, { recursive: true, force: true }); }
 });

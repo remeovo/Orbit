@@ -3,7 +3,7 @@ import type { AgentSpace, AgentSpaceBinding, AgentSpaceMember } from "@orbit/run
 import { runWithTenant } from "../identity/tenant-context.js";
 import { personalTenantId } from "../identity/organization-claims.js";
 import { AGENT_VERSION_REPOSITORY, type AgentVersionRepository } from "../agents/agent-version.repository.js";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { AgentSpaceAccess, AgentSpaceError } from "./agent-space-access.js";
 import { spaceText } from "./agent-space-input.js";
 import { createAgentSpace } from "./agent-space-catalog.js";
@@ -13,7 +13,7 @@ import { AgentSpaceRuns } from "./agent-space-runs.js";
 /** 个人空间、成员和固定发布版本的管理规则。 */
 @Injectable()
 export class AgentSpacesService {
-  constructor(@Inject(SopDatabase) private readonly storage: SopDatabase,
+  constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase,
     @Inject(AGENT_VERSION_REPOSITORY) private readonly versions: AgentVersionRepository,
     @Inject(AgentSpaceAccess) private readonly access: AgentSpaceAccess,
     @Inject(AgentSpaceFiles) private readonly files: AgentSpaceFiles,

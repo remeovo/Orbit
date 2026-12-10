@@ -1,3 +1,4 @@
+import { buildWorkflowFixture } from "../../fixtures/workflow-draft.js";
 import { describe, expect, it } from "vitest";
 import { builtinNodeRegistry } from "../../../src/registry/builtins.js";
 import {
@@ -7,11 +8,10 @@ import {
   isVariableRefAvailable,
 } from "../../../src/variables/scope.js";
 import { validateWorkflowDraft } from "../../../src/validation/publish.js";
-import { migrateSopDraftV1 } from "../../../src/migration/v1.js";
 
 describe("getAvailableVariables", () => {
   it("只暴露目标节点上游输出和显式环境目录", () => {
-    const draft = migrateSopDraftV1({ id: "d", name: "d", summary: "", updatedAt: 1, nodes: [{ id: "s", type: "start", label: "S", position: { x: 0, y: 0 } }, { id: "a", type: "process", label: "A", position: { x: 0, y: 1 } }, { id: "b", type: "process", label: "B", position: { x: 0, y: 2 } }], edges: [{ id: "sa", source: "s", target: "a" }] });
+    const draft = buildWorkflowFixture({ id: "d", name: "d", summary: "", updatedAt: 1, nodes: [{ id: "s", type: "start", label: "S", position: { x: 0, y: 0 } }, { id: "a", type: "template", label: "A", position: { x: 0, y: 1 } }, { id: "b", type: "template", label: "B", position: { x: 0, y: 2 } }], edges: [{ id: "sa", source: "s", target: "a" }] });
     const variables = getAvailableVariables(draft, "a", { environment: [{ key: "REGION", dataType: "string" }] });
     expect(variables.some((item) => item.id.startsWith("node-output:s:"))).toBe(true);
     expect(variables.some((item) => item.id.startsWith("node-output:b:"))).toBe(false);
@@ -97,7 +97,7 @@ describe("getAvailableVariables", () => {
 });
 
 it("Agent 输出按 schema 展开字段，发布校验拒绝不存在的字段路径", () => {
-  const draft = migrateSopDraftV1({ id: "d", name: "d", summary: "", updatedAt: 1, nodes: [{ id: "s", type: "start", label: "S", position: { x: 0, y: 0 } }, { id: "a", type: "process", label: "A", position: { x: 0, y: 1 } }, { id: "b", type: "process", label: "B", position: { x: 0, y: 2 } }], edges: [{ id: "sa", source: "s", target: "a" }, { id: "ab", source: "a", target: "b" }] });
+  const draft = buildWorkflowFixture({ id: "d", name: "d", summary: "", updatedAt: 1, nodes: [{ id: "s", type: "start", label: "S", position: { x: 0, y: 0 } }, { id: "a", type: "template", label: "A", position: { x: 0, y: 1 } }, { id: "b", type: "template", label: "B", position: { x: 0, y: 2 } }], edges: [{ id: "sa", source: "s", target: "a" }, { id: "ab", source: "a", target: "b" }] });
   const definition = builtinNodeRegistry.get("agent")!;
   const config = { ...definition.createDefaultConfig(), outputSchema: { type: "object", properties: { text: { type: "string" }, meta: { type: "object", properties: { score: { type: "number" } } } } } };
   draft.nodes[1] = { kind: "builtin", type: "agent", id: "a", version: 1, label: "翻译", position: { x: 0, y: 1 }, config, ports: definition.createPorts(config) };

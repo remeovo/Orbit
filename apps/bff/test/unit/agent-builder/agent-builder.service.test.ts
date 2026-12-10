@@ -1,5 +1,5 @@
 import { AgentProfileRepository } from "../../../src/agents/agent-profile.repository.js";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,7 @@ async function fixture() {
   const store = new LocalStoreService({ filePath: join(root, "state.json") });
   cleanup.push(async () => { store.onModuleDestroy(); await rm(root, { recursive: true, force: true }); });
   const skills = { listSkills: vi.fn<() => Promise<SkillRegistryItem[]>>(async () => []) };
-  const database = new SopDatabase({ sopDatabasePath: ":memory:" });
+  const database = new WorkflowDatabase({ workflowDatabasePath: ":memory:" });
   cleanup.push(async () => { database.onModuleDestroy(); });
   const agents = new AgentProfileService(new AgentProfileRepository(store, database), skills);
   const service = new AgentBuilderService(store, agents, skills);

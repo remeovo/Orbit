@@ -42,7 +42,7 @@ describe("本机模型目录与 SaaS 身份边界", () => {
     writeFileSync(join(root, "connections.json"), "broken-private-store");
     runWithServiceTenant(tenant, () => {
       for (const operation of [
-        () => catalog.listConnections(), () => catalog.createConnection(input),
+        () => catalog.listConnections(), () => catalog.describe(saved.reference), () => catalog.createConnection(input),
         () => catalog.updateConnection(saved.id, { ...input, reference: saved.reference }),
         () => catalog.deleteConnection(saved.id, { reference: saved.reference }),
         () => catalog.restoreConnection(saved.id, { reference: saved.reference }),

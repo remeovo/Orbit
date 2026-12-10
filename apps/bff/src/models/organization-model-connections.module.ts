@@ -1,5 +1,5 @@
 import { Module, type DynamicModule } from "@nestjs/common";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { OrganizationOperationsService } from "../identity/organization-operations.service.js";
 import { OpenBaoModelCredentials } from "./openbao-model-credentials.js";
 import { OrganizationModelConnectionError } from "./organization-model-connection-input.js";
@@ -25,8 +25,8 @@ export class OrganizationModelConnectionsModule {
     return {
       module: OrganizationModelConnectionsModule, imports: [database], controllers: [OrganizationModelConnectionsController],
       providers: [OrganizationOperationsService, OrganizationModelConnectionsRepository, {
-        provide: ModelInvocationsService, inject: [SopDatabase, OrganizationModelConnectionsRepository],
-        useFactory: (storage: SopDatabase, models: OrganizationModelConnectionsRepository) => new ModelInvocationsService(storage, models),
+        provide: ModelInvocationsService, inject: [WorkflowDatabase, OrganizationModelConnectionsRepository],
+        useFactory: (storage: WorkflowDatabase, models: OrganizationModelConnectionsRepository) => new ModelInvocationsService(storage, models),
       }, {
         provide: OrganizationModelConnectionsService, inject: [OrganizationModelConnectionsRepository, OrganizationOperationsService],
         useFactory: (repository: OrganizationModelConnectionsRepository, operations: OrganizationOperationsService) =>

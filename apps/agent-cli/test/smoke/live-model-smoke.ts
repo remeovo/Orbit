@@ -152,26 +152,26 @@ try {
         persistenceEnabled: false,
       });
       const startedAt = Date.now();
-      const sop = await workflow.start({
+      const workflow = await workflow.start({
         workflow: createAgentTestWorkflow(versions, "Return JSON"),
         agentDependencies: versions,
         mode: "draft",
         requestContext: { ownerId: "isolated-test" },
       });
       const timeout = setTimeout(() => {
-        void workflow.cancel(sop.id);
+        void workflow.cancel(workflow.id);
       }, 60_000);
       try {
-        for await (const event of workflow.events({ runId: sop.id }))
+        for await (const event of workflow.events({ runId: workflow.id }))
           if (event.type === "run.status" && isTerminalWorkflowRunStatus(event.status)) break;
-        const result = await workflow.get(sop.id);
+        const result = await workflow.get(workflow.id);
         const valid =
           result?.status === "succeeded" &&
           JSON.stringify(result.output) === '{"result":{"text":"adapter-ok"}}';
         console.log(
           JSON.stringify({
             modelId,
-            test: "three-agent-sop",
+            test: "three-agent-workflow",
             status: valid ? "passed" : "failed",
             elapsedMs: Date.now() - startedAt,
             output: result?.output,

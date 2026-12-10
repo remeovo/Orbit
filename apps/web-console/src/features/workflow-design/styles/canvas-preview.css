@@ -776,12 +776,12 @@
   background: var(--wc-blue);
   box-shadow: 0 0 0 7px color-mix(in srgb, var(--wc-blue) 18%, transparent);
 }
-.workflow-lab .sop-align-line {
+.workflow-lab .workflow-align-line {
   stroke: var(--wc-blue);
   stroke-width: 1;
   stroke-dasharray: 4 3;
 }
-.workflow-lab .sop-align-lock {
+.workflow-lab .workflow-align-lock {
   fill: var(--wc-bg);
   stroke: var(--wc-blue);
   stroke-width: 1;

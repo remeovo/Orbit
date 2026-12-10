@@ -1,0 +1,121 @@
+# Orbit 主 Agent 模块化路线图
+
+更新于 2026-12-09。阶段 1、2 已完成。下一阶段迁移 Workflow 设计子 Agent 的 Mastra 原生委派。首页主对话、两类专业设计、Agent 独立试跑、Workflow 运行和 Skill 导入已有本地验收，作为本轮迁移基线。[现有能力及入口](workbench-capability-coverage.md) · [既有实现与验收记录](workbench-assistant-roadmap.md)
+
+## 目标架构
+
+首页主 Agent 可以配置 Agent、挑选业务 Agent 搭建 Workflow、回答本人账号问题，并调用各 Tab 已注册的产品操作。Agent、Workflow、Skill、账号与设置作为可独立接入的模块，在现有 BFF 和 Agent Runtime 内装配。
+
+| 层 | 职责 |
+| --- | --- |
+| 主 Agent | 理解需求、追问、选择工具或委派专业子 Agent，汇总实际结果 |
+| Mastra 专业子 Agent | 通过 `agents` 注册。配置子 Agent 设计 Agent，流程设计子 Agent 规划角色、节点与数据绑定。各自拥有职责、上下文和工具集合 |
+| BFF | 管理用户身份、授权、主任务与设计会话、资源修订和操作记录，调用各领域服务 |
+| 业务 Agent 与 Workflow | Workflow 节点绑定固定的 `AgentVersion`，由 Mastra Workflow 按图运行。用户可在 Agent 页试跑和管理版本 |
+| Web | 首页展示进度、方案、错误和资源入口。各 Tab 使用相同的领域服务，提供查看和细调入口 |
+
+例如用户说「把这份 Workflow 导入，加一个术语翻译步骤」。主 Agent 先调用导入预览，再委派流程设计子 Agent。已有合适的翻译 Agent 固定版本时直接复用。缺角色时委派配置子 Agent，保存卡片并独立试跑，通过后固定版本并绑定。用户在首页继续调整，也可以打开画布查看草稿。
+
+## 统一接入协议
+
+| 契约 | 模块提供什么 | 平台负责什么 |
+| --- | --- | --- |
+| 工具注册 | 稳定工具 ID、用途说明、输入 Schema、读写类型、操作权限及处理器 | 共享契约定义工具。BFF 在装配时注册处理器，Runtime 使用当前可用的工具描述 |
+| 子 Agent 注册 | 稳定 ID、委派说明、允许工具与结构化结果约定 | Runtime 组装 Mastra `agents`。BFF 保存 `taskId` 与 `designSessionId` 的对应关系 |
+| 调用上下文 | 按需读取当前用户、会话、任务、资源修订与取消信号 | 服务端从可信会话取得身份并校验资源归属。父回合预算约束主助手、子 Agent 与摘要 |
+| 工具结果 | 结构化数据、错误码、资源引用或运行 ID | BFF 使用现有 `WorkbenchOperation` 记录状态和结果。Web 根据资源类型打开对应 Tab |
+| 委派结果 | 方案引用和修订、待确认问题、缺失角色或明确失败 | 主 Agent 根据真实状态决定继续追问或执行下一步。设计、保存、试跑、发布分别记录 |
+
+首版采用代码装配。共享契约放在 `packages/runtime-contracts`，BFF 处理器归各领域，Mastra 配置与钩子留在 `apps/agent-cli`。模块接入时显式声明依赖。流程缺少角色时，由主 Agent 通过任务引用协调，流程模块只消费 Agent 的配置、验证和固定版本结果。
+
+## 交付顺序
+
+| 阶段 | 可交付结果 | 依赖 |
+| --- | --- | --- |
+| 1. 模块注册（已完成） | 已有 Agent、Workflow、Skill 和模型工具通过注册执行 | 当前主助手闭环 |
+| 2. 原生配置子 Agent（已完成） | 首页可通过 Mastra 原生委派完成多轮配置、保存和试跑 | 阶段 1 |
+| 3. 原生 Workflow 设计子 Agent | 首页可通过原生委派复用或补齐角色，保存并执行 Workflow | 阶段 2 |
+| 4. 账号与个人设置 | 首页可查当前账号资料、读偏好、更新允许的字段 | 阶段 1，可与阶段 2、3 并行 |
+| 5. Workflow 附件与导入 | 首页可上传、预览、导入草稿，并打开画布或继续设计 | 导入依赖阶段 1，续接原生设计依赖阶段 3 |
+| 6. 扩展与综合验收 | 模块可装配和停用，验证跨模块任务及各 Tab 操作覆盖 | 阶段 1–5 |
+
+### 1. 建立模块注册
+
+- [x] 从现有工具目录提取各模块定义，保留现有工具 ID、参数和回执格式。按注册表匹配处理器，启动时检查重复 ID、缺少处理器和缺失依赖。
+- [x] 将会话授权、回合预算、操作幂等、结果待核对和记录保留在公共执行入口。模块处理器负责领域校验并调用现有服务。
+- [x] 将工具的可用范围用于 Runtime 组装及 BFF 调用校验。已有操作历史按原工具 ID 可读。
+
+**验收。** 已有 Agent 查询、保存与试跑，Workflow 查询与运行，Skill 导入与绑定均从注册入口执行。重复操作只写一次，未知或未启用能力被拒绝，流程操作结果仍可从首页跳转。
+
+装配时通过 `WorkbenchModule` 绑定各领域工具，BFF 随回合发送已注册的 `toolIds`。Runtime 只加载名单中的共享工具定义，BFF 回调使用同一份注册表。BFF 和 Runtime 上线时需一并更新，以匹配内部回合契约。
+
+[共享工具契约](../packages/runtime-contracts/src/workbench-tools.ts) · [注册表](../apps/bff/src/workbench/workbench-tool-registry.ts) · [公共操作入口](../apps/bff/src/workbench/workbench-operations.service.ts) · [现有操作回归](../apps/bff/test/unit/workbench/workbench-operations.test.ts)
+
+### 2. 迁移配置子 Agent
+
+- [x] 先在锁定的 Mastra 版本证明 `agents` 注册、委派开始与完成钩子、上下文过滤和取消传播。用一次真实委派测清事件顺序、每次模型调用的用量以及结构化结果如何回到主回合。
+- [x] 把配置子 Agent 注册到主 Agent。委派开始时由 BFF 建立或续接设计会话，校验其归属与当前修订；子 Agent 使用设计会话和本轮需求，沿用已验收的配置方法与 Skill 版本。
+- [x] 子 Agent 的进度、问题和方案修订映射到现有任务及设计抽屉。将委派工具纳入 Runtime 的工具检查和父回合预算，验证停止操作能取消活动子任务。
+- [x] 原生链路通过后，将首页配置任务切到原生委派。过往任务可继续使用原 `taskId` 和 `designSessionId`。手动配置页和独立配置入口继续使用领域服务。
+
+**验收。** 分别用术语翻译、行动项提取完成多轮配置。第二轮只改指定偏好，刷新后接续原方案，保存后试跑输出体现新偏好。验证并发修改冲突、取消、预算耗尽和服务重启后的可恢复状态，同时检查重复提交只生成一张卡片。框架约束通过实测确认后才切换入口。
+
+首页通过 Mastra `agents` 注册 `agent-builder`。Mastra 委派适配器只提交任务目标和目标 ID，经现有 `design_agent` 回调进入 BFF。BFF 继续使用已有设计会话、修订校验、版本、预算、进度与操作记录。子 Agent Context 从设计会话构建，主会话的消息由委派钩子过滤。停止回合时取消信号传递到实际子模型请求。
+
+DeepSeek Flash 完成术语翻译和行动项提取两个独立用例，分别通过多轮修改偏好、保存和独立试跑。初次验收发现模型偶尔提交无效委派参数、重复读取方案而耗尽上下文，以及两场景共享测试进程时触达运行服务预算。已明确委派参数和续接步骤，缩短返回主 Agent 的回执，云端用例各用独立测试进程，复测两项通过。本地专项覆盖刷新续接、预算耗尽、取消、重启、参数错误和修订冲突。[HTTP 集成测试](../apps/agent-cli/test/smoke/workbench-native-delegation-http.test.ts)
+
+追加复验连续运行三批本地 Runtime 专项，每批 23 项通过，另有 37 项 BFF 专项通过。DeepSeek Flash 复测术语翻译和行动项提取，并新增发票字段提取与客服工单分类，四条链路均完成多轮设计、仅修改偏好、保存和独立试跑。四个用例分别使用隔离的服务进程与测试数据。
+
+[主 Agent Runtime](../apps/agent-cli/src/mastra/workbench/workbench-adapter.ts) · [设计任务与父回合预算](../apps/bff/src/workbench/workbench-design-runner.service.ts) · [配置委派真实验收用例](../apps/agent-cli/test/smoke/workbench-delegation-live.test.ts) · [Mastra 子 Agent](https://mastra.ai/docs/agents/supervisor-agents)
+
+### 3. 迁移 Workflow 设计子 Agent
+
+- [ ] 注册流程设计子 Agent，提供组件契约、固定版本目录、方案更新和图校验能力。主 Agent 通过结构化结果读取待确认问题和缺失角色。
+- [ ] 缺角色时创建关联的配置任务。保存卡片后核对试跑输入、状态和配置哈希，再固定并绑定 Agent 版本。角色齐备后回到原 Workflow 设计会话。
+- [ ] 保存时检查最新方案修订及画布冲突。流程草稿与运行结果回到首页，用户可打开现有画布细调。运行参数来自流程公开输入契约。
+
+**验收。** 用已有版本完成串行流程，分别跑通条件两个分支和异构并行汇总；从缺角色开始完成配置、试跑、绑定及运行。核对实际执行的角色、版本和节点输出。验证试跑失败、旧配置及跨会话运行无法用于绑定。
+
+[Workflow 工具](../apps/bff/src/workbench/workbench-workflow-tools.service.ts) · [Workflow 产品链路验收](../apps/agent-cli/test/smoke/workbench-workflow-product.test.ts)
+
+### 4. 接入账号与个人设置
+
+- [ ] 用现有资料与设置服务注册当前账号资料、个人偏好查询及字段更新工具。首批字段以设置页当前可编辑项为准，例如显示名称。账号归属来自当前身份，工具仅返回回答所需字段。
+- [ ] 更新时按用户指定字段提交，由服务端合并和校验。检查资料页与聊天对同一字段的并发修改行为，确保未指定字段保留。回复采用实际保存结果。
+
+**验收。** 在首页查询当前显示名称、修改名称、重新查询，并在个人资料页核对。再从页面改回并由首页读取。验证无效字段与更新失败都能准确反馈。首发验收仍以本地工作台为范围。
+
+[个人资料与设置入口](../apps/bff/src/workspace/workspace.controller.ts) · [产品身份路由](../apps/bff/src/identity/identity-http.ts)
+
+### 5. 接入 Workflow 导入
+
+- [ ] 扩展主会话附件契约，以明确类型识别 Skill 包和 Workflow JSON。BFF 负责会话归属、内容校验和附件有效期，模型读取附件引用与导入摘要。
+- [ ] 复用 Workflow 的导入预览和保存服务。先展示结构校验结果、引用缺失与发布诊断，再按用户请求保存为新草稿。草稿保存和发布可用性以现有领域规则判断。
+- [ ] 返回草稿 ID、修订和画布入口。从导入草稿派生多轮设计时使用最新修订，处理页面修改冲突。相同操作重放时返回已经产生的结果。
+
+**验收。** 上传并预览有效 Workflow，保存后打开画布且能继续调整。验证无效 JSON、错误附件类型、过期与跨会话引用、缺失 Agent 版本和重复导入请求。Skill 附件导入继续通过回归。
+
+[现有附件契约](../packages/runtime-contracts/src/workbench-attachments.ts) · [Workflow 导入 API](../apps/bff/src/workflows/workflows.controller.ts#L54) · [工作台附件测试](../apps/bff/test/smoke/workbench-attachments-api.test.ts)
+
+### 6. 扩展与综合验收
+
+- [ ] 用测试模块验证独立注册，分别接入一个直接工具和一个子 Agent。检查新增能力只需改模块及装配点，停用模块后从能力目录移除，既有模块可继续查询和执行。
+- [ ] 按 Agent、Workflow、Skill、模型和个人设置逐项盘点 Tab 操作。为每项标明对话直达、子 Agent 协助或专用表单承接。需要在专用表单输入凭据的操作由对话返回设置入口。
+- [ ] 综合验证首页导入 Workflow、补齐翻译角色、独立试跑、绑定版本、保存、在画布细调及实际运行。检查刷新和重启后的任务与产物，覆盖正常、失败与取消场景。
+- [ ] 单 Agent、手动画布、普通聊天和产品 CLI 完成既有回归。按真实验收结果更新能力覆盖表和待补的 Tab 操作。
+
+## 验证方式
+
+每阶段交付运行 `pnpm build`、受影响模块的单元测试以及跨服务 smoke。核心链路用不同任务或输入分多批复跑，覆盖本阶段适用的失败、取消、冲突与恢复路径，记录每批结果。验收通过后，为当前阶段单独创建一次 Git 提交，再开始下一阶段。模块注册与主助手改动可用以下命令作为起点。
+
+```bash
+pnpm build
+pnpm --filter @orbit/runtime-contracts test
+pnpm --filter agent-bff test test/unit/workbench test/smoke/workbench-api.test.ts test/smoke/workbench-restart.test.ts
+pnpm --filter agent-runtime test test/unit/mastra/workbench test/smoke/workbench-runtime.test.ts
+pnpm --filter agent-web-console test src/features/workbench
+pnpm check:workflow-boundaries
+pnpm check:structure
+```
+
+原生委派阶段先用本地协议模型验证调用和失败行为，再用可用真实模型完成两类 Agent 配置及串行、条件和并行 Workflow。综合验收补浏览器操作、窄屏布局和刷新恢复。真实模型记录所用模型、输入、版本、运行状态与关键输出，和本地模拟结果分别记载。[现有测试和运行记录](workbench-assistant-roadmap.md)

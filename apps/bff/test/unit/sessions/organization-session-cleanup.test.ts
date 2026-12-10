@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runWithServiceTenant } from "@orbit/service-auth";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { OrganizationSessionsRepository } from "../../../src/sessions/organization-sessions.repository.js";
 import { OrganizationSessionCleanupService } from "../../../src/sessions/organization-session-cleanup.service.js";
 
-const databases: SopDatabase[] = [];
+const databases: WorkflowDatabase[] = [];
 afterEach(() => { vi.restoreAllMocks(); databases.splice(0).forEach((db) => db.onModuleDestroy()); });
 describe("会话保留期和 tombstone 清理", () => {
   it("已过期的会话不可访问，Agent 故障保留清理意图，重建服务可继续完成 Memory 清理", async () => {
-    const db = new SopDatabase({ sopDatabasePath: ":memory:", requireTenantContext: true }); databases.push(db);
+    const db = new WorkflowDatabase({ workflowDatabasePath: ":memory:", requireTenantContext: true }); databases.push(db);
     const repository = new OrganizationSessionsRepository(db);
     db.database.prepare("insert into agent_profiles values(?,?,?,?,?,?,?)").run("issuer", "tenant", "agent", 0, "{}", 1, 1);
     db.database.prepare(`insert into agent_versions(id,agent_profile_id,version,content_hash,name,description,snapshot_json,created_by,release_notes,created_at,issuer,tenant_id)

@@ -28,31 +28,31 @@
 .design-lab .chat-send { background: var(--p-accent); color: var(--p-button-ink); width: 31px; height: 31px; border-radius: 9px; margin-left: auto; flex-shrink: 0; }
 .design-lab .scene-muted { color: var(--p-muted); font-size: 10px; line-height: 1.8; margin-top: 16px; }
 .design-lab .scene-secondary { display: inline-flex; justify-content: center; align-items: center; gap: 9px; background: var(--p-panel); border: 1px solid var(--p-line); padding: 11px 14px; border-radius: 8px; font-size: 11px; }
-.sop-preview-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(220px,.62fr); gap: 20px; }
-.sop-preview-canvas { display: flex; align-items: center; flex-direction: column; border: 1px solid var(--p-line); border-radius: 7px; background: radial-gradient(var(--p-line) 1px,transparent 1px) 0 0 / 15px 15px,var(--p-bg); padding: 18px 22px 30px; }
+.workflow-preview-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(220px,.62fr); gap: 20px; }
+.workflow-preview-canvas { display: flex; align-items: center; flex-direction: column; border: 1px solid var(--p-line); border-radius: 7px; background: radial-gradient(var(--p-line) 1px,transparent 1px) 0 0 / 15px 15px,var(--p-bg); padding: 18px 22px 30px; }
 .canvas-label { display: flex; align-items: center; gap: 8px; width: 100%; color: var(--p-soft); font-size: 10px; margin-bottom: 22px; }
 .canvas-label > span { margin-left: auto; padding: 2px 6px; border-radius: 3px; background: var(--p-panel); font-size: 9px; }
-.sop-trigger { padding: 9px 15px; border-radius: 7px; border: 1px solid var(--p-line); background: var(--p-panel); font-size: 11px; }
-.sop-trigger > span { margin-left: 15px; font-size: 9px; color: var(--p-soft); }
-.sop-step-wrap { width: min(275px,100%); }
-.sop-connector { width: 1px; height: 24px; margin: auto; background: var(--p-line); position: relative; }
-.sop-connector svg { transform: rotate(90deg); position: absolute; bottom: -4px; left: -5px; color: var(--p-soft); }
-.design-lab .sop-preview-node { width: 100%; display: flex; align-items: center; gap: 11px; text-align: left; border: 1px solid var(--p-line); padding: 13px; background: var(--p-panel); border-radius: 6px; }
-.design-lab .sop-preview-node.active { border-color: var(--p-accent); box-shadow: 0 0 0 3px color-mix(in srgb,var(--p-accent) 10%,transparent); }
-.sop-preview-node strong { font-size: 11px; font-weight: 600; }
-.sop-preview-node small { display: block; font-size: 9px; color: var(--p-soft); margin-top: 4px; }
-.sop-preview-node > svg { margin-left: auto; color: var(--p-muted); }
+.workflow-trigger { padding: 9px 15px; border-radius: 7px; border: 1px solid var(--p-line); background: var(--p-panel); font-size: 11px; }
+.workflow-trigger > span { margin-left: 15px; font-size: 9px; color: var(--p-soft); }
+.workflow-step-wrap { width: min(275px,100%); }
+.workflow-connector { width: 1px; height: 24px; margin: auto; background: var(--p-line); position: relative; }
+.workflow-connector svg { transform: rotate(90deg); position: absolute; bottom: -4px; left: -5px; color: var(--p-soft); }
+.design-lab .workflow-preview-node { width: 100%; display: flex; align-items: center; gap: 11px; text-align: left; border: 1px solid var(--p-line); padding: 13px; background: var(--p-panel); border-radius: 6px; }
+.design-lab .workflow-preview-node.active { border-color: var(--p-accent); box-shadow: 0 0 0 3px color-mix(in srgb,var(--p-accent) 10%,transparent); }
+.workflow-preview-node strong { font-size: 11px; font-weight: 600; }
+.workflow-preview-node small { display: block; font-size: 9px; color: var(--p-soft); margin-top: 4px; }
+.workflow-preview-node > svg { margin-left: auto; color: var(--p-muted); }
 .step-number { background: var(--p-tint); color: var(--p-accent); border-radius: 7px; width: 30px; height: 30px; display: grid; place-items: center; font-size: 12px; flex-shrink: 0; }
-.sop-preview-node.complete .step-number { color: var(--p-success); }
-.sop-end { margin-top: 25px; font-size: 10px; color: var(--p-soft); border: 1px solid var(--p-line); border-radius: 7px; padding: 5px 20px; background: var(--p-panel); }
-.sop-step-detail { background: var(--p-panel); border: 1px solid var(--p-line); padding: 24px; border-radius: 7px; }
-.sop-step-detail h2 { font-size: 21px; margin: 15px 0 10px; font-weight: 600; }
+.workflow-preview-node.complete .step-number { color: var(--p-success); }
+.workflow-end { margin-top: 25px; font-size: 10px; color: var(--p-soft); border: 1px solid var(--p-line); border-radius: 7px; padding: 5px 20px; background: var(--p-panel); }
+.workflow-step-detail { background: var(--p-panel); border: 1px solid var(--p-line); padding: 24px; border-radius: 7px; }
+.workflow-step-detail h2 { font-size: 21px; margin: 15px 0 10px; font-weight: 600; }
 .scene-tag { display: inline-flex; border-radius: 5px; background: var(--p-tint); color: var(--p-accent); font-size: 9px; padding: 4px 8px; }
-.sop-step-detail h3 { font-size: 11px; font-weight: 600; margin: 27px 0 10px; }
-.sop-step-detail > p { color: var(--p-soft); font-size: 11px; line-height: 1.9; }
-.sop-output { display: flex; gap: 10px; align-items: center; font-size: 10px; padding: 15px; border-radius: 9px; background: var(--p-bg); color: var(--p-soft); }
-.sop-step-detail .scene-secondary { margin-top: 28px; width: 100%; }
-.sop-step-detail .sop-run-status { margin-top: 20px; color: var(--p-success); }
+.workflow-step-detail h3 { font-size: 11px; font-weight: 600; margin: 27px 0 10px; }
+.workflow-step-detail > p { color: var(--p-soft); font-size: 11px; line-height: 1.9; }
+.workflow-output { display: flex; gap: 10px; align-items: center; font-size: 10px; padding: 15px; border-radius: 9px; background: var(--p-bg); color: var(--p-soft); }
+.workflow-step-detail .scene-secondary { margin-top: 28px; width: 100%; }
+.workflow-step-detail .workflow-run-status { margin-top: 20px; color: var(--p-success); }
 .skill-search { max-width: 400px; margin-bottom: 25px; }
 .skill-search input { width: 100%; }
 .skills-preview-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
@@ -94,9 +94,9 @@
   .chat-preview-composer { padding: 12px; }
   .chat-preview-composer > div { gap: 7px; font-size: 8px; }
   .chat-tool { flex-wrap: wrap; font-size: 9px; }
-  .sop-preview-layout { grid-template-columns: 1fr; gap: 15px; }
-  .sop-preview-canvas { padding: 15px 12px 25px; }
-  .sop-step-detail { padding: 20px 15px; }
+  .workflow-preview-layout { grid-template-columns: 1fr; gap: 15px; }
+  .workflow-preview-canvas { padding: 15px 12px 25px; }
+  .workflow-step-detail { padding: 20px 15px; }
   .skills-preview-grid { grid-template-columns: 1fr; }
   .skill-preview-card { padding: 18px; }
   .preview-dialog { padding: 23px; }

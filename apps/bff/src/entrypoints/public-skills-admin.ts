@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
-import { resolveSopDataRoot } from "../config.js";
-import { SopDatabase } from "../storage/sop-database.js";
+import { resolveWorkflowDataRoot } from "../config.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { PlatformSkillsService } from "../skills/platform-skills.service.js";
 import type { OrganizationSkillTransition } from "@orbit/runtime-contracts";
 
@@ -17,7 +17,7 @@ if (file) {
   || actions.includes(command) && argument && /^\d+$/.test(revision ?? "")) || process.argv.length > 5) {
   throw new Error("Usage: skills:public import <file> | list [cursor] | get/references <reference> | audit | disable/restore/withdraw/reclaim <reference> <expectedRevision>");
 }
-const database = new SopDatabase({ sopDataRoot: resolveSopDataRoot() });
+const database = new WorkflowDatabase({ workflowDataRoot: resolveWorkflowDataRoot() });
 try {
   const service = new PlatformSkillsService(database);
   const result = file ? service.importPackage(input) : command === "get" ? service.get(argument) : command === "references" ? service.references(argument) : command === "list" ? service.list(argument) : command === "audit" ? service.listAudit()

@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { OrganizationOperationsService } from "../../../src/identity/organization-operations.service.js";
 import { verifiedIdentityFromClaims } from "../../../src/identity/organization-claims.js";
 import { runWithOrganizationAuthorization } from "../../../src/identity/organization-authorization.js";
 import { OrganizationModelConnectionsRepository } from "../../../src/models/organization-model-connections.repository.js";
 import { OrganizationModelConnectionsService } from "../../../src/models/organization-model-connections.service.js";
 
-const databases: SopDatabase[] = [];
+const databases: WorkflowDatabase[] = [];
 afterEach(() => { for (const database of databases.splice(0)) database.onModuleDestroy(); });
 const identity = (roles = ["admin"], tenantId = "alpha", issuer = "https://id.example") => verifiedIdentityFromClaims({
   iss: issuer, sub: "alice", organization: { member: { id: tenantId } }, orbit_org_roles: { [tenantId]: roles },
@@ -14,7 +14,7 @@ const identity = (roles = ["admin"], tenantId = "alpha", issuer = "https://id.ex
 const as = <T>(roles: string[], operation: () => T, tenantId = "alpha", issuer = "https://id.example") => runWithOrganizationAuthorization(identity(roles, tenantId, issuer), operation);
 const input = { name: "组织模型", provider: "openai-compatible" as const, modelId: "model", baseUrl: "https://models.example/v1", credential: { name: "primary", version: 1 } };
 function fixture() {
-  const database = new SopDatabase({ sopDatabasePath: ":memory:", requireTenantContext: true }); databases.push(database);
+  const database = new WorkflowDatabase({ workflowDatabasePath: ":memory:", requireTenantContext: true }); databases.push(database);
   const credentials = { verify: vi.fn(async () => {}) };
   const repository = new OrganizationModelConnectionsRepository(database);
   const service = new OrganizationModelConnectionsService(repository, new OrganizationOperationsService(database), credentials);

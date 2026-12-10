@@ -90,7 +90,7 @@ it.skipIf(!keycloakPath || !baoPath)(runSpace ? "个人空间：从真实 OIDC �
     }
     const bffOptions: BffServerOptions = {
       agentBaseUrl, agentServiceToken: serviceToken,
-      filePath: join(root, "business.json"), sopDataRoot: join(root, "sops"), skillDataRoot: join(root, "skills"), modelCredentials: credentials,
+      filePath: join(root, "business.json"), workflowDataRoot: join(root, "sops"), skillDataRoot: join(root, "skills"), modelCredentials: credentials,
       identity: {
         mode: "saas", baseURL, issuerBaseURL: identity.issuer, jwksURL: identity.issuer + "/protocol/openid-connect/certs",
         clientID: identity.clientID, clientSecret: identity.clientSecret, sessionSecret: randomUUID().replaceAll("-", "").repeat(2),

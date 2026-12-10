@@ -36,3 +36,22 @@ it("运行时保留停止入口，历史消息与配置操作仍在同一消息�
   input.props.onStop();
   expect(builder.stop).toHaveBeenCalledOnce();
 });
+it("新版输入组件保留归档、版本审阅、冲突与模型能力门禁", () => {
+  for (const extra of [{ readOnly: true }, { needsProfileReview: true }, { conflict: { id: "other" } }, { modelBlockedReason: "不支持工具" }]) {
+    const props = find(setup(extra).tree, e => e.type?.name === "PromptInput").props;
+    expect(Boolean(props.submitDisabled || props.disabled)).toBe(true);
+  }
+  const { tree } = setup({ catalog: { models: [{ reference: "qa", name: "受限模型", capabilities: { tools: "unsupported", configuration: "ready" } }], skills: [] } });
+  expect(find(tree, e => e.type?.name === "PromptInput").props.models[0].disabled).toBe(true);
+});
+it("历史分页、原文定位与已提交来源仍随 BeUI 消息保留", () => {
+  const loadOlder = vi.fn();
+  const operation = { tool: "update_agent_plan", status: "succeeded", detail: "已更新", fields: ["name"] };
+  const sources = { name: { kind: "manual", revision: 1, at: 1 } };
+  const { tree } = setup({ loadOlder, session: { id: "s", historyWindow: { nextBeforeId: "old" }, messages: [{ id: "reply", role: "assistant", content: "完成", operations: [operation], planSourcesAfter: sources }] } });
+  find(tree, e => e.props?.children === "加载更早的完整对话").props.onClick();
+  expect(loadOlder).toHaveBeenCalledOnce();
+  expect(find(tree, e => e.props?.id === "ab-message-reply")).toBeDefined();
+  const result = find(tree, e => e.type?.name === "AgentBuilderOperations");
+  expect(result.props.committed).toBe(true); expect(result.props.sources).toEqual(sources);
+});

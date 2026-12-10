@@ -22,6 +22,7 @@ type SidebarProps = {
   onThemeToggle: () => void;
   onNewChat: () => void;
   onSelectSession: (id: string) => void;
+  onMoreSessions?: () => void;
 };
 
 const destinations = [
@@ -34,7 +35,7 @@ const destinations = [
 /** BeUI 侧栏中的图标导航与会话历史。 */
 export function AppSidebar({
   current, theme, newChatDisabled, activeSessionId, spaceTree,
-  onNavigate, onSettings, onThemeToggle, onNewChat, onSelectSession,
+  onNavigate, onSettings, onThemeToggle, onNewChat, onSelectSession, onMoreSessions,
 }: SidebarProps) {
   const { isMobile, setOpenMobile } = useAnimatedSidebar();
   const ThemeIcon = theme === "dark" ? Sun : Moon;
@@ -81,6 +82,7 @@ export function AppSidebar({
           <SpaceConversationTree {...spaceTree} activeId={activeSessionId} locked={newChatDisabled}
             onSelect={id => { onSelectSession(id); closeMobileSidebar(); }}
             onNewChat={id => { spaceTree.onNewChat(id); closeMobileSidebar(); }} />
+          {onMoreSessions ? <Button variant="ghost" size="sm" onClick={onMoreSessions}>更多对话</Button> : null}
         </div>
       </AnimatedSidebarContent>
       <WorkspaceSidebarResize />

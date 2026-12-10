@@ -2,7 +2,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { currentServiceTenant, requireServiceTenant } from "@orbit/service-auth";
 import type { OrganizationSkillVersion } from "@orbit/runtime-contracts";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { OrganizationSkillError, validateOrganizationSkillPackage } from "./organization-skill-package.js";
 
 type Row = { issuer: string; tenant_id: string; reference: string; skill_id: string; version: string; name: string;
@@ -16,7 +16,7 @@ function summary(row: Row): OrganizationSkillVersion {
 /** 组织私有版本与平台公共版本使用不同物理命名空间，永远不回退到本机技能目录。 */
 @Injectable()
 export class OrganizationSkillsRepository {
-  constructor(@Inject(SopDatabase) private readonly storage: SopDatabase) {}
+  constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase) {}
   list(input: { scope?: unknown; limit?: unknown; cursor?: unknown }) {
     if (Object.keys(input).some((key) => !["scope", "limit", "cursor"].includes(key))) throw new OrganizationSkillError(400, "SKILL_PAGE_INVALID");
     const scope = input.scope ?? "organization"; const limit = input.limit === undefined ? 50 : Number(input.limit); const cursor = input.cursor ?? "";

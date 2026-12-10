@@ -2,7 +2,7 @@ import type { BrowserWorkflowRunSummary } from "@orbit/runtime-contracts";
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { applyWorkflowRuntimeEventToSnapshot, type WorkflowRuntimeEvent, type WorkflowDraft } from "@orbit/workflow-core";
 import { assertWorkflowOutputBudget, WORKFLOW_OUTPUT_LIMITS } from "@orbit/workflow-core";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import type { WorkflowRunActivityPosition } from "./workflow-run-pagination.js";
 import type { WorkflowNodeRunSnapshot, WorkflowRunSnapshot, WorkflowRunsRepository } from "./workflow-runs.types.js";
 
@@ -49,7 +49,7 @@ export class SqliteWorkflowRunsRepository implements WorkflowRunsRepository {
   private readonly terminalRetentionMs: number;
 
   constructor(
-    @Inject(SopDatabase) private readonly storage: SopDatabase,
+    @Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase,
     @Optional() options?: { now?: () => number; terminalRetentionMs?: number },
   ) {
     this.now = options?.now ?? Date.now;

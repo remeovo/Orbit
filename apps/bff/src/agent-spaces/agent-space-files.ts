@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import type { AgentSpaceFile } from "@orbit/runtime-contracts";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { AgentSpaceAccess, AgentSpaceError } from "./agent-space-access.js";
 import { spaceCsv, spaceFileName } from "./agent-space-input.js";
 
@@ -11,7 +11,7 @@ type FileRow = { id: string; name: string; size: number; trashed: number; runId:
 /** 空间文件仅使用服务生成的 ID，正文与空间业务数据随 SQLite 一并恢复。 */
 @Injectable()
 export class AgentSpaceFiles {
-  constructor(@Inject(SopDatabase) private readonly storage: SopDatabase, @Inject(AgentSpaceAccess) private readonly access: AgentSpaceAccess) {}
+  constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase, @Inject(AgentSpaceAccess) private readonly access: AgentSpaceAccess) {}
 
   list(scope: Scope): AgentSpaceFile[] {
     const rows = this.storage.database.prepare(

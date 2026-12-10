@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, it, expect } from "vitest";
 import { NestFactory } from "@nestjs/core";
-import { SopDatabase } from "../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../src/storage/workflow-database.js";
 import { OrganizationModelConnectionsModule } from "../../src/models/organization-model-connections.module.js";
 import { OpenBaoModelCredentials, organizationModelSecretPrefix } from "../../src/models/openbao-model-credentials.js";
 import { runWithOrganizationAuthorization } from "../../src/identity/organization-authorization.js";
@@ -44,9 +44,9 @@ describe.skipIf(!process.env.ORBIT_OPENBAO_FIXTURE_PATH)("真实 OpenBao KV v2 �
     const dataRequest = await fetch(`${config.baseURL}/v1/${mount}/data/${path}?version=1`, { headers: { "X-Vault-Token": firstToken } });
     expect(dataRequest.status).toBe(403); // BFF Token 不能读取真实密钥。
     const credentials = new OpenBaoModelCredentials({ baseURL: config.baseURL, mount, tokenFile });
-    const database = new SopDatabase({ sopDataRoot: root, requireTenantContext: true });
+    const database = new WorkflowDatabase({ workflowDataRoot: root, requireTenantContext: true });
     const { Module } = await import("@nestjs/common");
-    @Module({ providers: [{ provide: SopDatabase, useValue: database }], exports: [SopDatabase] })
+    @Module({ providers: [{ provide: WorkflowDatabase, useValue: database }], exports: [WorkflowDatabase] })
     class TestDatabase {}
     const app = await NestFactory.create(OrganizationModelConnectionsModule.register({ module: TestDatabase }, credentials), { logger: false, abortOnError: false });
     cleanup.push(() => app.close());
@@ -101,9 +101,9 @@ describe.skipIf(!process.env.ORBIT_OPENBAO_FIXTURE_PATH)("真实 OpenBao KV v2 �
     expect(audit).not.toContain(secret); expect(audit).not.toContain(firstToken); expect(audit).toContain("model.manage");
     const pathOnDisk = database.databasePath;
     await app.close();
-    const reopened = new SopDatabase({ sopDatabasePath: pathOnDisk, requireTenantContext: true });
+    const reopened = new WorkflowDatabase({ workflowDatabasePath: pathOnDisk, requireTenantContext: true });
     try {
-      expect(reopened.health().migrationVersion).toBe(19);
+      expect(reopened.health().migrationVersion).toBe(21);
       expect(reopened.database.prepare("select count(*) as count from organization_model_connections").get()).toEqual({ count: 2 });
       expect(reopened.database.prepare("pragma foreign_key_check").all()).toEqual([]);
       expect(JSON.stringify(reopened.database.prepare("select config_json from organization_model_revisions").all())).not.toContain(secret);

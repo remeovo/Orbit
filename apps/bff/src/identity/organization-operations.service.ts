@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { requireTenantContext, type TenantContext } from "./tenant-context.js";
 import { OrganizationAuthorizationError, requireOrganizationPermission, type OrganizationPermission } from "./organization-authorization.js";
 
@@ -17,7 +17,7 @@ type OperationResource = { type: "workflow" | "run" | "template" | "model-connec
 /** 业务层权限入口与持久化操作审计；本地模式由数据库装配显式决定。 */
 @Injectable()
 export class OrganizationOperationsService {
-  constructor(@Inject(SopDatabase) private readonly storage: SopDatabase) {}
+  constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase) {}
 
   /** SaaS 必须具备完整可信授权上下文；缺失上下文不能降级成本地访问。 */
   require(permission: OrganizationPermission): Readonly<TenantContext> | undefined {

@@ -114,7 +114,7 @@ export async function fixture(personalAccess?: "restricted", browser = false) {
   const sessionStorePath = join(root, ".sessions", "session.sqlite");
   const bff = await createBffHttpServer({
     agentBaseUrl: upstream, agentServiceToken: "test-service-token-0123456789abcdef",
-    filePath: join(root, "business.json"), skillDataRoot: join(root, "skills"), sopDataRoot: join(root, "sops"),
+    filePath: join(root, "business.json"), skillDataRoot: join(root, "skills"), workflowDataRoot: join(root, "sops"),
     modelCredentials: { async verify() {}, async createPersonal(_reference, apiKey) { credentials.push(apiKey); } },
     identity: { mode: "saas", baseURL, issuerBaseURL: issuer, jwksURL: `${issuer}/jwks`, clientID: "orbit-web", clientSecret: "client-secret", sessionSecret: "a1".repeat(32), sessionStorePath, personalAccess },
   });

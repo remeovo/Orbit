@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { LocalStoreService } from "../../../src/storage/local-store.service.js";
 import { AgentProfileService, normalizeAgentProfile } from "../../../src/agents/agent-profile.service.js";
 import { AgentProfileRepository } from "../../../src/agents/agent-profile.repository.js";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 
 const roots: string[] = [];
-const databases: SopDatabase[] = [];
+const databases: WorkflowDatabase[] = [];
 afterEach(() => {
   databases.splice(0).forEach((database) => database.onModuleDestroy());
   roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true }));
@@ -18,7 +18,7 @@ function setup() {
   const root = mkdtempSync(join(tmpdir(), "orbit-agent-profile-test-"));
   roots.push(root);
   const store = new LocalStoreService({ filePath: join(root, "business.json") });
-  const database = new SopDatabase({ sopDataRoot: root });
+  const database = new WorkflowDatabase({ workflowDataRoot: root });
   databases.push(database);
   return new AgentProfileService(new AgentProfileRepository(store, database), { listSkills: vi.fn(async () => []) });
 }

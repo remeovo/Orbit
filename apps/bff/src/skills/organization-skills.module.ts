@@ -1,7 +1,7 @@
 import { Module, type DynamicModule } from "@nestjs/common";
 import { OrganizationAuthorizationModule } from "../identity/organization-authorization.module.js";
 import { OrganizationOperationsService } from "../identity/organization-operations.service.js";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { OrganizationSkillLifecycleRepository } from "./organization-skill-lifecycle.repository.js";
 import { OrganizationSkillsRepository } from "./organization-skills.repository.js";
 import { OrganizationSkillsService } from "./organization-skills.service.js";
@@ -13,8 +13,8 @@ export class OrganizationSkillsModule {
   static register(database: DynamicModule, enabled: boolean): DynamicModule {
     return { module: OrganizationSkillsModule, imports: [database, OrganizationAuthorizationModule.register(database)],
       controllers: [OrganizationSkillsController], providers: [OrganizationSkillsRepository, {
-        provide: OrganizationSkillsService, inject: [OrganizationSkillsRepository, OrganizationOperationsService, SopDatabase],
-        useFactory: (repository: OrganizationSkillsRepository, operations: OrganizationOperationsService, storage: SopDatabase) => new OrganizationSkillsService(repository, operations, enabled, new OrganizationSkillLifecycleRepository(storage, repository)),
+        provide: OrganizationSkillsService, inject: [OrganizationSkillsRepository, OrganizationOperationsService, WorkflowDatabase],
+        useFactory: (repository: OrganizationSkillsRepository, operations: OrganizationOperationsService, storage: WorkflowDatabase) => new OrganizationSkillsService(repository, operations, enabled, new OrganizationSkillLifecycleRepository(storage, repository)),
       }], exports: [OrganizationSkillsService] };
   }
 }

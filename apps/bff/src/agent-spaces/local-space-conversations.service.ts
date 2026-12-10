@@ -1,32 +1,29 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { AgentSpace, AgentSpaceNavigation } from "@orbit/runtime-contracts";
 import { AgentProxyService, getObject } from "../runtime-connection/agent-proxy.service.js";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { AgentSpaceError } from "./agent-space-access.js";
-import { createAgentSpace } from "./agent-space-catalog.js";
+import { createAgentSpace, hasLocalWorkspace, localWorkspaceScope } from "./agent-space-catalog.js";
 import { spaceText } from "./agent-space-input.js";
-
-// Verified SaaS issuers cannot be empty. The local workbench has one account scope.
-const localScope = ["", "local"] as const;
 
 /** Links existing local Orbit sessions to workspaces without storing their messages. */
 @Injectable()
 export class LocalSpaceConversations {
-  constructor(@Inject(SopDatabase) private readonly storage: SopDatabase,
+  constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase,
     @Inject(AgentProxyService) private readonly runtime: AgentProxyService) {}
 
   list(): AgentSpaceNavigation {
     const db = this.storage.database;
     return {
       spaces: db.prepare("select id,name,'owner' as role from agent_spaces where issuer=? and owner=? order by name,id")
-        .all(...localScope) as AgentSpace[],
+        .all(...localWorkspaceScope) as AgentSpace[],
       conversations: db.prepare("select session_id as sessionId,space_id as workspaceId from agent_space_conversations where issuer=? and subject=?")
-        .all(...localScope) as AgentSpaceNavigation["conversations"],
+        .all(...localWorkspaceScope) as AgentSpaceNavigation["conversations"],
     };
   }
 
   createSpace(input: Record<string, unknown>) {
-    return createAgentSpace(this.storage.database, ...localScope, input);
+    return createAgentSpace(this.storage.database, ...localWorkspaceScope, input);
   }
 
   async createConversation(value: unknown) {
@@ -73,12 +70,12 @@ export class LocalSpaceConversations {
 
   private forget(sessionId: string) {
     this.storage.database.prepare("delete from agent_space_conversations where issuer=? and subject=? and session_id=?")
-      .run(...localScope, sessionId);
+      .run(...localWorkspaceScope, sessionId);
   }
 
   private workspace(value: unknown) {
     const workspaceId = spaceText(value, 64);
-    if (!this.storage.database.prepare("select 1 from agent_spaces where issuer=? and owner=? and id=?").get(...localScope, workspaceId)) {
+    if (!hasLocalWorkspace(this.storage.database, workspaceId)) {
       throw new AgentSpaceError(404, "SPACE_NOT_FOUND", "工作区不存在。");
     }
     return workspaceId;
@@ -88,6 +85,6 @@ export class LocalSpaceConversations {
     this.storage.database.prepare(`
       insert into agent_space_conversations(issuer,subject,session_id,space_id) values (?,?,?,?)
       on conflict(issuer,subject,session_id) do update set space_id=excluded.space_id
-    `).run(...localScope, sessionId, workspaceId);
+    `).run(...localWorkspaceScope, sessionId, workspaceId);
   }
 }

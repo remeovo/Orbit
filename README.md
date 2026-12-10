@@ -2,18 +2,20 @@
 
 个人 Agent 空间的开发范围、权限和部署配置见 [Agent 空间开发路线](docs/agent-space-roadmap.md)。
 
-一体化 AI Agent 工作台：配置 Agent、管理技能、编排 SOP、测试运行和发布版本。
+一体化 AI Agent 工作台：配置 Agent、管理技能、编排 Workflow、测试运行和发布版本。
 
 当前开发顺序、阶段状态与验收标准见 [开发路线](docs/development-roadmap.md)。
 
-本地配置助手的后端会话、受控工具与设计记忆策略见 [Memory / Context 说明](docs/agent-builder-memory.md)；本次接口不向共享 SaaS 开放。
+本地主助手支持 Agent 与 Workflow 多轮设计、补齐并验证角色、生成可编辑草稿、实际运行 Workflow，以及 Skill JSON 暂存、导入、安装、固定绑定和试跑。模型连接可在设置页或主对话按需检测。见[工作台主助手路线](docs/workbench-assistant-roadmap.md)和[能力覆盖表](docs/workbench-capability-coverage.md)。
+
+单 Agent 配置、AI 多轮调整、独立试跑与固定版本已完成本地验收，进入维护阶段；验收范围和回归命令见[开发路线](docs/development-roadmap.md)。本地配置助手的会话、受控工具与设计记忆策略见 [Memory / Context 说明](docs/agent-builder-memory.md)，已完成清单见[配置助手路线](docs/agent-builder-roadmap.md)；搭建接口不向共享 SaaS 开放。
 
 ## 项目结构
 
 | 目录 | 职责 |
 | --- | --- |
-| `apps/web-console` | React + Vite 界面：Agent、聊天、Skill Hub、SOP、设置 |
-| `apps/orbit-cli` | 独立的 `orbit` 命令，使用产品 API 管理 Agent、会话和 SOP |
+| `apps/web-console` | React + Vite 界面：Agent、聊天、Skill Hub、Workflow、设置 |
+| `apps/orbit-cli` | 独立的 `orbit` 命令，使用产品 API 管理 Agent、会话和 Workflow |
 | `apps/bff` | NestJS 产品 API，管理配置与版本，代理运行请求 |
 | `apps/agent-cli` | `agent-runtime` 服务包，提供 Agent HTTP、Mastra Runtime 和 MCP 服务 |
 | `apps/skill-registry` | 独立技能仓库，管理技能包、版本和下载 |
@@ -51,13 +53,13 @@ M4 本轮限定组织说明型技能：安全上传、独立公共/私有目录�
 | `runtime-connection/` | 共享上游连接、健康检查、审计、安全和事件代理 |
 | `skills/` | 技能目录、安装和校验，对 Agent 导出目录服务 |
 | `agents/` | Agent 配置、版本和试跑，复用技能与工作流运行服务 |
-| `sops/`、`workflow-runs/` | SOP 定义与运行控制，共享产品 SQLite |
+| `workflows/`、`workflow-runs/` | Workflow 定义与运行控制，共享产品 SQLite |
 
-`AppModule` 只组装模块和共享资源；领域模块显式声明依赖，不使用全局业务 provider。Agent 服务的 `services/chat-service.ts` 负责聊天会话和执行生命周期，`service-api/index.ts` 保留宿主门面，`mastra/` 负责模型与执行框架适配。供应商协议转换集中在 `mastra/models/`，Agent、SOP 和子 Agent 共用模型解析。
+`AppModule` 只组装模块和共享资源；领域模块显式声明依赖，不使用全局业务 provider。Agent 服务的 `services/chat-service.ts` 负责聊天会话和执行生命周期，`service-api/index.ts` 保留宿主门面，`mastra/` 负责模型与执行框架适配。供应商协议转换集中在 `mastra/models/`，Agent、Workflow 和子 Agent 共用模型解析。
 
 依赖创建统一放在装配边界：
 
-- BFF 的 `storage/` 创建本地存储和产品数据库；Agent 版本仓库单独提供，SOP 与运行控制复用仓库契约，不重新注册 SQLite 实现。
+- BFF 的 `storage/` 创建本地存储和产品数据库；Agent 版本仓库单独提供，Workflow 与运行控制复用仓库契约，不重新注册 SQLite 实现。
 - Agent 的 `bootstrap/app-runtime.ts` 组装配置与基础服务，`bootstrap/mastra-service.ts` 连接 Mastra 和运行端口；启动配置不携带 OpenAI 客户端。
 - `AgentHost` 只接收会话存储；HTTP 领域模块显式导入运行依赖，按聊天、工具、技能、会话和事件注入所需能力。
 - 会话与远程客户端复用 `runtime-contracts` 的消息类型；SDK 协议类型留在需要它们的适配或工具代码中。
@@ -98,15 +100,15 @@ pnpm dev:web
 
 ### Orbit 产品 CLI
 
-在仓库根目录运行 `pnpm dev` 打开命令帮助。连接到正在运行的 BFF 后，可以在终端操作 Web 工作台里的 Agent、会话和 SOP。
+在仓库根目录运行 `pnpm dev` 打开命令帮助。连接到正在运行的 BFF 后，可以在终端操作 Web 工作台里的 Agent、会话和 Workflow。
 
 ```bash
 pnpm --silent orbit status
 pnpm --silent orbit agent list
 pnpm --silent orbit session new --agent <agent-id>
 pnpm --silent orbit session send <session-id> "总结这次讨论"
-pnpm --silent orbit sop list
-pnpm --silent orbit sop run <sop-id> --version <version-id> --file inputs.json
+pnpm --silent orbit workflow list
+pnpm --silent orbit workflow run <workflow-id> --version <version-id> --file inputs.json
 pnpm --silent orbit run show <run-id>
 ```
 
@@ -127,7 +129,7 @@ pnpm --silent orbit run show <run-id>
 | `SKILL_REGISTRY_ADMIN_TOKEN` | Registry 管理凭据；生产部署必须覆盖本地开发默认值 |
 | `VITE_BFF_URL` | Vite `/api` 代理目标，默认 `http://127.0.0.1:3182` |
 | `SKILLHUB_DATA_ROOT` | BFF 技能目录，默认 `<cwd>/.data/skills` |
-| `SOP_DATA_ROOT` | 产品 SQLite 目录，默认 `<cwd>/.data/sops` |
+| `WORKFLOW_DATA_ROOT` | 产品 SQLite 目录，默认 `<cwd>/.data/workflows` |
 | `BFF_MODE` | 开发默认 `local`，生产强制 `saas`；OIDC 参数见 SaaS 身份说明 |
 | `SKILL_REGISTRY_DATA_ROOT` | Registry 数据目录，默认 `<cwd>/runtime/skill-registry` |
 
@@ -145,13 +147,13 @@ Agent 详情分为「配置」「试跑」「版本」三个页签；切换页�
 
 密钥使用本机密钥文件加密保存于 Agent 服务工作目录的 `.runtime/model-connections/`，目录不纳入 Git；备份或迁移时需要同时保留连接文件和密钥文件。公开目录、Agent 草稿和版本仅包含连接引用，不包含 API Key。本机加密不能防止拥有该目录读取权限的用户解密。
 
-新建 Agent 的名称和职责必填，其余说明可以留空。可用能力默认不授权，内部管理工具收在高级工具中；输出默认使用内置文本契约，自定义 JSON Schema 在高级输出配置中编辑。操作标签只作展示，不执行工具或 SOP。
+新建 Agent 的名称和职责必填，其余说明可以留空。可用能力默认不授权，内部管理工具收在高级工具中；输出默认使用内置文本契约，自定义 JSON Schema 在高级输出配置中编辑。操作标签只作展示，不执行工具或 Workflow。
 
-独立试跑和 SOP Agent 节点使用对应草稿或固定版本的职责、输出约束及绑定技能。未提供显式 system 指令的宿主对话继续使用默认提示词。
+独立试跑和 Workflow Agent 节点使用对应草稿或固定版本的职责、输出约束及绑定技能。未提供显式 system 指令的宿主对话继续使用默认提示词。
 
-Agent「配置 → 高级配置 → 高级输出配置」可选择输出约束方式。默认兼容模式保持提示词约束与事后校验；「Mastra 结构化输出」将相同 Schema 交给框架，按供应商协议使用 JSON Schema、JSON 模式或受约束工具调用，最终仍校验结果。该设置随 AgentVersion 固定，修改草稿不会影响既有 SOP。上游拒绝格式、缺失结构化结果或校验失败时明确报错，不补发提示词降级请求；节点本身已配置的失败重试仍按原策略执行。普通 CLI 和没有显式请求结构化输出的对话保持现有行为。
+Agent「配置 → 高级配置 → 高级输出配置」可选择输出约束方式。默认兼容模式保持提示词约束与事后校验；「Mastra 结构化输出」将相同 Schema 交给框架，按供应商协议使用 JSON Schema、JSON 模式或受约束工具调用，最终仍校验结果。该设置随 AgentVersion 固定，修改草稿不会影响既有 Workflow。上游拒绝格式、缺失结构化结果或校验失败时明确报错，不补发提示词降级请求；节点本身已配置的失败重试仍按原策略执行。普通 CLI 和没有显式请求结构化输出的对话保持现有行为。
 
-模型接入直接使用 Mastra 内置 `ModelsDevGateway` 和供应商注册表。Orbit 仅处理连接配置、模型别名与产品能力约束，不维护供应商 SDK 工厂或协议 Adapter。普通 Agent、SOP LLM 节点和子 Agent 使用同一个解析入口。
+模型接入直接使用 Mastra 内置 `ModelsDevGateway` 和供应商注册表。Orbit 仅处理连接配置、模型别名与产品能力约束，不维护供应商 SDK 工厂或协议 Adapter。普通 Agent、Workflow LLM 节点和子 Agent 使用同一个解析入口。
 
 标准供应商可直接填写 Mastra 的模型引用，如 `openai/gpt-4.1`、`anthropic/claude-sonnet-4-5`、`google/gemini-2.5-flash`、`deepseek/deepseek-chat`。供应商、地址及默认密钥环境变量由当前 Mastra 版本的注册表提供，实际模型可用性由供应商账户决定。
 
@@ -182,7 +184,7 @@ MCP 客户端与服务端统一使用 `@mastra/mcp`，握手、工具 schema 转
 
 ## 产品边界
 
-- Agent 草稿可编辑，发布版本不可变；生产 SOP 和 Agent 节点绑定固定版本。
+- Agent 草稿可编辑，发布版本不可变；生产 Workflow 和 Agent 节点绑定固定版本。
 - Workflow 用于构成 Agent 能力；Human Approval 是单次 run 的暂停与恢复，不建立全局审批系统。
 - Mastra snapshot 是执行状态的权威来源；BFF 仅保存必要的运行投影。
 - 当前开放条件分支、collect 模式 Parallel/Merge、Iteration、Loop、Subworkflow、Agent、Human Approval 和审批暂停点的重启恢复。人工审批选择「本地人工确认」，在当前 run 中批准或拒绝；组织角色和多人审批未开放。运行目录由单个 Agent 服务进程持有，不支持多个进程共同写入。活动模型请求崩溃后的自动续跑不在当前完成承诺中。
@@ -191,7 +193,11 @@ MCP 客户端与服务端统一使用 `@mastra/mcp`，握手、工具 schema 转
 - 条件节点可配置变量引用，默认由主表达式选择是/否；多路规则按顺序首次命中，末条可用 `true` 兜底，无命中明确失败。旧默认 true/false 形状修正为跟随主表达式，旧自定义分支保留规则语义。未选路径不会调用 Agent；汇合后需要统一数据时，可用变量节点接收实际活动路径的输入。
 - Runtime 只有 Mastra，不能通过自建 fallback 引入第二套执行引擎。
 
-主要 BFF API：`/api/agents`、`/api/agent-versions`、`/api/sessions`、`/api/skills`、`/api/sops`、`/api/workflow-runs`。运行控制支持查询、SSE 事件、取消和按 run 恢复。
+主助手 W2 已提供独立 `/api/workbench` 会话与异步消息接口，Mastra 主助手可通过受控产品工具查询模型/Agent、创建或修改草稿、启动试跑和核对结果。新首页已切换主助手，可委派原配置子 Agent 多轮设计名称、职责、偏好和技能，查看并手工精调方案，再保存原方案和独立试跑。旧业务聊天保持原执行语义。跨任务长上下文、Workflow 与 Skill 操作也已接入。验收范围见[主助手路线](docs/workbench-assistant-roadmap.md)。本地 Agent Runtime 回调 BFF 默认 `http://127.0.0.1:3182`；BFF 使用自定义端口时，在 **Agent 服务**设置 `ORBIT_WORKBENCH_BFF_URL` 为其回环地址。两端沿用相同 `AGENT_SERVICE_TOKEN`；凭据和本轮临时授权不会进入模型上下文。主助手仅向本地模式开放。
+
+Workflow 定义与模板使用 `/api/workflows` 和 `/api/workflow-templates`。导入使用 Workflow v2 JSON。已有数据库须采用 Workflow 表结构，并通过 `WORKFLOW_DATA_ROOT` 指定目录。部署时同步更新 Web、BFF 和 Runtime。
+
+主要 BFF API：`/api/agents`、`/api/agent-versions`、`/api/sessions`、`/api/skills`、`/api/workflows`、`/api/workflow-runs`。运行控制支持查询、SSE 事件、取消和按 run 恢复。
 
 ## 开发与验证
 
