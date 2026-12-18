@@ -324,7 +324,7 @@ it("四种供应商协议的 Agent 可以在同一 WORKFLOW 中串行执行并�
   const port = new MastraAgentRuntimeAdapter({ resolver, persistenceEnabled: false });
   const versions = protocols.map((protocol) => ({
     ...createTestAgentVersion(protocol, `${protocol}/test-model`),
-    instructions: [`AGENT_ROLE_${protocol}: Return JSON.`],
+    instructions: [`AGENT_ROLE_${protocol}: Review the supplied input.`],
   }));
   const executors = createBuiltinWorkflowExecutorRegistry().register(
     new MastraWorkflowAgentNodeExecutor({
@@ -339,7 +339,7 @@ it("四种供应商协议的 Agent 可以在同一 WORKFLOW 中串行执行并�
   });
   try {
     const run = await runtime.start({
-      workflow: createAgentTestWorkflow(versions, "Return JSON"),
+      workflow: createAgentTestWorkflow(versions, "Review the input"),
       agentDependencies: versions,
       mode: "draft",
       requestContext: { ownerId: "test" },
@@ -363,7 +363,7 @@ it("四种供应商协议的 Agent 可以在同一 WORKFLOW 中串行执行并�
     for (const [index, request] of provider.requests.entries()) {
       const serialized = JSON.stringify(request.body);
       expect(serialized).toContain(versions[index]!.instructions[0]);
-      expect(serialized).toContain("Return a JSON object matching this output schema.");
+      expect(serialized).toContain("Return the result directly as plain text or Markdown.");
       expect(serialized).not.toMatch(/HOST_CODING_IDENTITY|HOST_TOOL_GUIDANCE/);
       for (const other of versions.filter((_, otherIndex) => index !== otherIndex))
         expect(serialized).not.toContain(other.instructions[0]);
