@@ -1,3 +1,4 @@
+import type { WorkbenchFile } from "./workbench-files.js";
 import type { WorkbenchToolId } from "./workbench-tools.js";
 import type { WorkbenchAttachment } from "./workbench-attachments.js";
 import { parseBuilderMemory, parseBuilderContextSnapshot, type BuilderDesignMemory, type BuilderContextSnapshot } from "./agent-builder-memory.js";
@@ -7,12 +8,18 @@ import type { WorkbenchResource, WorkbenchTask, WorkbenchOperation } from "./wor
 
 /** 主助手执行预算由部署固定，不能通过消息或工具参数覆盖。 */
 export const WORKBENCH_RUN_LIMITS = Object.freeze({ timeoutMs: 60_000, maxSteps: 8, maxModelCalls: 16, maxToolCalls: 12, maxOutputTokens: 2048, maxOutputChars: 20000, maxContextTokens: 16000, maxReservedTokens: 128000 });
+/** 主助手内部无法继续整理上下文的诊断，产品层使用已保存的操作回执给出后续入口。 */
+export function isWorkbenchContextError(code?: string) {
+  return code === "WORKBENCH_CONTEXT_LIMIT" || code === "WORKBENCH_CONTEXT_FAILED" || code === "WORKBENCH_CONTEXT_INVALID";
+}
 /** 受信 BFF 构建的有限上下文；grant 只由工具客户端读取，不能进入模型消息或日志。 */
 export type WorkbenchRuntimeInput = {
   sessionId: string; turnId: string; modelId: string; grant: string;
   /** BFF 已注册并准许用于本轮的工具。 */
   toolIds: readonly WorkbenchToolId[];
   attachments?: WorkbenchAttachment[];
+  files?: WorkbenchFile[];
+  recentFiles?: WorkbenchFile[];
   sessionRevision: number; memory?: BuilderDesignMemory; currentTaskId?: string;
   message: string; history: Array<{ ordinal: number; message: string; reply: string }>;
   tasks: WorkbenchTask[]; resources: WorkbenchResource[];

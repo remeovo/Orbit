@@ -40,7 +40,7 @@
   --beui-primary: var(--control-bg);
   --beui-primary-foreground: var(--control-ink);
   --control-ink: #fafafa;
-  --ring: var(--border-strong);
+  --ring: var(--text-muted);
   --ring-neutral: var(--ring);
   --shadow-panel: 0 10px 36px #0002;
   --scrollbar-thumb: #c5c5c2;
@@ -70,7 +70,6 @@
   --danger-bg: #352627;
   --control-bg: #f5f5f5;
   --control-ink: #151515;
-  --ring: var(--border-strong);
   --shadow-panel: 0 10px 36px #0005;
   --scrollbar-thumb: #464646;
 }

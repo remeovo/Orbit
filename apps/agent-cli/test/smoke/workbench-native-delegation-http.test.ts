@@ -9,7 +9,7 @@ import { expect, it, vi } from "vitest";
 import { createBuilderLiveHttp } from "../fixtures/builder-live-http.js";
 import { startModelProvider } from "../fixtures/model-provider.js";
 
-it.skipIf(!process.env.ORBIT_WORKBENCH_TOOL_HTTP)("Mastra 原生委派通过产品 HTTP 续接两类设计，保存、试跑和取消沿用同一任务边界", async () => {
+it.skipIf(!process.env.ORBIT_WORKBENCH_TOOL_HTTP)("Mastra 原生委派通过产品 HTTP 续接两类设计，保存、试跑、发版和取消沿用同一任务边界", async () => {
   const root = await mkdtemp(join(tmpdir(), "orbit-native-delegation-"));
   let qa: Awaited<ReturnType<typeof createBuilderLiveHttp>> | undefined;
   let mainTool: { name: string; input: Record<string, unknown> };
@@ -51,7 +51,7 @@ it.skipIf(!process.env.ORBIT_WORKBENCH_TOOL_HTTP)("Mastra 原生委派通过产�
         expect(next.turns.at(-1)?.status).not.toBe("running");
         return next;
       }, { timeout: 10000, interval: 50 });
-      expect(finished.turns.at(-1)?.status, JSON.stringify(finished.turns.at(-1)?.error)).toBe("succeeded");
+      expect(finished.turns.at(-1)?.status, JSON.stringify({ error: finished.turns.at(-1)?.error, operationError: finished.operations.at(-1)?.error })).toBe("succeeded");
       expect(await api(path, payload)).toMatchObject({ replayed: true });
       return finished;
     }
@@ -102,6 +102,15 @@ it.skipIf(!process.env.ORBIT_WORKBENCH_TOOL_HTTP)("Mastra 原生委派通过产�
         return snapshot;
       }, { timeout: 10000, interval: 50 });
       expect(JSON.stringify(result.output)).toContain(output);
+
+      const releaseNotes = `${scenario.name}首版`;
+      mainTool = { name: "publish_agent_version", input: { agentId: agent.id, revision: agent.revision, releaseNotes } };
+      current = await turn(current, `给${scenario.name}发布固定版本，说明：${releaseNotes}`);
+      const published = current.resources.find(resource => resource.type === "agent" && resource.id === agent.id);
+      expect(published?.versionId).toEqual(expect.any(String));
+      expect(current.operations.at(-1)).toMatchObject({ tool: "publish_agent_version", status: "succeeded", result: { version: { id: published?.versionId, version: 1, releaseNotes } } });
+      const versions = await api<{ versions: unknown[] }>(`/api/agent-versions?agentProfileId=${agent.id}`);
+      expect(versions.versions).toMatchObject([{ id: published?.versionId, instructions: [expect.stringContaining(scenario.prompt)], version: 1 }]);
     }
     expect((await api<{ agents: unknown[] }>("/api/agents")).agents).toHaveLength(2);
 

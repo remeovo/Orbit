@@ -11,7 +11,7 @@ vi.mock("react", () => ({
   useEffect: (effect: () => void | (() => void)) => { runtime.effects.push(effect); },
 }));
 vi.mock("./use-workbench-session", () => ({ useWorkbenchSession: () => ({ session: runtime.view, loading: false, error: "", ...state }) }));
-vi.mock("../../api/workbench", () => ({ workbenchApi: { list: vi.fn(), send: vi.fn(), turn: vi.fn() } }));
+vi.mock("../../api/workbench", () => ({ workbenchApi: { list: vi.fn(), send: vi.fn(), turn: vi.fn(), uploadFile: vi.fn() } }));
 vi.mock("../../api/agent-builder", () => ({ agentBuilderApi: { catalog: vi.fn(async () => ({ models: [], skills: [] })) } }));
 const storage = new Map<string, string>();
 let cleanup: (() => void) | undefined;
@@ -82,4 +82,33 @@ it("同一个技能资源安装或卸载后按成功操作重新刷新目录，�
   runtime.view = { ...runtime.view, operations: [{ id: "install", tool: "install_skill", status: "succeeded", resources: runtime.view.resources } as never], lastSequence: 2 };
   render(changed); runtime.effects.at(-1)!(); expect(changed).toHaveBeenCalledTimes(2);
   render(changed); runtime.effects.at(-1)!(); expect(changed).toHaveBeenCalledTimes(2);
+});
+
+
+it("打开历史会话显示绑定模型，返回新会话立即恢复新会话的选择", () => {
+  const workbench = render();
+  workbench.setModelId("new-model");
+  expect(render().modelId).toBe("qa");
+  render().select("other");
+  expect(render().modelId).toBe("");
+  runtime.view = { ...session, id: "other", modelId: "other-model" };
+  expect(render().modelId).toBe("other-model");
+  render().reset();
+  expect(render().modelId).toBe("new-model");
+});
+
+
+it("长文本转为原件上传，发送失败保留原稿，确认发送后清除草稿", async () => {
+  const text = "长文".repeat(2100);
+  render().setDraft(text);
+  vi.mocked(api.uploadFile).mockRejectedValueOnce(new Error("upload offline"));
+  expect(await render().send()).toBe(false);
+  expect(render().draft).toBe(text);
+  expect(api.send).not.toHaveBeenCalled();
+  vi.mocked(api.uploadFile).mockResolvedValue({ id: "attachment", name: "消息原文.txt", kind: "text", mediaType: "text/plain", bytes: 12600 });
+  vi.mocked(api.send).mockResolvedValue({ turn: {} as never, replayed: false });
+  expect(await render().send()).toBe(true);
+  expect(await vi.mocked(api.uploadFile).mock.calls.at(-1)?.[1].text()).toBe(text);
+  expect(api.send).toHaveBeenCalledWith("s", expect.objectContaining({ fileIds: ["attachment"], message: "请查看这条消息的附件。" }));
+  expect(render().draft).toBe("");
 });

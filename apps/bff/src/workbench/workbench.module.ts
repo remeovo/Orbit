@@ -1,4 +1,6 @@
-import { WORKBENCH_AGENT_TOOLS, WORKBENCH_DESIGN_TASK_TOOLS, WORKBENCH_MODEL_TOOLS, WORKBENCH_SKILL_TOOLS, WORKBENCH_WORKFLOW_TOOLS } from "@orbit/runtime-contracts";
+import { WorkbenchFiles } from "./workbench-files.service.js";
+import { WorkbenchFilesController } from "./workbench-files.controller.js";
+import { WORKBENCH_FILE_TOOLS, WORKBENCH_AGENT_TOOLS, WORKBENCH_DESIGN_TASK_TOOLS, WORKBENCH_MODEL_TOOLS, WORKBENCH_SKILL_TOOLS, WORKBENCH_WORKFLOW_TOOLS } from "@orbit/runtime-contracts";
 import { WorkbenchModelTools } from "./workbench-model-tools.service.js";
 import { WorkbenchToolRegistry } from "./workbench-tool-registry.js";
 import { WorkbenchAttachments } from "./workbench-attachments.service.js";
@@ -20,8 +22,12 @@ import { WorkbenchStateService } from "./workbench-state.service.js";
 import { WorkbenchRepository } from "./workbench.repository.js";
 
 /** 组装已启用模块，工具处理器由 Nest 显式注入。 */
-export function createWorkbenchToolRegistry(agent: WorkbenchAgentTools, tasks: WorkbenchTaskTools, workflow: WorkbenchWorkflowTools, skills: WorkbenchSkillTools, models: WorkbenchModelTools) {
+export function createWorkbenchToolRegistry(agent: WorkbenchAgentTools, tasks: WorkbenchTaskTools, workflow: WorkbenchWorkflowTools, skills: WorkbenchSkillTools, models: WorkbenchModelTools, files: WorkbenchFiles) {
   return new WorkbenchToolRegistry([
+    { definitions: WORKBENCH_FILE_TOOLS, execute: async (call, { scope }) => {
+      const data = files.readText(scope.sessionId, String(call.arguments.fileId), Number(call.arguments.part ?? 1));
+      return { data, resources: [] };
+    } },
     { definitions: WORKBENCH_SKILL_TOOLS, execute: (call, { scope }) => skills.execute(call, scope) },
     { definitions: WORKBENCH_MODEL_TOOLS, execute: (call, { scope }) => models.execute(call, scope.controller.signal) },
     { definitions: WORKBENCH_DESIGN_TASK_TOOLS, execute: (call, { reservedId, scope }) => tasks.execute(call, reservedId, scope) },
@@ -37,15 +43,15 @@ export class WorkbenchModule {
     return {
       module: WorkbenchModule,
       imports: [database, runtime, agents, runs, builder, workflows, skills, store],
-      controllers: [WorkbenchController, WorkbenchInternalController, WorkbenchAttachmentsController],
+      controllers: [WorkbenchController, WorkbenchInternalController, WorkbenchAttachmentsController, WorkbenchFilesController],
       providers: [
         WorkbenchService, WorkbenchStateService, WorkbenchRepository, WorkbenchExecution, WorkbenchOperations,
         WorkbenchAgentTools, WorkbenchModelTools, WorkbenchTaskTools, WorkbenchWorkflowTools, WorkbenchDesignRunner,
-        WorkbenchAttachments, WorkbenchSkillTools,
+        WorkbenchAttachments, WorkbenchSkillTools, WorkbenchFiles,
         { provide: WorkbenchGrants, useValue: new WorkbenchGrants(resolveAgentServiceToken(auth)) },
         {
           provide: WorkbenchToolRegistry,
-          inject: [WorkbenchAgentTools, WorkbenchTaskTools, WorkbenchWorkflowTools, WorkbenchSkillTools, WorkbenchModelTools],
+          inject: [WorkbenchAgentTools, WorkbenchTaskTools, WorkbenchWorkflowTools, WorkbenchSkillTools, WorkbenchModelTools, WorkbenchFiles],
           useFactory: createWorkbenchToolRegistry,
         },
       ],

@@ -1,3 +1,4 @@
+import { WorkbenchError } from "../../../src/workbench/workbench.errors.js";
 import { WORKBENCH_AGENT_TOOLS, WORKBENCH_TOOLS } from "@orbit/runtime-contracts";
 import { WorkbenchOperations } from "../../../src/workbench/workbench-operations.service.js";
 import { WorkbenchToolRegistry } from "../../../src/workbench/workbench-tool-registry.js";
@@ -127,5 +128,71 @@ it("模型目录和连接测试走各自注册的处理器，只返回公开字�
     const tested = await qa.operations.call(token, auth, { operationId: "model-test", tool: "test_model_connection", arguments: { reference: "qa-ref" } });
     expect(tested).toMatchObject({ status: "succeeded", result: { reference: "qa-ref", passed: true, durationMs: 10 } });
     expect(provider).toHaveBeenCalledTimes(3);
+  } finally { await qa.close(); }
+});
+
+it("主助手按指定草稿修订发版，重放不重复发布，旧修订不能覆盖当前草稿", async () => {
+  const qa = await createWorkbenchFixture();
+  try {
+    const card = await qa.agents.createAgent({ name: "需求拆解", systemPrompt: "严格依据原文", configuration: { modelId: "qa" } });
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "publish", revision: 0, message: "给需求拆解助手发版" });
+    const { token } = qa.grants.open(session.id, "publish");
+    const call = { operationId: "publish", tool: "publish_agent_version", arguments: { agentId: card.id, revision: card.revision, releaseNotes: "首次发布" } };
+    const published = await qa.operations.call(token, auth, call);
+    expect(published).toMatchObject({ status: "succeeded", result: { version: { agentProfileId: card.id, version: 1, releaseNotes: "首次发布" } } });
+    expect(await qa.operations.call(token, auth, call)).toEqual(published);
+    const [version] = qa.versions.list(card.id);
+    expect(version).toMatchObject({ instructions: ["严格依据原文"], modelId: "qa", version: 1 });
+    expect(qa.state.get(session.id).resources).toEqual([{ type: "agent", id: card.id, versionId: version!.id, revision: card.revision }]);
+
+    await qa.agents.updateAgent(card.id, { revision: card.revision, systemPrompt: "只输出风险点" });
+    expect(await qa.operations.call(token, auth, { ...call, operationId: "stale" })).toMatchObject({ status: "failed", error: { code: "WORKBENCH_CONFLICT" } });
+    await expect(qa.operations.call(token, auth, { ...call, operationId: "forged", arguments: { ...call.arguments, systemPrompt: "覆盖发布内容" } })).rejects.toMatchObject({ status: 400 });
+    await expect(qa.operations.call(token, auth, { ...call, operationId: "overlong", arguments: { ...call.arguments, releaseNotes: "文".repeat(501) } })).rejects.toMatchObject({ status: 400 });
+    expect(qa.versions.list(card.id)).toEqual([version]);
+    expect((await qa.agents.getAgent(card.id))?.systemPrompt).toBe("只输出风险点");
+  } finally { await qa.close(); }
+});
+
+
+it.each([true, false])("临时查询错误重试三次，沿用操作记录并持久化终态（恢复=%s）", async recovers => {
+  const qa = await createWorkbenchFixture();
+  try {
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "read", revision: 0, message: "读取 Agent" });
+    const { token, grant } = qa.grants.open(session.id, "read");
+    const read = vi.spyOn(qa.agents, "listAgents").mockRejectedValue(new WorkbenchError("WORKBENCH_UNAVAILABLE", "查询暂不可用。", 503));
+    if (recovers) {
+      let attempts = 0;
+      read.mockImplementation(async () => {
+        if (++attempts < 4) throw new WorkbenchError("WORKBENCH_UNAVAILABLE", "查询暂不可用。", 503);
+        return [];
+      });
+    }
+    const call = { operationId: "query", tool: "list_agents", arguments: {} };
+    const pending = qa.operations.call(token, auth, call);
+    await vi.waitFor(() => expect(qa.state.get(session.id).operations).toMatchObject([{ id: "query", status: "running", retryCount: 1 }]));
+    const result = await pending;
+    expect(result).toMatchObject({ id: "query", status: recovers ? "succeeded" : "failed", retryCount: 3 });
+    expect(await qa.operations.call(token, auth, call)).toEqual(result);
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(grant.calls).toBe(1);
+  } finally { await qa.close(); }
+});
+
+it("停止回合时取消查询退避，停掉后续重试", async () => {
+  const qa = await createWorkbenchFixture();
+  try {
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "stop", revision: 0, message: "读取 Agent" });
+    const { token } = qa.grants.open(session.id, "stop");
+    const read = vi.spyOn(qa.agents, "listAgents").mockRejectedValue(new WorkbenchError("WORKBENCH_UNAVAILABLE", "查询暂不可用。", 503));
+    const pending = qa.operations.call(token, auth, { operationId: "query", tool: "list_agents", arguments: {} });
+    await vi.waitFor(() => expect(qa.state.get(session.id).operations[0]?.retryCount).toBe(1));
+    qa.state.cancel(session.id, "stop");
+    qa.grants.abort(session.id, "stop");
+    await expect(pending).resolves.toMatchObject({ status: "failed" });
+    expect(read).toHaveBeenCalledOnce();
   } finally { await qa.close(); }
 });

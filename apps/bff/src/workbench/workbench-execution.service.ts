@@ -53,8 +53,8 @@ export class WorkbenchExecution implements OnModuleDestroy {
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, WORKBENCH_RUN_LIMITS.timeoutMs + 5000);
     try {
       const view = this.state.get(id), turn = view.turns.find(item => item.id === turnId)!;
-      const response = await this.runtime.workbenchTurnStream({ sessionId: id, turnId, modelId: view.modelId, grant: token, toolIds: this.tools.toolIds, message: turn.message,
-        ...this.state.context(id, turnId), attachments: await this.attachments.list(id), tasks: view.tasks, resources: view.resources, operations: view.operations.map(({ id, tool, status, reservedId, resources, error }) => ({ id, tool, status, reservedId, resources, error })) }, controller.signal);
+      const response = await this.runtime.workbenchTurnStream({ sessionId: id, turnId, modelId: view.modelId, grant: token, toolIds: this.tools.toolIds, message: turn.message, files: turn.files, recentFiles: view.turns.filter(item => item.id !== turnId).flatMap(item => item.files ?? []).slice(-12),
+        ...this.state.context(id, turnId), attachments: await this.attachments.list(id), tasks: view.tasks, resources: view.resources, operations: view.operations.slice(-50).map(({ id, tool, status, reservedId, resources, error }) => ({ id, tool, status, reservedId, resources, error })) }, controller.signal);
       if (!response.ok || !response.body) throw new WorkbenchError("WORKBENCH_UNAVAILABLE", "主助手运行服务未连接。", 502);
       let result: Extract<WorkbenchRuntimeEvent, { type: "result" }> | undefined;
       let progress;

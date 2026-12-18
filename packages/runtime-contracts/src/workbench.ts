@@ -1,3 +1,4 @@
+import type { WorkbenchFile } from "./workbench-files.js";
 import type { BuilderDesignMemory, BuilderContextSnapshot } from "./agent-builder-memory.js";
 import type { BuilderRunProgress } from "./agent-builder-run.js";
 
@@ -14,15 +15,19 @@ export type WorkbenchTask = {
 /** 主回合保留原请求和真实终态，失败记录也可回放；模型预算复用现有共享统计。 */
 export type WorkbenchTurn = {
   id: string; sessionId: string; ordinal: number; baseRevision: number; requestFingerprint: string;
-  message: string; modelId: string; status: "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+  message: string; files?: WorkbenchFile[]; modelId: string; status: "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
   contextSnapshot?: BuilderContextSnapshot;
   startedAt: number; finishedAt?: number; reply?: string; partialReply?: string; error?: { code: string; message: string }; progress?: BuilderRunProgress;
 };
+/** 临时只读故障的额外尝试次数，沿用同一条操作记录。 */
+export const WORKBENCH_TOOL_MAX_RETRIES = 3;
+
 /** 后续产品工具的独立执行记录；成功副作用不因聊天失败而回滚或重发。 */
 export type WorkbenchOperation = {
   id: string; sessionId: string; turnId: string; taskId?: string; tool: string; requestFingerprint: string;
   status: "pending" | "running" | "awaiting_confirmation" | "succeeded" | "failed" | "reconciliation_required";
   resources: WorkbenchResource[]; error?: { code: string; message: string };
+  retryCount?: number;
   arguments: Record<string, unknown>; result?: Record<string, unknown>; reservedId: string; createdAt: number; updatedAt: number;
 };
 /** 轻量主会话摘要，旧聊天不会被隐式转换为 workbench 类型。 */
@@ -45,10 +50,10 @@ export type WorkbenchEvent = { sessionId: string; sequence: number; at: number }
   | { type: "operation.updated"; operation: WorkbenchOperation }
 );
 /** 请求显式携带客户端稳定回合 ID 和当前修订，重复请求不重新执行。 */
-export type WorkbenchMessageInput = { turnId: string; revision: number; message: string };
+export type WorkbenchMessageInput = { turnId: string; revision: number; message: string; fileIds?: string[] };
 /** 创建主会话不调用模型，模型是否可运行仍由 Runtime 执行前检查。 */
 export type WorkbenchCreateInput = { modelId: string; title: string };
 /** 主会话列表使用不透明游标，历史与事件使用所属会话内的有序位置。 */
 export type WorkbenchSessionPage = { items: WorkbenchSession[]; nextCursor?: string };
-export type WorkbenchHistoryPage = { items: WorkbenchTurn[]; nextBefore?: number; totalTurns: number };
+export type WorkbenchHistoryPage = { items: WorkbenchTurn[]; operations?: WorkbenchOperation[]; nextBefore?: number; totalTurns: number };
 export type WorkbenchEventPage = { items: WorkbenchEvent[]; nextAfter?: number; lastSequence: number };

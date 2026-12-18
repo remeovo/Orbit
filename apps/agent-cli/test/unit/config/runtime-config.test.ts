@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { getBashSandboxMode, RUNTIME_CONFIG } from "../../../src/config/runtime-config.js";
 
 describe("runtime-config", () => {
@@ -19,8 +19,25 @@ describe("runtime-config", () => {
     expect(RUNTIME_CONFIG.mcpToolRetryMaxAttempts).toBeGreaterThanOrEqual(0);
     expect(RUNTIME_CONFIG.deliveryStageTimeoutMs).toBeGreaterThan(0);
     expect(RUNTIME_CONFIG.deliveryRetryMaxAttempts).toBeGreaterThanOrEqual(0);
-    expect(RUNTIME_CONFIG.modelSessionTokenBudget).toBeGreaterThan(0);
-    expect(RUNTIME_CONFIG.modelDailyTokenBudget).toBeGreaterThan(0);
+  });
+
+  it("defaults to usage tracking locally and retains the shared deployment budgets", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("AGENT_MODEL_SESSION_TOKEN_BUDGET", undefined);
+    vi.stubEnv("AGENT_MODEL_DAILY_TOKEN_BUDGET", undefined);
+    try {
+      vi.stubEnv("AGENT_MODE", "local");
+      vi.resetModules();
+      const local = (await import("../../../src/config/runtime-config.js")).RUNTIME_CONFIG;
+      expect(local).toMatchObject({ modelSessionTokenBudget: 0, modelDailyTokenBudget: 0 });
+      vi.stubEnv("AGENT_MODE", "saas");
+      vi.resetModules();
+      const shared = (await import("../../../src/config/runtime-config.js")).RUNTIME_CONFIG;
+      expect(shared).toMatchObject({ modelSessionTokenBudget: 200_000, modelDailyTokenBudget: 2_000_000 });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("normalizes bash sandbox mode values", () => {

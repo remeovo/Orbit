@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { AgentBuilderCatalog, WorkbenchMessageInput, WorkbenchSession, WorkbenchAttachment } from "@orbit/runtime-contracts";
+import { WORKBENCH_FILE_LIMITS as fileLimits, type AgentBuilderCatalog, type WorkbenchMessageInput, type WorkbenchSession, type WorkbenchAttachment } from "@orbit/runtime-contracts";
 import { agentBuilderApi } from "../../api/agent-builder";
 import { workbenchApi as api } from "../../api/workbench";
 import { getErrorMessage } from "../../lib/errors/error-factory";
@@ -7,13 +7,14 @@ import { useWorkbenchSession } from "./use-workbench-session";
 
 function remembered() { try { return sessionStorage.getItem("orbit:workbench-session") ?? undefined; } catch { return undefined; } }
 /** 首页主助手输入、历史与异步执行恢复；与普通业务聊天状态和 ID 完全分离。 */
-export function useWorkbench(onResourcesChanged: () => void | Promise<void>) {
+export function useWorkbench(onResourcesChanged: () => void | Promise<void>, active = true) {
   const [id, setId] = useState<string | undefined>(remembered);
   const state = useWorkbenchSession(id);
   const [sessions, setSessions] = useState<WorkbenchSession[]>([]);
   const [nextCursor, setNextCursor] = useState<string>();
   const [catalog, setCatalog] = useState<AgentBuilderCatalog>({ models: [], skills: [] });
   const [modelId, setModelId] = useState("");
+  const [fileDrafts, setFileDrafts] = useState<Record<string, File[]>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [posting, setPosting] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -24,12 +25,28 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>) {
   const locked = useRef(false), mounted = useRef(true), generation = useRef(0);
   const current = useRef(state); current.current = state;
   const retryable = useRef<{ sessionId: string; input: WorkbenchMessageInput }>();
-  const pending = useRef<{ sessionId: string; input: WorkbenchMessageInput }>();
+  const pending = useRef<{ sessionId: string; input: WorkbenchMessageInput; draftText: string; sentFiles: File[] }>();
   const notified = useRef("");
   const running = state.session?.turns.at(-1)?.status === "running";
   const busy = posting || uncertain || running;
   const key = id ?? "new";
   const draft = drafts[key] ?? "";
+  const draftFiles = fileDrafts[key] ?? [];
+  function addDraftFiles(files: File[]) {
+    if (!files.length || busy || locked.current) return;
+    if (files.some(file => !file.size || file.size > fileLimits.maxBytes)) { setError("请选择非空文件，单个文件最多 8 MiB。"); return; }
+    if (draftFiles.length + files.length > fileLimits.maxPerMessage) { setError(`每条消息最多添加 ${fileLimits.maxPerMessage} 个附件。`); return; }
+    setError("");
+    setFileDrafts(previous => ({ ...previous, [key]: [...previous[key] ?? [], ...files] }));
+  }
+  function removeDraftFile(index: number) {
+    setFileDrafts(previous => ({ ...previous, [key]: previous[key]?.filter((_, i) => i !== index) ?? [] }));
+  }
+  function clearSentDraft(request: NonNullable<typeof pending.current>) {
+    const { sessionId, draftText, sentFiles } = request;
+    setDrafts(previous => ({ ...previous, [sessionId]: previous[sessionId]?.trim() === draftText ? "" : previous[sessionId] ?? "" }));
+    setFileDrafts(previous => ({ ...previous, [sessionId]: previous[sessionId]?.filter(file => !sentFiles.includes(file)) ?? [] }));
+  }
   function remember(next?: string) { try { if (next) sessionStorage.setItem("orbit:workbench-session", next); else sessionStorage.removeItem("orbit:workbench-session"); } catch { /* 历史仍可从服务端选择。 */ } }
   function setDraft(value: string | ((current: string) => string)) { setDrafts(previous => ({ ...previous, [key]: typeof value === "function" ? value(previous[key] ?? "") : value })); }
   /** 上传完成后按附件实际归属追加引用，保留用户正在编辑的输入。 */
@@ -42,14 +59,21 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>) {
     setSessions(previous => more ? [...new Map([...previous, ...page.items].map(item => [item.id, item])).values()] : page.items); setNextCursor(page.nextCursor);
   }
   async function loadCatalog() {
-    try { const available = await agentBuilderApi.catalog(); if (mounted.current) { setCatalog(available); setError(""); } }
-    catch (cause) { if (mounted.current) setError(getErrorMessage(cause)); }
+    try {
+      const available = await agentBuilderApi.catalog();
+      if (!mounted.current) return;
+      setCatalog(available);
+      setModelId(previous => available.models.some(model => model.reference === previous) ? previous : "");
+    } catch (cause) {
+      if (mounted.current) setError(getErrorMessage(cause));
+    }
   }
   useEffect(() => {
     mounted.current = true;
-    void loadCatalog(); void refreshSessions().catch(cause => { if (mounted.current) setError(getErrorMessage(cause)); });
+    void refreshSessions().catch(cause => { if (mounted.current) setError(getErrorMessage(cause)); });
     return () => { mounted.current = false; generation.current++; };
   }, []);
+  useEffect(() => { if (active) void loadCatalog(); }, [active]);
   function select(next?: string) {
     if (locked.current || uncertain || designDirty) { if (designDirty) setError("请先保存或撤销方案的手工修改，再切换会话。"); return; }
     generation.current++; setId(next); remember(next); setError(""); setNotice("");
@@ -62,7 +86,7 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>) {
       const turn = await api.turn(request.sessionId, request.input.turnId);
       if (!mounted.current || pending.current !== request) return;
       pending.current = undefined; retryable.current = undefined; setUncertain(false);
-      setDrafts(previous => ({ ...previous, [request.sessionId]: previous[request.sessionId]?.trim() === request.input.message ? "" : previous[request.sessionId] ?? "" }));
+      clearSentDraft(request);
       setNotice(turn.status === "running" ? "已恢复本轮，继续读取执行状态。" : "已找到本轮记录，没有重新执行。");
       await current.current.reload();
     } catch (cause) {
@@ -84,30 +108,50 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>) {
       if (!created) throw new Error("无法创建附件所属会话。");
       setId(created.id); remember(created.id);
       setDrafts(previous => ({ ...previous, [created.id]: previous.new ?? "", new: "" }));
+      setFileDrafts(previous => ({ ...previous, [created.id]: previous.new ?? [], new: [] }));
       return created.id;
     } finally { locked.current = false; if (mounted.current) setPosting(false); }
   }
   async function send(message = draft) {
-    if (!message.trim() || designDirty || busy || locked.current || (id && state.session?.id !== id) || state.loading || state.session?.lifecycle !== undefined && state.session.lifecycle !== "active") return false;
+    const withDraft = message === draft;
+    const sentFiles = withDraft ? draftFiles : [];
+    if ((!message.trim() && !sentFiles.length) || designDirty || busy || locked.current || (id && state.session?.id !== id) || state.loading || state.session?.lifecycle !== undefined && state.session.lifecycle !== "active") return false;
     const selected = state.session?.modelId || modelId;
     if (!selected) { setError("请先选择主助手模型；没有可用模型时前往设置添加。"); return false; }
+    const draftText = message.trim();
+    const long = draftText.length > fileLimits.pasteThreshold;
+    const files = long ? [...sentFiles, new File([message], "消息原文.txt", { type: "text/plain" })] : sentFiles;
+    if (files.length > fileLimits.maxPerMessage || files.some(file => file.size > fileLimits.maxBytes)) {
+      setError(`每条消息最多 ${fileLimits.maxPerMessage} 个附件，单个文件最多 8 MiB。`);
+      return false;
+    }
+    const prompt = (!long && draftText) || "请查看这条消息的附件。";
     locked.current = true; setPosting(true); setError(""); setNotice("");
     const epoch = generation.current;
     let target = state.session;
     try {
       if (!target) {
-        target = await state.create({ modelId: selected, title: message.trim().slice(0, 60) });
+        target = await state.create({ modelId: selected, title: (draftText || sentFiles[0]?.name || "附件").slice(0, 60) });
         if (!target || !mounted.current || epoch !== generation.current) return false;
         setId(target.id); remember(target.id);
-        setDrafts(previous => ({ ...previous, new: "", [target!.id]: message }));
+        const targetId = target.id;
+        setDrafts(previous => ({ ...previous, new: "", [targetId]: message }));
+        setFileDrafts(previous => ({ ...previous, new: [], [targetId]: previous.new ?? [] }));
+      }
+      const fileIds: string[] = [];
+      for (const file of files) {
+        const stored = await api.uploadFile(target.id, file);
+        if (!fileIds.includes(stored.id)) fileIds.push(stored.id);
       }
       const previousRequest = retryable.current;
-      const input = previousRequest?.sessionId === target.id && previousRequest.input.message === message.trim() ? previousRequest.input : { turnId: crypto.randomUUID(), revision: target.revision, message: message.trim() };
-      const request = { sessionId: target.id, input }; pending.current = request;
+      const reuse = previousRequest?.sessionId === target.id && previousRequest.input.message === prompt && previousRequest.input.revision === target.revision
+        && JSON.stringify(previousRequest.input.fileIds ?? []) === JSON.stringify(fileIds);
+      const input = reuse ? previousRequest.input : { turnId: crypto.randomUUID(), revision: target.revision, message: prompt, ...(fileIds.length ? { fileIds } : {}) };
+      const request = { sessionId: target.id, input, draftText, sentFiles }; pending.current = request;
       await api.send(target.id, input);
       if (!mounted.current || epoch !== generation.current) return false;
       pending.current = undefined; retryable.current = undefined;
-      setDrafts(previous => ({ ...previous, [target!.id]: previous[target!.id]?.trim() === input.message ? "" : previous[target!.id] ?? "" }));
+      clearSentDraft(request);
       await current.current.reload(); await refreshSessions(); return true;
     } catch (cause) {
       if (mounted.current && epoch === generation.current) { setError(getErrorMessage(cause)); if (pending.current) { setUncertain(true); await reconcile(); } }
@@ -135,7 +179,8 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>) {
     if (turn && turn.status !== "running") void refreshSessions().catch(cause => setError(getErrorMessage(cause)));
   }, [state.session?.lastSequence]);
   async function stop() { await state.stop(); await reconcile(); }
-  async function refresh() { await Promise.all([loadCatalog(), refreshSessions(), id && !state.session ? state.select(id) : reconcile()]); }
-  return { ...state, session: state.session?.id === id ? state.session : undefined, id, sessions, nextCursor, refreshSessions, catalog, modelId: state.session?.modelId ?? modelId, setModelId, draft, setDraft, attachToDraft,
-    posting, uncertain, busy, designDirty, setDesignDirty, error: error || state.error, notice, textareaRef, ensureSession, send, stop, refresh, select, reset: () => { if (designDirty) return; setDrafts(previous => ({ ...previous, new: "" })); select(undefined); }, switchingLocked: posting || uncertain || designDirty };
+  async function refresh() { setError(""); await Promise.all([loadCatalog(), refreshSessions(), id && !state.session ? state.select(id) : reconcile()]); }
+  const session = state.session?.id === id ? state.session : undefined;
+  return { ...state, session, id, sessions, nextCursor, refreshSessions, catalog, modelId: id ? session?.modelId ?? "" : modelId, setModelId, draft, setDraft, attachToDraft, draftFiles, addDraftFiles, removeDraftFile,
+    posting, uncertain, busy, designDirty, setDesignDirty, error: error || state.error, notice, textareaRef, ensureSession, send, stop, refresh, select, reset: () => { if (designDirty) return; setDrafts(previous => ({ ...previous, new: "" })); setFileDrafts(previous => ({ ...previous, new: [] })); select(undefined); }, switchingLocked: posting || uncertain || designDirty };
 }

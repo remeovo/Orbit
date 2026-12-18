@@ -107,6 +107,8 @@ export interface PromptInputProps extends Omit<
   model?: string;
   /** The initial model when uncontrolled. Default: the first model */
   defaultModel?: string;
+  /** Locks the model picker while leaving the prompt editable. */
+  modelDisabled?: boolean;
   /** Called with the model's value when a model is picked. */
   onModelChange?: (model: string) => void;
   /** Items in the add menu next to the input. Hidden when empty. */
@@ -121,6 +123,8 @@ export interface PromptInputProps extends Omit<
   onSubmit?: (value: string, model?: string) => void | Promise<void>;
   /** Whether the current form state allows submission independent of editing. */
   submitDisabled?: boolean;
+  allowEmptySubmit?: boolean;
+  attachments?: ReactNode;
   /** Modifier requirement for the submit shortcut. Defaults to Enter. */
   submitShortcut?: "enter" | "modifier-enter";
   /** Swaps send for a stop button and blocks new prompts. Default: false */
@@ -148,6 +152,7 @@ export function PromptInput({
   models = [],
   model,
   defaultModel,
+  modelDisabled = false,
   onModelChange,
   actions = [],
   onAction,
@@ -155,6 +160,8 @@ export function PromptInput({
   onCommand,
   onSubmit,
   submitDisabled = false,
+  allowEmptySubmit = false,
+  attachments,
   submitShortcut = "enter",
   loading = false,
   onStop,
@@ -185,7 +192,10 @@ export function PromptInput({
   const currentModel = models.find(
     (option) => option.value === currentModelValue,
   );
-  const canSubmit = Boolean(currentValue.trim()) && !disabled && !loading && !submitDisabled;
+  const canPickModel = !disabled && !loading && !modelDisabled;
+  const canSubmit = (allowEmptySubmit || Boolean(currentValue.trim())) && !disabled && !loading && !submitDisabled;
+
+  useEffect(() => { if (!canPickModel) setModelsOpen(false); }, [canPickModel]);
 
   // Slash commands: the word before the caret, when it starts with `/`.
   const [caret, setCaret] = useState(currentValue.length);
@@ -260,6 +270,7 @@ export function PromptInput({
   };
 
   const setModel = (next: string) => {
+    if (!canPickModel) return;
     if (model === undefined) setInternalModel(next);
     onModelChange?.(next);
   };
@@ -409,6 +420,7 @@ export function PromptInput({
           </motion.div>
         ) : null}
       </AnimatePresence>
+      {attachments}
       <textarea
         ref={mergeRefs(textareaRef, inputRef)}
         value={currentValue}
@@ -474,12 +486,12 @@ export function PromptInput({
         {models.length ? (
           // The same menu as the plus: a model is a pick from a short list,
           // with the check at the end of the chosen row.
-          <DropdownMenu open={modelsOpen} onOpenChange={setModelsOpen}>
-            <DropdownMenuTrigger disabled={disabled || loading}>
+          <DropdownMenu open={modelsOpen && canPickModel} onOpenChange={setModelsOpen}>
+            <DropdownMenuTrigger disabled={!canPickModel}>
               <button
                 type="button"
                 data-slot="prompt-model"
-                disabled={disabled || loading}
+                disabled={!canPickModel}
                 className="inline-flex h-8 min-w-0 max-w-52 items-center gap-1.5 rounded-full px-3 text-xs text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
               >
                 {currentModel?.icon ? (
@@ -490,7 +502,7 @@ export function PromptInput({
                 <span className="truncate">{currentModel?.label ?? t("chooseModel")}</span>
                 <motion.span
                   aria-hidden="true"
-                  animate={{ rotate: modelsOpen ? 180 : 0 }}
+                  animate={{ rotate: modelsOpen && canPickModel ? 180 : 0 }}
                   transition={reduce ? { duration: 0 } : SPRING_SWAP}
                   className="flex shrink-0"
                 >

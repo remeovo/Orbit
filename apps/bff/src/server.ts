@@ -6,7 +6,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { WORKFLOW_PAYLOAD_LIMITS } from "@orbit/workflow-core";
 import type { Server } from "node:http";
 import "reflect-metadata";
-import type { Express } from "express";
+import express, { type Express } from "express";
 import { AppModule, type AppModuleOptions } from "./app.module.js";
 import { applyHeaderSetters, writeJson, markSaasResponse } from "./http/http-utils.js";
 import { requestBodyError } from "./http/request-body-error.js";
@@ -14,7 +14,7 @@ import { createWorkflowMetricsMiddleware, resolveAgentServiceToken, traceWorkflo
 import { createTenantHttpLimits } from "@orbit/service-auth/http";
 import { createIdentityHttp } from "./identity/identity-http.js";
 import { resolveIdentityConfig, type IdentityOptions } from "./identity/identity-config.js";
-import type { BrowserIdentityConfiguration } from "@orbit/runtime-contracts";
+import { WORKBENCH_FILE_LIMITS, type BrowserIdentityConfiguration } from "@orbit/runtime-contracts";
 import { ModelInvocationsService } from "./models/model-invocations.service.js";
 import { mountModelRuntimeHttp } from "./models/model-runtime-http.js";
 import { mountSessionRuntimeHttp } from "./sessions/session-runtime-http.js";
@@ -65,6 +65,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
     } else {
       app.use("/api/agent-builder", localBuilderBoundary);
       app.use("/api/workbench", localBuilderBoundary);
+      expressApp.post("/api/workbench/sessions/:id/files", express.raw({ type: "application/octet-stream", limit: WORKBENCH_FILE_LIMITS.maxBytes, inflate: false }));
 
       app.use((_req: unknown, res: { setHeader(name: string, value: string): void }, next: () => void) => {
         applyHeaderSetters(res);

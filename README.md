@@ -133,6 +133,12 @@ pnpm --silent orbit run show <run-id>
 
 Mastra 的 Memory 和 snapshot 使用 LibSQL，数据位于 `<cwd>/.runtime/mastra/v1/`。BFF 产品配置与 Runtime 执行状态分开存储；Skill Hub 安装目录必须与 Agent 读取目录一致。路径以服务进程工作目录为基准，切换启动方式时应显式配置共享目录。
 
+主助手支持粘贴长文本、上传图片和文件。每条消息最多 6 个附件，每个文件不超过 8 MiB。模型按段读取 UTF-8 文本和有文本层的 PDF。模型连接开启「允许模型读取对话中的图片」后，可以把 PNG、JPEG、GIF 和 WebP 提供给支持视觉的模型。其他文件可下载原件。
+
+附件元数据保存在 SQLite，原件在数据库旁的 `workbench-files/` 下。本地迁移或备份请同时保存数据库和附件目录。多实例部署需要共享附件时再接对象存储。
+
+本地运行默认只统计模型 Token 用量。需要启用累计上限时，可设置 `AGENT_MODEL_SESSION_TOKEN_BUDGET` 或 `AGENT_MODEL_DAILY_TOKEN_BUDGET` 为正数，`0` 表示关闭对应限制。
+
 模型、安全、保留期和隐私选项见 `apps/agent-cli/src/config/runtime-config.ts`。运行数据、`.env` 和凭据不提交到 Git。
 
 ## 多模型接入
@@ -191,7 +197,7 @@ MCP 客户端与服务端统一使用 `@mastra/mcp`，握手、工具 schema 转
 - 条件节点可配置变量引用，默认由主表达式选择是/否；多路规则按顺序首次命中，末条可用 `true` 兜底，无命中明确失败。旧默认 true/false 形状修正为跟随主表达式，旧自定义分支保留规则语义。未选路径不会调用 Agent；汇合后需要统一数据时，可用变量节点接收实际活动路径的输入。
 - Runtime 只有 Mastra，不能通过自建 fallback 引入第二套执行引擎。
 
-主助手 W2 已提供独立 `/api/workbench` 会话与异步消息接口，Mastra 主助手可通过受控产品工具查询模型/Agent、创建或修改草稿、启动试跑和核对结果。新首页已切换主助手，可委派原配置子 Agent 多轮设计名称、职责、偏好和技能，查看并手工精调方案，再保存原方案和独立试跑。旧业务聊天保持原执行语义。跨任务长上下文、Workflow 与 Skill 操作也已接入。验收范围见[主助手路线](docs/workbench-assistant-roadmap.md)。本地 Agent Runtime 回调 BFF 默认 `http://127.0.0.1:3182`；BFF 使用自定义端口时，在 **Agent 服务**设置 `ORBIT_WORKBENCH_BFF_URL` 为其回环地址。两端沿用相同 `AGENT_SERVICE_TOKEN`；凭据和本轮临时授权不会进入模型上下文。主助手仅向本地模式开放。
+主助手 W2 已提供独立 `/api/workbench` 会话与异步消息接口，Mastra 主助手可通过受控产品工具查询模型/Agent、创建或修改草稿、启动试跑、核对结果，并按用户指令发布 Agent 固定版本。新首页已切换主助手，可委派原配置子 Agent 多轮设计名称、职责、偏好和技能，查看并手工精调方案，再保存原方案和独立试跑。旧业务聊天保持原执行语义。跨任务长上下文、Workflow 与 Skill 操作也已接入。验收范围见[主助手路线](docs/workbench-assistant-roadmap.md)。本地 Agent Runtime 回调 BFF 默认 `http://127.0.0.1:3182`；BFF 使用自定义端口时，在 **Agent 服务**设置 `ORBIT_WORKBENCH_BFF_URL` 为其回环地址。两端沿用相同 `AGENT_SERVICE_TOKEN`；凭据和本轮临时授权不会进入模型上下文。主助手仅向本地模式开放。
 
 Workflow 定义与模板使用 `/api/workflows` 和 `/api/workflow-templates`。导入使用 Workflow v2 JSON。已有数据库须采用 Workflow 表结构，并通过 `WORKFLOW_DATA_ROOT` 指定目录。部署时同步更新 Web、BFF 和 Runtime。
 

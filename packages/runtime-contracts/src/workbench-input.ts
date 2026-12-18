@@ -1,3 +1,4 @@
+import { WORKBENCH_FILE_LIMITS } from "./workbench-files.js";
 import type { WorkbenchCreateInput, WorkbenchMessageInput, WorkbenchSession, WorkbenchResource } from "./workbench.js";
 
 function record(value: unknown, keys: string[]) {
@@ -25,9 +26,12 @@ export function parseWorkbenchCreate(value: unknown): WorkbenchCreateInput {
 }
 /** 请求 ID 与修订在幂等核对之前保持原语义；只规范化消息首尾空白。 */
 export function parseWorkbenchMessage(value: unknown): WorkbenchMessageInput {
-  const input = record(value, ["turnId", "revision", "message"]);
+  const input = record(value, ["turnId", "revision", "message", "fileIds"]);
   if (typeof input.revision !== "number") throw new Error("revision 必须为整数。");
-  return { turnId: workbenchId(input.turnId), revision: workbenchInteger(input.revision), message: text(input.message, 4000) };
+  const ids = input.fileIds;
+  if (ids !== undefined && (!Array.isArray(ids) || ids.length > WORKBENCH_FILE_LIMITS.maxPerMessage || new Set(ids).size !== ids.length)) throw new Error("消息附件无效或数量超限。");
+  const fileIds = Array.isArray(ids) ? ids.map(workbenchId) : [];
+  return { turnId: workbenchId(input.turnId), revision: workbenchInteger(input.revision), message: text(input.message, WORKBENCH_FILE_LIMITS.pasteThreshold), ...(fileIds.length ? { fileIds } : {}) };
 }
 /** 一次最多读取 50 个会话、完整回合或事件，默认不包含已删除会话。 */
 export function parseWorkbenchPage(value: unknown = {}) {

@@ -1,20 +1,51 @@
-import type { WorkbenchSessionView } from "@orbit/runtime-contracts";
-import { AgentActivity } from "../../components/beui/components/agents/agent-activity";
+import { isWorkbenchContextError, type WorkbenchResource, type WorkbenchSessionView, type WorkbenchTurn } from "@orbit/runtime-contracts";
+import { workbenchStatuses as statuses } from "./workbench-statuses";
+import { WorkbenchRunReceipt } from "./WorkbenchRunReceipt";
 import { Button } from "../../components/beui/components/motion/button/base";
 
-const statuses: Record<string, string> = { running: "执行中", queued: "排队中", awaiting_user: "等待你继续", suspended: "已暂停", succeeded: "已完成", failed: "失败", cancelled: "已停止", interrupted: "服务中断", reconciliation_required: "结果待核对", pending: "待执行" };
-const tools: Record<string, string> = { list_skills: "查询技能", get_skill: "读取技能状态", get_skill_attachment: "检查附件", import_skill_attachment: "本地导入技能", install_skill: "安装精确版本", bind_agent_skill: "绑定/解除固定技能", uninstall_skill: "卸载技能", test_model_connection: "测试模型连接", design_workflow: "流程子 Agent 设计", get_workflow_design: "读取流程设计", bind_workflow_role: "固定并绑定已验证角色", save_workflow_design: "生成 Workflow 草稿", abandon_workflow_design: "放弃流程设计", list_workflows: "查询工作流", get_workflow: "读取最新画布", run_workflow: "运行工作流", cancel_run: "取消运行", select_task: "切换当前任务", design_agent: "配置子 Agent 设计", get_agent_design: "读取当前方案", save_agent_design: "保存方案到卡片", abandon_agent_design: "放弃设计", list_models: "读取模型", list_agents: "查询 Agent", get_agent: "读取草稿", get_agent_version: "核对固定版本", list_agent_versions: "读取版本列表", create_agent: "创建草稿", update_agent: "修改草稿", test_agent: "启动独立试跑", get_run: "查询实际结果" };
-/** 活动、方案与产物状态只来自服务端记录，写入成功不等于试跑通过。 */
-export function WorkbenchActivity({ session, onDesign, onAgent, onRun, onWorkflow, onSkill }: { session: WorkbenchSessionView; onDesign: (taskId: string) => void; onAgent: (id: string) => void; onRun: (id: string) => void; onWorkflow?: (id: string) => void; onSkill?: (id: string) => void }) {
-  const turn = session.turns.at(-1);
-  const operations = session.operations.filter(operation => operation.turnId === turn?.id);
-  return <div className="mt-5 grid w-full min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 text-sm">
-    {operations.length ? <AgentActivity className="min-w-0 max-w-full overflow-hidden" summary={`本轮 ${operations.length} 项操作`} activeLabel="主助手正在处理" status={turn?.status === "running" ? "working" : "complete"} items={operations.map(operation => ({ id: operation.id, type: "trace", kind: "run", label: `${tools[operation.tool] ?? operation.tool} · ${statuses[operation.status] ?? operation.status}`, detail: <p>{operation.error ? `${operation.error.message}（${operation.error.code}）` : operation.resources.length ? `关联 ${operation.resources.length} 项资源` : "已记录本次调用"}</p> }))} /> : null}
-    {turn?.error ? <p role="status" className="rounded-lg border border-border p-3 text-muted-foreground">{statuses[turn.status]} · {turn.error.message}（{turn.error.code}）</p> : null}
-    {session.tasks.map(task => <div key={task.id} className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3">
-      <div className="min-w-0 flex-1"><p className="font-medium">{task.kind === "workflow-design" ? "流程子 Agent" : "配置子 Agent"}{task.parentTaskId ? " · 补齐角色" : ""}{session.currentTaskId === task.id ? " · 当前任务" : ""} · {statuses[task.status] ?? task.status}</p><p className="truncate text-muted-foreground" title={task.goal}>{task.goal}</p>{task.progress ? <small className="text-muted-foreground">本次设计 {task.progress.generation.calls + task.progress.summary.calls} 次模型步骤</small> : null}</div>
-      <Button variant="outline" size="sm" disabled={!task.designSessionId} onClick={() => onDesign(task.id)}>查看方案</Button>
+/** 在发起操作的回合下展示方案、产物和恢复提示。 */
+export function WorkbenchActivity({ session, turn, active, onDesign, onAgent, onRun, onWorkflow, onSkill }: {
+  session: WorkbenchSessionView; turn: WorkbenchTurn; active: boolean;
+  onDesign: (taskId: string) => void; onAgent: (id: string) => void; onRun: (id: string) => void;
+  onWorkflow: (id: string) => void; onSkill: (id: string) => void;
+}) {
+  const operations = session.operations.filter(operation => operation.turnId === turn.id);
+  const tasks = session.tasks.filter(task => task.turnId === turn.id && task.designSessionId && !task.abandoned);
+  const resources = new Map<string, WorkbenchResource>();
+  for (const operation of operations) {
+    if (operation.status !== "succeeded") continue;
+    for (const resource of operation.resources) resources.set(`${resource.type}:${resource.id}`, resource);
+  }
+  const savedDesign = operations.some(operation => operation.tool === "design_agent" && operation.status === "succeeded" && operation.result?.plan);
+  const savedAgent = operations.some(operation => operation.tool === "save_agent_design" && operation.status === "succeeded"
+    && operation.resources.some(resource => resource.type === "agent"));
+  const contextLimited = isWorkbenchContextError(turn.error?.code);
+  const runStarted = turn.error?.code === "WORKBENCH_MODEL_FAILED" && [...resources.values()].some(resource => resource.type === "run");
+  const savedNotice = savedAgent ? "Agent 卡片已保存，可直接打开。" : savedDesign ? "配置方案已保存，可点击「查看方案」继续。" : "";
+  const showError = turn.error && !((contextLimited || runStarted) && turn.reply);
+  if (!resources.size && !tasks.length && !showError) return null;
+
+  return <section aria-label={`第 ${turn.ordinal} 轮操作与结果`} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 text-sm">
+    {tasks.map(task => <div key={task.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-muted/25 py-1.5 pl-3 pr-1.5">
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{task.kind === "workflow-design" ? "Workflow 方案" : "Agent 方案"} <span className="text-xs font-normal text-muted-foreground">· {statuses[task.status]}</span></p>
+        <p className="truncate text-xs text-muted-foreground" title={task.goal}>{task.goal}</p>
+      </div>
+      <Button variant="ghost" size="sm" onClick={() => onDesign(task.id)}>查看方案</Button>
     </div>)}
-    {session.resources.length ? <div className="flex flex-wrap gap-2" aria-label="已产生的资源">{session.resources.map(resource => resource.type === "agent" || resource.type === "run" || resource.type === "workflow" && onWorkflow || resource.type === "skill" && onSkill ? <Button key={`${resource.type}:${resource.id}`} variant="outline" size="sm" onClick={() => resource.type === "agent" ? onAgent(resource.id) : resource.type === "workflow" ? onWorkflow?.(resource.id) : resource.type === "skill" ? onSkill?.(resource.id) : onRun(resource.id)}>{resource.type === "agent" ? "打开 Agent 与试跑" : resource.type === "workflow" ? "打开 Workflow 画布" : resource.type === "skill" ? "查看 Skill" : "查看运行结果"}</Button> : null)}</div> : null}
-  </div>;
+    {[...resources.values()].map(resource => {
+      if (resource.type === "run") {
+        const launch = operations.find(operation => operation.resources.some(item => item.type === "run" && item.id === resource.id));
+        const initialStatus = typeof launch?.result?.status === "string" ? launch.result.status : undefined;
+        return <WorkbenchRunReceipt key={resource.id} id={resource.id} title={launch?.tool === "test_agent" ? "Agent 试跑" : "Workflow 运行"}
+          initialStatus={initialStatus} active={active} onOpen={() => onRun(resource.id)} />;
+      }
+      const action = resource.type === "agent" ? onAgent : resource.type === "workflow" ? onWorkflow : onSkill;
+      const label = resource.type === "agent" ? "打开 Agent" : resource.type === "workflow" ? "打开 Workflow" : "查看 Skill";
+      return <div key={`${resource.type}:${resource.id}`}><Button variant="outline" size="sm" onClick={() => action(resource.id)}>{label}</Button></div>;
+    })}
+    {showError ? <p role="status" className="text-xs text-muted-foreground">
+      {runStarted ? "已启动运行，可打开结果查看最新状态。" : contextLimited ? savedNotice || "这一步暂时未完成。刚才的消息已保留，你可以在当前会话继续。" : `${statuses[turn.status]} · ${turn.error!.message}（${turn.error!.code}）`}
+    </p> : null}
+  </section>;
 }
