@@ -1,6 +1,6 @@
 # Orbit Agent 空间开发路线图
 
-更新于 2026-12-21。当前工作分支为 `codex/organization-agent-spaces`。个人空间已通过本地回归和用户验收。阶段 6 面向目标部署环境。组织空间已有目录、成员管理、固定版本绑定、CSV 协作和从对话运行 Workflow，并支持选用空间 CSV 与回写产物。
+更新于 2026-12-21。个人空间已通过本地回归和用户验收。组织空间以本地验收作为本轮交付标准，涵盖目录、成员权限、固定版本、CSV 协作和 Workflow 文件产物。
 
 ## 产品目标
 
@@ -29,7 +29,7 @@ flowchart LR
 | 3. 接入统一主会话 | 已通过本地验证 | 主会话支持可选的空间归属。目录、历史、归属操作统一读取主会话。验证旧数据与 SQLite 升级。 |
 | 4. 接通空间资料与单次运行 | 已通过本地验收 | 在空间内上传或选用 CSV，通过 Orbit 发起一次业务 Agent 运行，显示可追踪的状态与可下载的报表，并在另一条空间对话复用。 |
 | 5. 个人协作与综合验收 | 隔离环境回归和用户验收通过 | 验证个人身份、成员角色、撤权、删除与恢复、重复请求、取消与重启，以及本地到个人账号入口的完整链路。 |
-| 6. 目标环境与后续能力 | 待目标环境验收 | 在目标 Linux 验证 `runsc` 和真实模型供应商。组织空间和 Workflow 在个人空间闭环后推进。 |
+| 6. 组织空间与 Workflow | 已通过本地验收 | 覆盖固定版本、审批、撤权、文件产物和 SQLite 恢复。对外部署时再验证目标 Linux 的 `runsc` 和真实模型供应商。 |
 
 ## 阶段 3 · 接入统一主会话
 
@@ -132,14 +132,25 @@ pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
 - 填写 `.csv` 产物文件名时，成功运行的最终输出需提供字符串 `csv`。产物写回发起时的空间，可在运行详情下载，也可刷新文件列表后作为下一次输入。SQLite v27 记录来源运行，重复提交、并发刷新、审批恢复和后台补收共用同一个产物。 [运行面板](../apps/web-console/src/features/agent-spaces/SpaceWorkflowRunPanel.tsx) · [后台补收](../apps/bff/src/workflow-runs/space-workflow-reconciliation.ts)
 - 带文件或产物的运行需要当前空间读取权限。发起人的空间运行权限被撤销、绑定被移出或输入进入回收站时会封存运行，停止审批和产物写回，由 BFF 尝试取消尚未结束的执行。已写回的产物作为共享空间文件管理。 [撤权逻辑](../apps/bff/src/agent-spaces/space-workflow-invalidation.ts)
 
-### 下一步 · 目标部署环境验收
+### 本地验收记录
+
+2026-12-21 从 `master` 提交 `7277e36` 构建和执行。本机使用真实 Chrome、Keycloak、OpenBao、BFF、Mastra Runtime、Docker `runc` 和本地模型协议服务，测试使用合成 CSV 和临时数据库。
+
+| 验收 | 命令与结果 |
+| --- | --- |
+| 构建与边界 | `pnpm build`、`pnpm check:structure`、`pnpm check:workflow-boundaries` 通过。 |
+| 数据库与权限 | `pnpm --filter agent-bff test test/unit/storage/workflow-database.test.ts test/smoke/organization-space-workflows.test.ts test/smoke/organization-space-csv.test.ts` 共 20 项通过。v26 备份离线恢复后升级到 v27，保留原有空间、成员、绑定和 CSV。 |
+| Workflow 浏览器 | `pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces` 通过。覆盖能力开关、Agent 就绪、角色映射、BFF 重启后审批、v27 恢复后下载和复用产物、跨组织拒绝与解绑后取消。 |
+| Agent CSV 浏览器 | 用当前源码构建 CSV 镜像后，`pnpm exec node scripts/run-openbao-smoke.mjs --organization-space-run` 通过。核对汇总和环比 CSV、重启中断与重复请求，以及 1440×900、768×1024 和 390×844 的左右布局与右栏收展。 |
+
+GitHub Actions 的 `Server checks` 在 Ubuntu 上继续回归两条浏览器链路。 [Linux 验收记录](https://github.com/remeovo/Orbit/actions/runs/50817768297)
+
+### 未来对外部署时复验
 
 1. 使用当前部署版本在目标主机备份 `WORKFLOW_DATA_ROOT` 中的产品 SQLite。按现有部署流程保管备份，并使用副本演练离线恢复。新版 BFF 首次打开 v26 数据库会升级到 v27，升级后运行 `pnpm --filter agent-bff workflows:health`，核对 `migrationVersion` 和已有空间、成员、固定版本及文件。回退旧版时使用升级前的 SQLite 备份。 [备份与恢复命令](server-hardening.md)
 2. 在预发布 BFF 启用 `BFF_SAAS_ORGANIZATION_SPACE_ACCESS=restricted` 和 `BFF_SAAS_WORKFLOW_ACCESS=restricted`。核对 `GET /api/auth/config` 的能力开关和 `GET /api/readyz` 的就绪状态。使用实际 IdP 为发起人、独立审批人及空间外账号登录，确认 `orbit_org_roles` 从目标组织映射。 [SaaS 部署配置](saas-identity.md)
 3. 在 `/studio` 上传合成 CSV，发起带审批节点的固定版本 Workflow，重启 BFF 后由第二个账号审批。核对下载内容、来源运行 ID 与产物数量，复用产物再发起一个等待审批的运行。移出绑定后确认审批返回 `409`、运行进入取消状态、产物数量不增加。空间外账号请求相关运行和文件应返回 `404`。
 4. 在独立数据目录做 v27 备份恢复，保留 Agent Runtime 的运行目录，重启 BFF 并复验原审批人可以读取运行、原发起人可以下载且只有一份产物、空间外账号仍被拒绝。记录部署版本、迁移版本、两次运行 ID 与恢复验收结果。
-
-**隔离环境复验。** `pnpm --filter agent-bff test test/unit/storage/workflow-database.test.ts` 验证了 v26 备份离线恢复时升级 v27。`pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces` 使用真实 Keycloak、Chrome 和 Mastra 验证 v27 恢复后产物可下载、可复用、权限仍生效。GitHub Actions 的 `Server checks` 提供 Ubuntu `organization-space` 作业，运行 Workflow 和 Agent CSV 两条浏览器链路，使用临时数据库和独立 Keycloak、OpenBao 容器。目标预发布环境待验收。 [迁移测试](../apps/bff/test/unit/storage/workflow-database.test.ts) · [浏览器验收](../apps/bff/test/live/organization-agent-spaces-browser.test.ts)
 
 ## 本地复验入口
 
