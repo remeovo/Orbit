@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { runWithServiceTenant } from "@orbit/service-auth";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { OrganizationSkillsService } from "../../../src/skills/organization-skills.service.js";
 import { OrganizationSkillsRepository } from "../../../src/skills/organization-skills.repository.js";
 import { OrganizationOperationsService } from "../../../src/identity/organization-operations.service.js";
 import { PlatformSkillsService } from "../../../src/skills/platform-skills.service.js";
-const dbs: SopDatabase[] = [];
+const dbs: WorkflowDatabase[] = [];
 afterEach(() => dbs.splice(0).forEach(db => db.onModuleDestroy()));
 const pkg = { files: [{ path: "SKILL.md", content: "---\nname: guide\ndescription: Guide\n---\nBe helpful" }, { path: "skill.json", content: '{"id":"guide","name":"Guide","version":"1.0.0"}' }] };
-function fixture(scoped = false) { const db = new SopDatabase({ sopDatabasePath: ":memory:", requireTenantContext: scoped }); dbs.push(db); return { db, service: new PlatformSkillsService(db) }; }
+function fixture(scoped = false) { const db = new WorkflowDatabase({ workflowDatabasePath: ":memory:", requireTenantContext: scoped }); dbs.push(db); return { db, service: new PlatformSkillsService(db) }; }
 describe("平台公共技能治理", () => {
   it("系统 actor、不可变审计及成功审计失败回滚，与组织身份严格分离", () => {
     const { db, service } = fixture(); const one = service.importPackage(pkg);

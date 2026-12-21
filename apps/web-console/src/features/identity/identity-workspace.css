@@ -26,21 +26,21 @@
 
 .tenant-layout > aside, .tenant-layout > div, .tenant-card { min-width:0; }
 .tenant-card h2 { font-size:20px; font-weight:650; }
-.tenant-studio .sop-run-interrupt { display:block; margin-top:20px; border-top:1px solid #dde1e8; padding-top:18px; }
-.tenant-studio .sop-interrupt-rail, .tenant-studio .sop-interrupt-identity, .tenant-studio .sop-interrupt-field code { display:none; }
-.tenant-studio .sop-interrupt-head { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; }
-.tenant-studio .sop-interrupt-head span { display:block; font-size:13px; color:#667383; margin-top:4px; }
-.tenant-studio .sop-interrupt-head time { font-size:13px; color:#667383; display:flex; align-items:center; gap:6px; }
-.tenant-studio .sop-interrupt-head svg { width:16px; height:16px; }
-.tenant-studio .sop-interrupt-display { margin:18px 0; }
-.tenant-studio .sop-interrupt-display dt { font-weight:650; margin-bottom:8px; }
-.tenant-studio .sop-interrupt-display dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
-.tenant-studio .sop-interrupt-field b { color:#a53636; margin-left:4px; }
-.tenant-studio .sop-interrupt-actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:16px; }
-.tenant-studio .sop-interrupt-actions button { display:flex; align-items:center; gap:8px; }
-.tenant-studio .sop-interrupt-actions svg { width:18px; height:18px; }
-.tenant-studio .sop-interrupt-actions .approve { background:#2446c0; border-color:#2446c0; color:white; }
-.tenant-studio .sop-interrupt-error { color:#822c23; margin-top:12px; }
+.tenant-studio .workflow-run-interrupt { display:block; margin-top:20px; border-top:1px solid #dde1e8; padding-top:18px; }
+.tenant-studio .workflow-interrupt-rail, .tenant-studio .workflow-interrupt-identity, .tenant-studio .workflow-interrupt-field code { display:none; }
+.tenant-studio .workflow-interrupt-head { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; }
+.tenant-studio .workflow-interrupt-head span { display:block; font-size:13px; color:#667383; margin-top:4px; }
+.tenant-studio .workflow-interrupt-head time { font-size:13px; color:#667383; display:flex; align-items:center; gap:6px; }
+.tenant-studio .workflow-interrupt-head svg { width:16px; height:16px; }
+.tenant-studio .workflow-interrupt-display { margin:18px 0; }
+.tenant-studio .workflow-interrupt-display dt { font-weight:650; margin-bottom:8px; }
+.tenant-studio .workflow-interrupt-display dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.tenant-studio .workflow-interrupt-field b { color:#a53636; margin-left:4px; }
+.tenant-studio .workflow-interrupt-actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:16px; }
+.tenant-studio .workflow-interrupt-actions button { display:flex; align-items:center; gap:8px; }
+.tenant-studio .workflow-interrupt-actions svg { width:18px; height:18px; }
+.tenant-studio .workflow-interrupt-actions .approve { background:#2446c0; border-color:#2446c0; color:white; }
+.tenant-studio .workflow-interrupt-error { color:#822c23; margin-top:12px; }
 
 .tenant-navigation { display:flex; gap:8px; padding:16px 28px 0; max-width:1320px; margin:auto; box-sizing:border-box; flex-wrap:wrap; }
 .tenant-navigation button[aria-current=page] { border-color:#2446c0; color:#152f91; background:#eef1ff; }

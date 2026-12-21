@@ -50,7 +50,7 @@ export const directions = [
 export const previewViews = [
   { id: "agents", label: "我的 Agent", short: "Agent", icon: Bot },
   { id: "chat", label: "测试对话", short: "对话", icon: MessageSquare },
-  { id: "workflow", label: "SOP 工作流", short: "工作流", icon: Workflow },
+  { id: "workflow", label: "Workflow", short: "Workflow", icon: Workflow },
   { id: "skills", label: "技能中心", short: "技能", icon: Boxes },
 ] as const;
 

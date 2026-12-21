@@ -324,7 +324,7 @@ export function AgentCollection({
                   </dd>
                 </div>
                 <div>
-                  <dt>关联 SOP</dt>
+                  <dt>关联 Workflow</dt>
                   <dd>
                     1<span> 个</span>
                   </dd>
@@ -335,7 +335,7 @@ export function AgentCollection({
               <FileText size={17} />
               <h2>草稿与发布版本</h2>
               <p>
-                修改保存到草稿。发布后生成固定版本，已绑定的 SOP
+                修改保存到草稿。发布后生成固定版本，已绑定的 Workflow
                 继续使用原有版本。
               </p>
             </section>

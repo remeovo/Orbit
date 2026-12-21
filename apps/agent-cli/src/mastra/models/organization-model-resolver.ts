@@ -12,6 +12,13 @@ import { ModelExecutionError } from "../../services/model-execution-error.js";
 import { ModelSecretRedactor } from "../../services/model-secret-redactor.js";
 import type { AgentInputMessage } from "@orbit/runtime-contracts";
 
+// Mastra 的部分原生 SDK 在内部填充默认 URL，受控出口需要先拿到确切目标。
+const nativeProviderBaseURLs: Partial<Record<OrganizationModelConnectionRevision["provider"], string>> = {
+  openai: "https://api.openai.com/v1",
+  anthropic: "https://api.anthropic.com/v1",
+  google: "https://generativelanguage.googleapis.com/v1beta",
+};
+
 const invocationFailureCodes = new Set([
   "MODEL_UPSTREAM_ERROR", "MODEL_EGRESS_DENIED", "MODEL_CANCELLED", "MODEL_TIMEOUT",
   "MODEL_CREDENTIAL_UNAVAILABLE", "MODEL_CONTROL_UNAVAILABLE", "MODEL_INPUT_LIMIT", "MODEL_RESPONSE_LIMIT",
@@ -67,7 +74,9 @@ export class OrganizationWorkflowModelResolver implements MastraWorkflowAgentRes
     try {
       if (invocation.expiresAt - Date.now() < limits.timeoutMs) throw new ModelExecutionError("MODEL_CONTROL_UNAVAILABLE");
       const apiKey = await this.options.keys.read(invocation.connection.credential, signal);
-      const baseURL = invocation.connection.baseUrl ?? getProviderConfig(invocation.connection.provider)?.url;
+      const baseURL = invocation.connection.baseUrl
+        ?? getProviderConfig(invocation.connection.provider)?.url
+        ?? nativeProviderBaseURLs[invocation.connection.provider];
       if (!baseURL) throw new ModelExecutionError("MODEL_EGRESS_DENIED");
       proxy = await (this.options.proxy ?? createModelEgressProxy)({ baseURL, provider: invocation.connection.provider, apiKey, signal });
       const gateway = new OrganizationGateway(invocation.connection, proxy.baseURL);

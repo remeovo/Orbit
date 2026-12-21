@@ -17,7 +17,7 @@ import { MastraWorkflowCompilerAdapter } from "../../src/mastra/workflows/compil
 import { MastraWorkflowAgentNodeExecutor } from "../../src/mastra/workflows/agent-node-executor.js";
 import { createBuiltinWorkflowExecutorRegistry } from "../../src/workflows/executors/index.js";
 
-it("独立 Agent 与三 Agent SOP 复用固定配置、结构化交接和失败校验", async () => {
+it("独立 Agent 与三 Agent WORKFLOW 复用固定配置、结构化交接和失败校验", async () => {
   const root = await mkdtemp(join(tmpdir(), "orbit-agent-workbench-runtime-"));
   const mastra = new Mastra({
     storage: new InMemoryStore({ id: "workbench-smoke" }),

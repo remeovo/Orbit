@@ -1,6 +1,6 @@
 # 配置助手的 Memory / Context
 
-本次合并提供本地单 Agent 配置助手的后端基础，以及有预算的设计上下文。远端此前没有 D1 后端，因此同时纳入搭建 Session、受控方案工具和显式保存卡片的接口；前端重构、独立 CLI 和旧 SOP 自动生成不在本次范围内。SaaS 不开放此接口。
+本地搭建助手通过多轮对话配置单 Agent 或设计 Workflow，复用同一套 Session、Memory、受控工具、版本检查和运行预算。单 Agent 从 Agent 页进入；Workflow 从工作流页的「用 AI 设计 Workflow」进入。SaaS 不开放此接口。
 
 ## 数据与调用链
 
@@ -17,15 +17,16 @@
       同一事务保存记忆、方案和完整新回合
 ```
 
-历史摘要以低信任的 assistant 资料注入，不获得系统权限。当前方案优先于历史里的旧方案。模型只有读取目录、读取方案、更新方案三个工具；不会自动创建、发布或运行卡片，也不能授权工具、修改输出 Schema 或设置密钥。用户显式调用 apply 后才写入 Agent 草稿，复用现有 Agent 仓库和乐观修订检查。
+历史摘要以低信任的 assistant 资料注入，不获得系统权限。当前方案优先于历史里的旧方案。Agent 模式开放读取目录、读取方案、更新方案；Workflow 模式增加按需读取组件契约与更新流程候选。模型不会自动创建、发布或运行卡片，也不能授权工具、修改角色输出 Schema 或设置密钥。用户显式调用 apply 后才写入 Agent 草稿，复用现有 Agent 仓库和乐观修订检查。
 
-摘要模型与规划模型相同，禁用工具和 Memory，只生成受限 JSON。确认要点必须逐字引用用户消息，待解问题必须逐字引用助手消息，BFF 再检查来源属于当前会话。引用校验不等于语义上证明用户已确认，仍需人工检查方案；摘要可能遗漏细节，完整原文始终保留。
+摘要模型与规划模型相同，禁用工具和 Memory，只生成受限 JSON。归纳模型只选择服务端提供的原文片段 ID；服务端分别从用户消息回填确认要点、从助手消息回填待解问题。Runtime 与 BFF 再检查精确原文、角色和来源属于当前会话，模型不能把转述作为引文。引用校验不等于语义上证明用户已确认，仍需人工检查方案；摘要可能遗漏细节，完整原文始终保留。
 
 ## 选择策略
 
-- `AGENT_BUILDER_CONTEXT_TOKENS` 默认 16000，可设为 8192–128000 的整数，必须不大于实际模型容量。当前不会自动探测模型窗口。
+- `AGENT_BUILDER_CONTEXT_TOKENS` 未设置时，单 Agent 默认 16000，Workflow 默认 32000（需容纳角色、图与工具循环）；可显式设为 8192–128000 的整数。模型连接及部署别名可声明 `contextWindowTokens`，运行预算取两者较小值；未声明时继续使用部署上限，需自行确保不超过模型实际容量，不自动探测窗口。
+- 模型连接可在设置的“模型能力声明”中配置 `supportsTools` 和上下文容量；声明随连接修订固定。明确不支持工具或容量低于8192的模型不能用于搭建助手。目录只做本地配置检查，界面单独展示当前会话同一模型引用的最近调用结果及实际预算，不将未知能力、保存成功或历史成功当作实时在线保证。
 - 用 tokenx 1.3.0 估算并增加 20% 余量和消息开销，不是供应商精确 token 计数。
-- 默认预留输出 4000、工具循环 4000 token，初始输入预算 8000；实际预留随窗口变化，单项最多 4096。
+- 默认窗口 16000 时分别预留输出与工具循环各 4000 token，初始输入预算 8000；实际预留随窗口变化，单项最多 4096。
 - 不足 8 个待处理回合时优先保留原文；达到阈值后目标保留最近 4 个完整回合。很短的确认对话可保留到 32 个回合，仍受总预算约束。
 - 旧回合先分批归纳，再移出模型窗口。摘要仍放不下时继续归纳更早的近期回合；无法缩减则报错，不静默丢弃。
 - 摘要正文最多 2200 字符；确认要点和待解问题分别最多 8 项，每项最多 180 字符并带来源消息 ID。
@@ -34,20 +35,37 @@
 
 只向 Runtime 传递未归纳的消息正文，不传旧方案快照与审计 metadata。Mastra 临时 Agent 和本轮线程执行后清理；普通聊天的 Memory 行为不变，不启用向量检索或长期用户记忆。
 
+## 运行控制
+
+- 共用 `BUILDER_RUN_LIMITS`：每轮总时限 60 秒，主模型最多 8 步、工具最多 12 次、记忆归纳最多 8 次，模型步骤合计最多 16 次。归纳和主模型共用同一轮时限与累计预算。
+- 每次请求前累加“输入估算 + 输出上限”，整轮最多预留 256000 token；单 Agent 模型单步输出最多 4096，Workflow 单步最多 8192，实际均不超过窗口的四分之一，归纳最多 4096（包含模型推理 token，与实际请求上限一起计入预留）。累计预留不退还，它用于保守阻断超限请求，不代表实际用量或费用。
+- Runtime 分别上报主模型与归纳的步骤数、结束数和已知输入/输出 token；BFF 逐次校验并先持久化，再转发界面。失败、取消、重启保留最后落盘统计，重复请求只回放，不重新调用模型。
+- 只有同时返回有效输入和输出用量的步骤才计入已知 token；其余显示未知，不能理解为零消耗。步骤数不包含 SDK 内部网络重试，失败或中断的请求仍可能收费。
+- 界面可展开查看耗时、结束原因、已知/未知用量和预算。成功结果须与流式统计及上下文记录一致才保存方案；旧回合没有统计时明确显示暂无记录。
+
 ## 接口与部署
 
 BFF `/api/agent-builder` 提供 catalog、sessions、messages、plan 和 apply；Runtime 使用 `/agent-builder/turn`。事件为 NDJSON，未知事件、非法字段和截断明确失败。按单帧限制 200 万字符，多个事件合并在同一网络分片时分别处理。
 
-这是有资源上限的会话管理，不承诺无限历史：未归纳的转发请求保护为 100 万字符，单轮输入最多 4000 字符，单轮回复最多 20000 字符，Runtime 单轮超时 60 秒。完整 Session 回传仍受单帧限制，超大历史分页留待后续实现。
+这是有资源上限的会话管理，不承诺无限历史：未归纳的转发请求保护为 100 万字符，单轮输入最多 4000 字符，单轮回复最多 20000 字符，Runtime 单轮超时 60 秒。浏览器的 Session 视图只返回最近 10 个完整回合、最近 10 个 Turn 和最近 20 项方案审计，旧消息通过 history 接口向前分页；模型上下文始终在服务端从完整原文选择，不使用浏览器分页后的历史作为权威。
 
-本地入口校验 loopback Host、Origin 和 Fetch Metadata；SaaS 的 BFF 与 Agent 租户白名单继续拒绝搭建能力。两端须同步部署：新 BFF 要求 Runtime 返回有效 contextSnapshot，否则拒绝保存，保留旧方案。旧 Session 没有摘要时仍可加载。
+本地入口校验 loopback Host、Origin 和 Fetch Metadata；SaaS 的 BFF 与 Agent 租户白名单继续拒绝搭建能力。Session 生命周期与已完成清单见 [分层优化路线](agent-builder-roadmap.md)。两端须同步部署：新 BFF 要求 Runtime 返回有效 contextSnapshot，否则拒绝保存，保留旧方案。旧 Session 没有摘要时仍可加载。
+
+## 会话与流程落地
+
+- `session-pages` 按状态、设计类型、名称和游标分页；历史只按完整回合读取。归档后只读，删除可恢复，不删除已有 Agent 或 Workflow。运行中、未保存和修订冲突均阻止错误覆盖。
+- Workflow 目录最多提供最近 100 个固定 Agent 版本，模型按名称/职责检索并说明复用。组件 schema 按需读取；动态设计与角色提示词以 assistant 资料注入，不升级为系统权限。
+- `update_workflow_design` 参数明确声明角色、配置、节点和连线；端口由真实组件注册表计算。复用正式图校验，将 diagnostics 返回给模型修正，校验失败保留旧候选。
+- 缺少角色时，用户点击创建草稿与独立试跑。系统检查真实运行终态、测试输入和精确配置哈希；卡片、偏好、模型、技能或输入变化后，旧验证不能被冒用。记录保存失败后可识别已创建卡片与已接受的测试，避免重试造成重复副作用。
+- 生成操作固定已验证角色的不可变版本，通过正式 Workflow 校验后创建新草稿；布局按拓扑分层。相同设计可重入，新设计生成新草稿，保留人工画布修改。Workflow 不自动发布或运行，用户可打开现有画布继续综合测试。
+- 助手开放 start/end/agent/condition/parallel/merge/variable/template。并行仅 collect；代码、HTTP、工具节点、环境/密钥/系统引用不开放给自动设计。手动画布已有能力不受影响。
 
 ## 验证
 
 ```bash
 pnpm build
 pnpm --filter @orbit/runtime-contracts test
-pnpm --filter agent-cli test:builder
+pnpm --filter agent-runtime test:builder
 pnpm --filter agent-bff test
 pnpm check:workflow-boundaries
 pnpm check:structure
@@ -60,11 +78,31 @@ pnpm check:structure
 ```bash
 ORBIT_BUILDER_MEMORY_LIVE=1 \
 ORBIT_BUILDER_MEMORY_LIVE_CONNECTION_ROOT=/absolute/path/to/model-connections \
-pnpm --filter agent-cli exec vitest run test/smoke/builder-memory-live.test.ts --no-cache
+pnpm --filter agent-runtime exec vitest run test/smoke/builder-memory-live.test.ts --no-cache
 ```
 
 2026-12-05 在本次分支真实测试通过：归纳 1 次，保留 8 条近期消息，4 条有来源的约束，估算输入 4756 / 8000 token；用户只改偏好时，其余方案字段保持不变。
 
 本地验证使用单 worker 依次运行 Agent / BFF 全套，避免与其他工作区重型集成测试争用资源。曾在并发运行时遇到既有嵌套并行与进程重启用例超时，未放宽用例超时或断言；单独复跑与最终串行结果记录在 PR 中。Keycloak / OpenBao 的显式 live 场景不属于本次云端验收。
 
-最终本地结果：Agent 746、BFF 259、runtime-contracts 14、workflow-core 73、service-auth 16、Web 238、Registry 11，共 1357 项通过；默认跳过 7 项需显式环境的 live 测试。另行启用的现有 `deepseek-flash` 连接（OpenAI 兼容接入）真实测试 1 项通过。完整构建、依赖边界、目录结构与 diff 检查通过。
+上一轮 Memory 合并的本地结果：Agent 746、BFF 259、runtime-contracts 14、workflow-core 73、service-auth 16、Web 238、Registry 11，共 1357 项通过；默认跳过 7 项需显式环境的 live 测试。另行启用的现有 `deepseek-flash` 连接（OpenAI 兼容接入）真实测试 1 项通过。完整构建、依赖边界、目录结构与 diff 检查通过。
+
+2026-12-06 追加验收：五种 SDK 协议均通过多轮 Workflow 工具循环；本地真实 Mastra/SQLite 验证串行、异构并行和条件分支从补角色、独立测试、固定版本到 Workflow 执行。覆盖失败、重试、保存中断、配置变化、会话隔离、归档恢复和越权参数。浏览器通过桌面与 738px 窄屏、生成后进入画布、无效 JSON 保存保留输入。
+
+现有 `deepseek-flash` 云模型另行通过三轮澄清/设计/定向修改，正式图校验诊断回灌后自行修正；两个新角色独立测试和最终 Workflow 综合运行均成功，输出保留数字 120。运行使用临时产品库，只读已有模型连接，未修改用户卡片、工作流或模型配置。模型输出存在随机性；超时、截断、预算不足和校验未通过都会明确失败，不自动退化或把失败标成完成。
+
+本轮最终验证：Runtime 674、BFF 312、Web 286、runtime-contracts 29、workflow-core 73、service-auth 16、Registry 11，共 1401 项通过；默认跳过 8 项显式 live 环境测试。另行启用的 Workflow 云模型完整验收 1 项通过。完整构建、依赖边界、目录结构与 diff 检查通过。
+
+追加真实 HTTP 验证使用现有 `deepseek-flash` 连接，启动独立生产 Agent 进程、BFF 与临时数据库，只读现有模型连接。覆盖并行两角色、urgent 为 true/false 的条件分支、每种流程两组输入、固定版本复用和只改名保留角色；翻译与行动项提取两类 Agent 经过对话创建、只改偏好、保存卡片和独立试跑，验证实际回答的前缀、术语与数字。浏览器另行验证对话创建、保存卡片、打开试跑与真实译文展示。
+
+本次修复：卡片变更后旧试跑状态失效；删除已生成 Workflow 后可重新生成；结束节点必须显式映射产物，旧会话生成时也重新校验；切换会话或修订时丢弃延迟返回的旧验证结果；保存过程中关闭确认弹窗同步禁用。搭建 Skill 升至 1.3.1，增加结束输出、条件与分支汇合示例，并限制单次回传诊断数量。
+
+全仓回归 1407 项通过，随后新增旧会话门禁回归，相关 12 项通过。全仓高并发曾使嵌套并行用例超时，Runtime 测试文件并发限制为 4 后完整回归通过，未增加用例时限或减少断言；这不等同于生产压力测试。复杂设计仍受模型随机性、上下文和执行预算影响，需要检查候选设计及真实输出，不能保证每次生成都成功。真实云端结果只证明本次模型连接与场景，不代表所有供应商均通过。
+
+重跑真实生产 HTTP 验证（先完成 `pnpm build`，会消耗模型额度）：
+
+```bash
+ORBIT_BUILDER_WORKFLOW_HTTP_LIVE=1 \
+ORBIT_BUILDER_WORKFLOW_LIVE_CONNECTION_ROOT=/absolute/path/to/existing/model-connections \
+pnpm --filter agent-runtime exec vitest run test/smoke/builder-workflow-http-live.test.ts --no-cache
+```

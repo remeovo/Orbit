@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { SqliteWorkflowRunsRepository } from "../../../src/workflow-runs/sqlite-workflow-runs.repository.js";
 import { runWithTenant } from "../../../src/identity/tenant-context.js";
 import type { WorkflowRunSnapshot } from "../../../src/workflow-runs/workflow-runs.types.js";
@@ -16,7 +16,7 @@ afterEach(async () => {
 async function createRepository(requireTenantContext = false) {
   const root = await mkdtemp(join(tmpdir(), "orbit-workflow-runs-"));
   roots.push(root);
-  const database = new SopDatabase({ sopDataRoot: root, requireTenantContext });
+  const database = new WorkflowDatabase({ workflowDataRoot: root, requireTenantContext });
   return { database, repository: new SqliteWorkflowRunsRepository(database, { now: () => 50 }) };
 }
 

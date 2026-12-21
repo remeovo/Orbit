@@ -48,9 +48,9 @@ M1 的后端/API 与受限 SaaS 页面闭环均已在独立环境通过。按用
 
 ### 1. 发布预检与草稿保存之间存在修订竞态
 
-发布前先比较 `expectedRevision`，然后异步计算 hash。期间发生保存时，原实现仍会把旧内容发布为新版本。回归先证明旧实现错误地成功；修复后，在 SQLite 发布事务内再次比较修订，不一致返回 `409 SOP_REVISION_CONFLICT`，不创建版本，审计记录失败。
+发布前先比较 `expectedRevision`，然后异步计算 hash。期间发生保存时，原实现仍会把旧内容发布为新版本。回归先证明旧实现错误地成功；修复后，在 SQLite 发布事务内再次比较修订，不一致返回 `409 WORKFLOW_REVISION_CONFLICT`，不创建版本，审计记录失败。
 
-涉及 [SopsService](../apps/bff/src/sops/sops.service.ts)、[发布仓储](../apps/bff/src/sops/sqlite-sops.repository.ts) 和 [失败回归](../apps/bff/test/unit/sops/sops-authorization.test.ts)。
+涉及 [WorkflowsService](../apps/bff/src/workflows/workflows.service.ts)、[发布仓储](../apps/bff/src/workflows/sqlite-workflows.repository.ts) 和 [失败回归](../apps/bff/test/unit/workflows/workflows-authorization.test.ts)。
 
 ### 2. 审批终态持久化期间过早清除 active
 
@@ -60,7 +60,7 @@ M1 的后端/API 与受限 SaaS 页面闭环均已在独立环境通过。按用
 
 ### 3. 受限入口缺少前端实际调用的 autosave
 
-前端保存会调用 `POST /api/sops/:id/autosave`，此前受限白名单只允许 PUT。真实 Keycloak 登录后复现 403；现在仅为 `restricted` 增加该精确路径，沿用 `saveDraft` 的权限、修订与审计，不放开其他 SOP 前缀。
+前端保存会调用 `POST /api/workflows/:id/autosave`，此前受限白名单只允许 PUT。真实 Keycloak 登录后复现 403；现在仅为 `restricted` 增加该精确路径，沿用 `saveDraft` 的权限、修订与审计，不放开其他 Workflow 前缀。
 
 涉及 [身份边界](../apps/bff/src/identity/identity-http.ts) 和 [真实 HTTPS 回归](../apps/bff/test/live/keycloak-workflow.test.ts)。
 

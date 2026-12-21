@@ -9,7 +9,6 @@ export * from "./contracts/references.js";
 export * from "./registry/types.js";
 export * from "./registry/builtins.js";
 export * from "./serialization/stable.js";
-export * from "./migration/v1.js";
 export * from "./graph/graph.js";
 export * from "./ports/compatibility.js";
 export * from "./variables/scope.js";

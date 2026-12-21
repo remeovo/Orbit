@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import type { OrganizationModelConnection, OrganizationModelConnectionInput, OrganizationModelConnectionRevision, OrganizationModelConnectionsPage } from "@orbit/runtime-contracts";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { OrganizationModelConnectionError, parseModelPage } from "./organization-model-connection-input.js";
 
 type Row = { id: string; revision: number; reference: string; config_json: string; created_at: number; deleted_at: number | null };
@@ -18,7 +18,7 @@ function summary(row: Row): OrganizationModelConnection {
 /** 只保存组织配置与凭据引用；SQLite 事务保证 revision、历史和审计一致。 */
 @Injectable()
 export class OrganizationModelConnectionsRepository {
-  constructor(@Inject(SopDatabase) private readonly storage: SopDatabase) {}
+  constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase) {}
 
   /** 在远端凭据验证前预检，并在写事务内再次检查以覆盖并发窗口。 */
   assertCapacity(creating: boolean): void {

@@ -13,6 +13,7 @@ export function TenantAgentEditor({ value, session, onSessionInvalid, onSave, di
   value?: OrganizationAgentProfile; session: BrowserIdentitySession; onSessionInvalid: () => void;
   onSave: (input: OrganizationAgentInput) => void; disabled: boolean;
 }) {
+  const personal = session.scope === "personal";
   const { run, error } = useTenantTask(onSessionInvalid);
   const [name, setName] = useState(value?.name ?? "");
   const [instructions, setInstructions] = useState(value?.systemPrompt ?? "");
@@ -46,28 +47,28 @@ export function TenantAgentEditor({ value, session, onSessionInvalid, onSave, di
     });
   };
   useEffect(() => { if (session.permissions.includes("model.read")) loadModels(); }, []);
-  useEffect(() => { setSkills([]); setSkillCursor(undefined); loadSkills(); return () => { skillReads.current++; }; }, [scope]);
-  return <form className="tenant-card" onSubmit={event => { event.preventDefault(); if (!modelReference) return; onSave({ name, instructions, modelReference, skillReferences: bindings, ...(value ? { expectedRevision: value.revision } : {}) }); }}>
+  useEffect(() => { setSkills([]); setSkillCursor(undefined); if (!personal) loadSkills(); return () => { skillReads.current++; }; }, [scope]);
+  return <form className="tenant-card" onSubmit={event => { event.preventDefault(); if (!modelReference) return; onSave({ name, instructions, modelReference, ...(!personal ? { skillReferences: bindings } : {}), ...(value ? { expectedRevision: value.revision } : {}) }); }}>
     <h2>{value ? "编辑 Agent 草稿" : "新建 Agent"}</h2>
     {error ? <p className="tenant-error" role="alert">{error}</p> : null}
-    <Button variant="ghost" size="sm" type="button" disabled={disabled || loadingSkills || loadingModels} onClick={() => { loadModels(); loadSkills(); }}>刷新可选连接与技能</Button>
+    <Button variant="ghost" size="sm" type="button" disabled={disabled || loadingSkills || loadingModels} onClick={() => { loadModels(); if (!personal) loadSkills(); }}>{personal ? "刷新模型连接" : "刷新可选连接与技能"}</Button>
     <fieldset disabled={disabled || loadingSkills || loadingModels}>
       <label>Agent 名称<WorkspaceInput required maxLength={80} value={name} onChange={event => setName(event.target.value)} /></label>
       <label>Agent 职责<textarea required maxLength={2000} rows={4} value={instructions} onChange={event => setInstructions(event.target.value)} /></label>
-      <label>模型连接<WorkspaceSelect aria-label="模型连接" value={modelReference} onValueChange={setModelReference}><option value="">选择组织已配置的连接</option>
+      <label>模型连接<WorkspaceSelect aria-label="模型连接" value={modelReference} onValueChange={setModelReference}><option value="">选择已配置的连接</option>
         {modelReference && !models.some(item => item.reference === modelReference) ? <option value={modelReference}>当前固定引用 · {modelReference}</option> : null}
         {models.map(item => <option key={item.reference} value={item.reference}>{item.name} · 修订 {item.revision}</option>)}
       </WorkspaceSelect></label>
       {modelCursor ? <Button variant="ghost" size="sm" type="button" onClick={() => loadModels(modelCursor)}>加载更多模型连接</Button> : null}
-      {!models.length ? <p className="tenant-caption">需要管理员先配置组织模型连接。此处不接收 API Key。</p> : null}
-      <h3>草稿技能绑定 · {bindings.length}/4</h3>
+      {!models.length ? <p className="tenant-caption">{personal ? "先在「模型连接」中添加你的模型。" : "需要管理员先配置组织模型连接。此处不接收 API Key。"}</p> : null}
+      {!personal ? <><h3>草稿技能绑定 · {bindings.length}/4</h3>
       {bindings.map(reference => <div key={reference} className="tenant-skill-binding"><code>{reference}</code><Button variant="ghost" size="sm" type="button" onClick={() => setBindings(current => current.filter(item => item !== reference))}>移除此绑定</Button></div>)}
       <label>绑定技能来源<WorkspaceSelect aria-label="绑定技能来源" value={scope} onValueChange={selectedValue => setScope(selectedValue as typeof scope)}><option value="organization">组织私有</option><option value="public">平台公共</option></WorkspaceSelect></label>
       <div className="tenant-skill-options">{skills.filter(item => item.state === "active" && item.published).map(item => <label key={item.reference}><Checkbox as="span" checked={bindings.includes(item.reference)} disabled={!bindings.includes(item.reference) && bindings.length >= 4}
         onCheckedChange={checked => setBindings(current => checked ? [...current, item.reference] : current.filter(reference => reference !== item.reference))} /><span>{item.name} · {item.version}<small>{item.packageSha256}</small></span></label>)}</div>
       {!skills.some(item => item.state === "active" && item.published) ? <p>当前已加载目录没有可绑定的已发布技能。</p> : null}
       {skillCursor ? <Button variant="ghost" size="sm" type="button" onClick={() => loadSkills(skillCursor)}>加载更多可选技能</Button> : null}
-      <p className="tenant-caption">保存后固定技能版本与哈希。修改草稿不会改变已有发布版本或会话。</p>
+      <p className="tenant-caption">保存后固定技能版本与哈希。修改草稿不会改变已有发布版本或会话。</p></> : null}
       <Button variant="primary" size="sm" className="tenant-primary" type="submit" disabled={!modelReference}>保存 Agent 草稿</Button>
     </fieldset>
   </form>;

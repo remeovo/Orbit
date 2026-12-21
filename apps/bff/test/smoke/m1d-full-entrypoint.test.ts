@@ -13,7 +13,7 @@ import { WorkflowSseDecoder } from "../../src/workflow-runs/sse-decoder.js";
 import { ORGANIZATION_WORKFLOW_APPROVAL_POLICY } from "../../src/identity/workflow-approval-policy.js";
 import { createBffHttpServer } from "../../src/server.js";
 import { cookieJar, listenHttp, startAgentProcess, stopAgent } from "../helpers/workflow-http-fixture.js";
-import { createTestDraft } from "../unit/sops/test-fixtures.js";
+import { createTestDraft } from "../unit/workflows/test-fixtures.js";
 
 const serviceToken = "m1d-full-entrypoint-service-token-0123456789";
 const servers: Server[] = [];
@@ -140,7 +140,7 @@ describe("M1-D 完整认证到 Workflow Runtime 入口", () => {
     servers.splice(servers.indexOf(probe), 1);
     const startBff = async (dataRoot = root) => {
       const server = await createBffHttpServer({
-      agentBaseUrl: agent, agentServiceToken: serviceToken, filePath: join(dataRoot, "business.json"), skillDataRoot: join(dataRoot, "skills"), sopDataRoot: join(dataRoot, "sops"),
+      agentBaseUrl: agent, agentServiceToken: serviceToken, filePath: join(dataRoot, "business.json"), skillDataRoot: join(dataRoot, "skills"), workflowDataRoot: join(dataRoot, "workflows"),
       identity: { mode: "saas", baseURL: bffURL, issuerBaseURL: issuer, jwksURL: `${issuer}/jwks`, clientID: "orbit-web", clientSecret: "client-secret", sessionSecret: "b".repeat(64), sessionStorePath: join(dataRoot, "sessions.sqlite"), workflowAccess: "restricted" },
       });
       await listen(server, bffPort);
@@ -156,23 +156,23 @@ describe("M1-D 完整认证到 Workflow Runtime 入口", () => {
     const aliceRequest = request(alice);
     expect((await aliceRequest("/api/profile")).status).toBe(200);
     const workflow = approvalWorkflow();
-    expect((await fetch(`${bffURL}/api/sops`)).status).toBe(401);
-    expect((await aliceRequest("/api/sops", { method: "POST", body: JSON.stringify({ draft: workflow }), headers: { Origin: "https://evil.example" } })).status).toBe(403);
-    const created = await aliceRequest("/api/sops", { method: "POST", body: JSON.stringify({ draft: workflow }) });
+    expect((await fetch(`${bffURL}/api/workflows`)).status).toBe(401);
+    expect((await aliceRequest("/api/workflows", { method: "POST", body: JSON.stringify({ draft: workflow }), headers: { Origin: "https://evil.example" } })).status).toBe(403);
+    const created = await aliceRequest("/api/workflows", { method: "POST", body: JSON.stringify({ draft: workflow }) });
     expect(created.status).toBe(201);
-    expect((await aliceRequest("/api/sops")).status).toBe(200);
-    expect((await aliceRequest(`/api/sops/${workflow.id}`, { method: "PUT", body: JSON.stringify({ expectedRevision: 0, draft: { ...workflow, name: "M1-D verified" } }) })).status).toBe(200);
-    expect((await aliceRequest(`/api/sops/${workflow.id}/publish`, { method: "POST", body: JSON.stringify({ expectedRevision: 1, createdBy: "forged" }) })).status).toBe(403);
+    expect((await aliceRequest("/api/workflows")).status).toBe(200);
+    expect((await aliceRequest(`/api/workflows/${workflow.id}`, { method: "PUT", body: JSON.stringify({ expectedRevision: 0, draft: { ...workflow, name: "M1-D verified" } }) })).status).toBe(200);
+    expect((await aliceRequest(`/api/workflows/${workflow.id}/publish`, { method: "POST", body: JSON.stringify({ expectedRevision: 1, createdBy: "forged" }) })).status).toBe(403);
 
     state.subject = "bob"; state.roles = { "org-a": ["publisher", "approver"] };
     const bob = await login(bffURL);
     const bobRequest = request(bob);
-    const published = await bobRequest(`/api/sops/${workflow.id}/publish`, { method: "POST", body: JSON.stringify({ expectedRevision: 1, createdBy: "forged" }) });
+    const published = await bobRequest(`/api/workflows/${workflow.id}/publish`, { method: "POST", body: JSON.stringify({ expectedRevision: 1, createdBy: "forged" }) });
     expect(published.status, await published.clone().text()).toBe(201);
     const version = (await published.json() as { data: { id: string; createdBy: string } }).data;
     expect(version.createdBy).toBe("bob");
-    expect((await bobRequest(`/api/sops/${workflow.id}/versions`)).status).toBe(200);
-    expect((await bobRequest(`/api/sops/${workflow.id}/versions/${version.id}`)).status).toBe(200);
+    expect((await bobRequest(`/api/workflows/${workflow.id}/versions`)).status).toBe(200);
+    expect((await bobRequest(`/api/workflows/${workflow.id}/versions/${version.id}`)).status).toBe(200);
     const startInput = { workflowId: workflow.id, mode: "production", versionId: version.id };
     expect((await bobRequest("/api/workflow-runs", { method: "POST", body: JSON.stringify(startInput) })).status).toBe(403);
     const browserRequestId = randomUUID();
@@ -241,8 +241,8 @@ describe("M1-D 完整认证到 Workflow Runtime 入口", () => {
     const restoredRoot = await mkdtemp(join(tmpdir(), "orbit-recovery-copy-")); roots.push(restoredRoot);
     const recoveryStart = performance.now();
     await cp(agentRoot, join(backupRoot, "agent"), { recursive: true });
-    await mkdir(join(backupRoot, "sops"));
-    for (const file of ["sops/workflows.sqlite", "business.json.sqlite", "sessions.sqlite"]) {
+    await mkdir(join(backupRoot, "workflows"));
+    for (const file of ["workflows/workflows.sqlite", "business.json.sqlite", "sessions.sqlite"]) {
       const source = new Database(join(root, file), { readonly: true, fileMustExist: true });
       try { await source.backup(join(backupRoot, file)); }
       finally { source.close(); }
@@ -297,9 +297,9 @@ describe("M1-D 完整认证到 Workflow Runtime 入口", () => {
     expect((await malloryRequest(`/api/workflow-runs/${runId}/resume`, { method: "POST", body: JSON.stringify(decision) })).status).toBe(403);
     expect((await malloryRequest("/api/auth/tenant", { method: "POST", body: JSON.stringify({ tenantId: "org-b", roles: ["admin"] }) })).status).toBe(200);
     for (const [path, method, body] of [
-      [`/api/sops/${workflow.id}`, "GET", undefined],
-      [`/api/sops/${workflow.id}`, "PUT", { expectedRevision: 1, draft: workflow }],
-      [`/api/sops/${workflow.id}/versions/${version.id}`, "GET", undefined],
+      [`/api/workflows/${workflow.id}`, "GET", undefined],
+      [`/api/workflows/${workflow.id}`, "PUT", { expectedRevision: 1, draft: workflow }],
+      [`/api/workflows/${workflow.id}/versions/${version.id}`, "GET", undefined],
       [`/api/workflow-runs/${runId}`, "GET", undefined],
       [`/api/workflow-runs/${runId}/events`, "GET", undefined],
       [`/api/workflow-runs/${runId}/resume`, "POST", decision],
@@ -308,8 +308,8 @@ describe("M1-D 完整认证到 Workflow Runtime 入口", () => {
       const response = await malloryRequest(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
       expect(response.status, path).toBe(404);
     }
-    expect(await (await malloryRequest("/api/sops")).json()).toMatchObject({ data: [] });
-    for (const path of ["/api/sops/storage/health", "/api/sessions", "/api/skills", "/api/sop-templates", "/api/models", "/api/sops/m1d-full-chain/", "/api/sops/%6d1d-full-chain"]) {
+    expect(await (await malloryRequest("/api/workflows")).json()).toMatchObject({ data: [] });
+    for (const path of ["/api/workflows/storage/health", "/api/sessions", "/api/skills", "/api/workflow-templates", "/api/models", "/api/workflows/m1d-full-chain/", "/api/workflows/%6d1d-full-chain"]) {
       expect((await malloryRequest(path)).status, path).toBe(403);
     }
 
@@ -344,7 +344,7 @@ describe("M1-D 完整认证到 Workflow Runtime 入口", () => {
     await expect.poll(async () => (await request(carol)(`/api/workflow-runs/${thirdId}`)).json())
       .toMatchObject({ data: { status: "waiting" } });
 
-    const database = new Database(join(restoredRoot, "sops", "workflows.sqlite"), { readonly: true });
+    const database = new Database(join(restoredRoot, "workflows", "workflows.sqlite"), { readonly: true });
     try {
       expect(database.prepare("select issuer, tenant_id, initiated_by from workflow_runs where id = ?").get(runId)).toEqual({ issuer, tenant_id: "org-a", initiated_by: "alice" });
       const audits = database.prepare("select subject, action, detail_json from organization_audit_events where phase = 'succeeded'").all();

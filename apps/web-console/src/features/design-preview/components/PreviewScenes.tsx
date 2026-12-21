@@ -45,7 +45,7 @@ const steps = [
   },
 ];
 
-/** 对话、SOP、技能场景的本地交互示例。 */
+/** 对话、Workflow、技能场景的本地交互示例。 */
 export function PreviewScenes({
   view,
   query,
@@ -180,10 +180,10 @@ export function PreviewScenes({
 
   if (view === "workflow")
     return (
-      <section className="scene-sop">
+      <section className="scene-workflow">
         <div className="scene-heading scene-heading-row">
           <div>
-            <span className="hero-eyebrow">SOP / 草稿</span>
+            <span className="hero-eyebrow">Workflow / 草稿</span>
             <h1>每周行业简报</h1>
             <p>一套流程，从信息收集到内容交付。</p>
           </div>
@@ -199,23 +199,23 @@ export function PreviewScenes({
             {running ? "结束演示" : "演示运行"}
           </Button>
         </div>
-        <div className="sop-preview-layout">
-          <div className="sop-preview-canvas">
+        <div className="workflow-preview-layout">
+          <div className="workflow-preview-canvas">
             <span className="canvas-label">
               <Workflow size={14} />
               每周行业简报 <span>草稿</span>
             </span>
-            <div className="sop-trigger">
+            <div className="workflow-trigger">
               每周一 09:00 <span>定时开始</span>
             </div>
             {steps.map((item, index) => (
-              <div key={item.title} className="sop-step-wrap">
-                <div className="sop-connector">
+              <div key={item.title} className="workflow-step-wrap">
+                <div className="workflow-connector">
                   <ChevronRight size={12} />
                 </div>
                 <Button variant="ghost" size="sm"
                   type="button"
-                  className={`sop-preview-node ${step === index ? "active" : ""} ${running && index < step ? "complete" : ""}`}
+                  className={`workflow-preview-node ${step === index ? "active" : ""} ${running && index < step ? "complete" : ""}`}
                   aria-pressed={step === index}
                   onClick={() => setStep(index)}
                 >
@@ -230,9 +230,9 @@ export function PreviewScenes({
                 </Button>
               </div>
             ))}
-            <span className="sop-end">完成</span>
+            <span className="workflow-end">完成</span>
           </div>
-          <aside className="sop-step-detail">
+          <aside className="workflow-step-detail">
             <span className="hero-eyebrow">
               步骤 {step + 1} / {steps.length}
             </span>
@@ -241,12 +241,12 @@ export function PreviewScenes({
             <h3>这一步做什么</h3>
             <p>{steps[step].description}</p>
             <h3>预期输出</h3>
-            <div className="sop-output">
+            <div className="workflow-output">
               <FileText size={19} />
               <span>{steps[step].output}</span>
             </div>
             {running && (
-              <p className="sop-run-status" role="status">
+              <p className="workflow-run-status" role="status">
                 演示运行中 · 当前停在步骤 {step + 1}
               </p>
             )}

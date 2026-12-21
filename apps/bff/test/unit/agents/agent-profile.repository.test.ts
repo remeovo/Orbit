@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AgentProfileRepository } from "../../../src/agents/agent-profile.repository.js";
 import { runWithTenant } from "../../../src/identity/tenant-context.js";
 import { LocalStoreService } from "../../../src/storage/local-store.service.js";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import type { AgentProfile } from "../../../src/agents/agent-profile.service.js";
 
 const roots: string[] = [];
@@ -18,7 +18,7 @@ describe("AgentProfileRepository", () => {
     const local = new LocalStoreService({ filePath: join(root, "business.json") });
     const legacy = { id: "same-profile", revision: 0, name: "旧本地 Agent", createdAt: 1, updatedAt: 1 } as AgentProfile;
     await local.writeSection("agents", [legacy]);
-    const database = new SopDatabase({ sopDataRoot: root, requireTenantContext: true });
+    const database = new WorkflowDatabase({ workflowDataRoot: root, requireTenantContext: true });
     const repository = new AgentProfileRepository(local, database);
     const alpha = { issuer: "issuer", tenantId: "org-a", subject: "user-a" };
     const colleague = { ...alpha, subject: "user-b" };

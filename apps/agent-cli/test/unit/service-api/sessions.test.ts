@@ -8,7 +8,8 @@ import {
 describe("agent-service-sessions", () => {
   it("creates isolated session records with stable summary shape", () => {
     const session = createAgentSessionRecord("session_1", 1000);
-    session.history.push({ role: "user", content: "hello" });
+    session.history.push({ role: "system", content: "hidden instruction" }, { role: "user", content: "  hello  " },
+      { role: "user", content: "follow-up" });
     session.rounds = 2;
 
     expect(session).toMatchObject({
@@ -16,14 +17,15 @@ describe("agent-service-sessions", () => {
       createdAt: 1000,
       updatedAt: 1000,
       busy: false,
-      history: [{ role: "user", content: "hello" }],
+      history: expect.arrayContaining([{ role: "user", content: "  hello  " }]),
     });
     expect(summarizeSession(session)).toEqual({
       id: "session_1",
       createdAt: 1000,
       updatedAt: 1000,
       busy: false,
-      messageCount: 1,
+      messageCount: 3,
+      title: "hello",
       rounds: 2,
       agent: null,
       runtimeBackend: "mastra",

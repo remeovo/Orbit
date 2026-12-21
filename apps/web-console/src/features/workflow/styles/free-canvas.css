@@ -1,0 +1,66 @@
+@import "./free-canvas-layout.css";
+@import "./free-canvas-panels.css";
+@import "./free-canvas-nodes.css";
+@import "./run-console.css";
+
+@container (max-width: 760px) {
+  .compact-console .workflow-free-canvas .workflow-document-bar {
+    padding: 7px 8px;
+    gap: 5px;
+  }
+  .workflow-document-brand,
+  .workflow-document-save,
+  .workflow-document-publish,
+  .workflow-run-draft-label {
+    display: none;
+  }
+  .workflow-document-identity {
+    width: auto;
+    flex: 1;
+  }
+  .workflow-document-save-button {
+    padding: 0 8px !important;
+  }
+  .workflow-canvas-dock {
+    gap: 1px;
+    padding: 4px;
+  }
+  .workflow-canvas-dock .workflow-float-icon {
+    width: 26px !important;
+  }
+  .workflow-canvas-dock i {
+    margin: 0 1px;
+  }
+  .workflow-canvas-dock [aria-label="定位选中"] {
+    display: none;
+  }
+  .workflow-canvas-help {
+    max-width: 90%;
+    font-size: 8px;
+  }
+
+  .compact-console .workflow-free-canvas .workflow-run-panel {
+    inset: auto 10px 12px 10px;
+    max-height: 60%;
+  }
+  .compact-console .workflow-free-canvas .workflow-run-grid {
+    display: block;
+  }
+  .compact-console .workflow-free-canvas .react-flow__minimap {
+    display: none;
+  }
+}
+
+/* 窄窗口将配置停靠到底部，保留上方画布用于对照，不覆盖节点。 */
+@media(max-width:900px){
+  .compact-console .workflow-free-canvas.has-inspector .workflow-workspace-body{flex-direction:column}
+  .compact-console .workflow-free-canvas .workflow-insp{width:100%;flex:0 1 48%;max-height:48%;border-width:1px 0 0;padding:16px;}
+  .compact-console .workflow-free-canvas .workflow-insp.is-summary{flex:0 0 auto;max-height:35%;align-self:stretch}
+}
+@media(pointer:coarse){
+  .compact-console .workflow-free-canvas .workflow-h{opacity:1}
+  .compact-console .workflow-free-canvas .workflow-h::before{width:32px;height:32px;inset:-14px}
+  .compact-console .workflow-free-canvas .workflow-float-icon{min-width:40px;min-height:40px}
+  .compact-console .workflow-free-canvas .workflow-panel-close{min-width:40px;min-height:40px}
+  .compact-console .workflow-free-canvas .workflow-canvas-dock{max-width:calc(100% - 16px);overflow-x:auto}
+}

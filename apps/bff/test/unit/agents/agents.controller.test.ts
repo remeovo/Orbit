@@ -8,13 +8,13 @@ import { AgentsController } from "../../../src/agents/agents.controller.js";
 import { AgentProfileService } from "../../../src/agents/agent-profile.service.js";
 import { AgentVersionService } from "../../../src/agents/agent-version.service.js";
 import { AgentProfileRepository } from "../../../src/agents/agent-profile.repository.js";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { LocalStoreService } from "../../../src/storage/local-store.service.js";
 
 it("过期编辑返回 409，非法 revision 返回 400，均不覆盖已保存职责", async () => {
   const root = mkdtempSync(join(tmpdir(), "orbit-agent-edit-http-"));
   const store = new LocalStoreService({ filePath: join(root, "business.json") });
-  const database = new SopDatabase({ sopDatabasePath: ":memory:" });
+  const database = new WorkflowDatabase({ workflowDatabasePath: ":memory:" });
   const profiles = new AgentProfileService(new AgentProfileRepository(store, database), { listSkills: async () => [] });
   const profile = await profiles.createAgent({ name: "翻译", systemPrompt: "第一版职责" });
   const app = await NestFactory.create({

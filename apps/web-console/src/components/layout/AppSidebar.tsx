@@ -1,7 +1,6 @@
-import { Bot, Boxes, Moon, Settings, SquarePen, Sun, Workflow } from "lucide-react";
+import { Bot, Boxes, House, Moon, Settings, SquarePen, Sun, Workflow } from "lucide-react";
 import type { AppView } from "../../app/types";
 import type { ThemeMode } from "../../features/settings/lib/theme";
-import type { SidebarResource } from "../beui/components/agents/ai-sidebar";
 import {
   AnimatedSidebar,
   AnimatedSidebarContent,
@@ -10,22 +9,24 @@ import {
 import { Button } from "../beui/components/motion/button/base";
 import { Tooltip } from "../beui/components/motion/tooltip";
 import { WorkspaceSidebarResize } from "./WorkspaceSidebarResize";
-import { WorkspaceSessionTree } from "./WorkspaceSessionTree";
+import { SpaceConversationTree, type SpaceConversationTreeProps } from "../../features/agent-spaces/SpaceConversationTree";
 
 type SidebarProps = {
   current: AppView;
   theme: ThemeMode;
   newChatDisabled: boolean;
-  sessionGroups: SidebarResource[];
+  spaceTree: Omit<SpaceConversationTreeProps, "onSelect" | "activeId" | "locked">;
   activeSessionId: string | null;
   onNavigate: (view: AppView) => void;
   onSettings: () => void;
   onThemeToggle: () => void;
   onNewChat: () => void;
   onSelectSession: (id: string) => void;
+  onMoreSessions?: () => void;
 };
 
 const destinations = [
+  { view: "chat", label: "主页", icon: House },
   { view: "agent", label: "Agent", icon: Bot },
   { view: "builder", label: "Workflow", icon: Workflow },
   { view: "skills", label: "Skills", icon: Boxes },
@@ -33,8 +34,8 @@ const destinations = [
 
 /** BeUI 侧栏中的图标导航与会话历史。 */
 export function AppSidebar({
-  current, theme, newChatDisabled, sessionGroups, activeSessionId,
-  onNavigate, onSettings, onThemeToggle, onNewChat, onSelectSession,
+  current, theme, newChatDisabled, activeSessionId, spaceTree,
+  onNavigate, onSettings, onThemeToggle, onNewChat, onSelectSession, onMoreSessions,
 }: SidebarProps) {
   const { isMobile, setOpenMobile } = useAnimatedSidebar();
   const ThemeIcon = theme === "dark" ? Sun : Moon;
@@ -46,15 +47,9 @@ export function AppSidebar({
 
   return (
     <AnimatedSidebar ariaLabel="Orbit 工作台" collapsible="offcanvas"
-      className="orbit-sidebar min-h-0 w-full" panelClassName="h-full bg-background">
+      className="orbit-sidebar min-h-0 w-full" panelClassName="orbit-sidebar-panel h-full">
       <AnimatedSidebarContent className="flex-row gap-0 overflow-hidden">
-        <nav aria-label="工作台导航" className="orbit-sidebar-nav flex shrink-0 flex-col items-center overflow-y-auto border-r border-border">
-          <Tooltip content="新聊天" side="right">
-            <Button variant="ghost" size="icon" aria-label="新聊天" disabled={newChatDisabled}
-              onClick={() => { onNewChat(); closeMobileSidebar(); }}>
-              <SquarePen aria-hidden="true" />
-            </Button>
-          </Tooltip>
+        <nav aria-label="工作台导航" className="orbit-sidebar-nav flex shrink-0 flex-col items-center overflow-y-auto border-r">
           {destinations.map(({ view, label, icon: Icon }) => (
             <Tooltip key={view} content={label} side="right">
               <Button variant="ghost" size="icon" aria-label={label}
@@ -79,11 +74,15 @@ export function AppSidebar({
             </Tooltip>
           </div>
         </nav>
-        <div className="flex min-w-0 flex-1 flex-col px-2 py-4">
-          <WorkspaceSessionTree groups={sessionGroups} activeId={activeSessionId} onSelect={id => {
-            onSelectSession(id);
-            closeMobileSidebar();
-          }} />
+        <div className="orbit-sidebar-directory flex min-w-0 flex-1 flex-col px-2 py-4">
+          <Button type="button" variant="ghost" size="sm" className="orbit-sidebar-new-chat mb-2 justify-start px-2" aria-label="新聊天"
+            disabled={newChatDisabled} onClick={() => { onNewChat(); closeMobileSidebar(); }}>
+            <SquarePen size={15} aria-hidden="true" />新聊天
+          </Button>
+          <SpaceConversationTree {...spaceTree} activeId={activeSessionId} locked={newChatDisabled}
+            onSelect={id => { onSelectSession(id); closeMobileSidebar(); }}
+            onNewChat={id => { spaceTree.onNewChat(id); closeMobileSidebar(); }} />
+          {onMoreSessions ? <Button variant="ghost" size="sm" onClick={onMoreSessions}>更多对话</Button> : null}
         </div>
       </AnimatedSidebarContent>
       <WorkspaceSidebarResize />

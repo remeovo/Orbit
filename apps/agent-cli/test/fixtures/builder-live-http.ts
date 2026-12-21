@@ -1,0 +1,60 @@
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createBffHttpServer } from "../../../bff/dist/server.js";
+import { readAgentBuilderEvents, type AgentBuilderSession } from "@orbit/runtime-contracts";
+
+/** 启动隔离的生产 Agent HTTP 进程与真实 BFF；只读挂载已有模型连接，其余数据独立。 */
+export async function createBuilderLiveHttp(connectionRoot: string, port = 0, agentEnvironment: NodeJS.ProcessEnv = {}) {
+  const root = await mkdtemp(join(tmpdir(), "orbit-builder-live-http-"));
+  const agentRoot = join(root, "agent"), bffRoot = join(root, "bff");
+  await mkdir(join(agentRoot, ".runtime"), { recursive: true }); await mkdir(bffRoot);
+  await symlink(connectionRoot, join(agentRoot, ".runtime", "model-connections"), "dir");
+  const token = "builder-live-isolated-service-token-0123456789";
+  const entry = new URL("../../dist/entrypoints/server.js", import.meta.url).href;
+  const program = `import { runServer } from ${JSON.stringify(entry)}; const server = await runServer({ port: 0, mode: "local", bindAddress: "127.0.0.1" }); console.log("QA_READY:"+server.address().port);`;
+  const child = spawn(process.execPath, ["--input-type=module", "--eval", program], { cwd: agentRoot, env: { ...process.env, NODE_ENV: "test", AGENT_MODE: "local", AGENT_SERVICE_TOKEN: token, AGENT_SKILLHUB_ROOTS: join(bffRoot, "skills"), ...agentEnvironment }, stdio: ["ignore", "pipe", "pipe"] });
+  child.stderr!.resume();
+  const stopAgent = async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const done = new Promise<void>(resolve => child.once("exit", () => resolve())); child.kill("SIGTERM");
+    const timer = setTimeout(() => child.kill("SIGKILL"), 4000);
+    try { await done; } finally { clearTimeout(timer); }
+  };
+  let server: Awaited<ReturnType<typeof createBffHttpServer>> | undefined;
+  try {
+    const agentUrl = await new Promise<string>((resolve, reject) => {
+      let pending = ""; const timer = setTimeout(() => reject(new Error("隔离 Agent 启动超时。")), 30000);
+      child.once("error", () => { clearTimeout(timer); reject(new Error("隔离 Agent 无法启动。")); });
+      child.once("exit", () => { clearTimeout(timer); reject(new Error("隔离 Agent 提前退出。")); });
+      child.stdout!.on("data", chunk => { pending = (pending + String(chunk)).slice(-8000); const ready = /QA_READY:(\d+)/.exec(pending); if (ready) { clearTimeout(timer); resolve(`http://127.0.0.1:${ready[1]}`); } });
+    });
+    server = await createBffHttpServer({ agentBaseUrl: agentUrl, agentServiceToken: token, filePath: join(bffRoot, "state.json"), workflowDataRoot: join(bffRoot, "workflows"), skillDataRoot: join(bffRoot, "skills"), skillsRoot: join(bffRoot, "builtin"), registryServiceUrl: "", remoteRegistryUrl: join(bffRoot, "registry.json") });
+    await new Promise<void>(resolve => server!.listen(port, "127.0.0.1", resolve));
+    const address = server.address(); if (!address || typeof address === "string") throw new Error("隔离 BFF 无有效端口。");
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+    return { root, baseUrl, agentUrl,
+      async api<T>(path: string, body?: unknown, method = "POST"): Promise<T> {
+        const response = await fetch(baseUrl + path, { method: body === undefined ? "GET" : method, headers: { "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        const result = await response.json();
+        if (!response.ok) throw new Error(`HTTP ${response.status} ${result.error?.code ?? ""}: ${result.error?.message ?? "请求失败"}`);
+        return (result.data ?? result) as T;
+      },
+      async turn(session: AgentBuilderSession, message: string) {
+        const response = await fetch(`${baseUrl}/api/agent-builder/sessions/${session.id}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revision: session.revision, modelId: session.modelId, message, turnId: crypto.randomUUID() }) });
+        if (!response.body) throw new Error("缺少搭建响应。");
+        let saved: AgentBuilderSession | undefined;
+        for await (const event of readAgentBuilderEvents(response.body)) {
+          if (event.type === "error") throw new Error(`${event.code}: ${event.message}`);
+          if (event.type === "session") saved = event.session;
+        }
+        if (!saved) throw new Error("搭建没有完整保存。"); return saved;
+      },
+      close: async () => { server!.closeAllConnections(); await new Promise<void>(resolve => server!.close(() => resolve())); await stopAgent(); await rm(root, { recursive: true, force: true }); },
+    };
+  } catch (error) {
+    if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server!.close(() => resolve())); }
+    await stopAgent(); await rm(root, { recursive: true, force: true }); throw error;
+  }
+}

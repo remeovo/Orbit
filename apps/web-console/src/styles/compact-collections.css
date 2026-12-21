@@ -40,7 +40,7 @@
 .compact-console .recent-session small { display: block; margin-top: 3px; font: 9px var(--ff-mono); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 250px; }
 .compact-console .recent-session > span, .compact-console .recent-session time { color: var(--text-muted); font-size: 10px; }
 .compact-console .list-empty-note { padding: 20px 0; }
-/* 技能和 SOP 使用同一连续列表结构，详情在当前行展开。 */
+/* 技能和 Workflow 使用同一连续列表结构，详情在当前行展开。 */
 .compact-console .hub { gap: 15px; }
 .compact-console .hub-toolbar { border: 0; border-radius: 0; border-bottom: 1px solid var(--border-subtle); background: none; padding: 0 0 17px; gap: 13px 18px; }
 .compact-console .hub-filter-group { flex-wrap: wrap; gap: 7px; }

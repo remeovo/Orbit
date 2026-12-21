@@ -1,0 +1,89 @@
+.orbit-agent-space-rail {
+  display: flex;
+  position: relative;
+  flex: 0 0 clamp(min(200px, 45%), var(--agent-space-width, clamp(14rem, 33%, 20rem)), min(560px, max(50%, 100% - 300px)));
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  border-inline-start: 1px solid var(--border-subtle);
+  background: var(--sidebar-bg);
+}
+
+.orbit-agent-space-rail[hidden] { display: none; }
+
+.orbit-agent-space-resize {
+  position: absolute;
+  z-index: 2;
+  inset-block: 0;
+  inset-inline-start: -5px;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.orbit-agent-space-resize::before {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 3px;
+  width: 3px;
+  height: 1.75rem;
+  border-radius: 2px;
+  background: var(--border-strong);
+  content: "";
+  transform: translateY(-50%);
+}
+
+.orbit-agent-space-resize:is(:hover, :active, :focus-visible) {
+  background: linear-gradient(90deg, transparent 3px, var(--accent) 3px 5px, transparent 5px);
+}
+
+.orbit-agent-space-resize:focus-visible { outline: 1px solid var(--accent); }
+
+.orbit-agent-space-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.orbit-agent-space-scroll {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .75rem;
+}
+
+.orbit-agent-space-rail .orbit-agent-space-upload {
+  min-height: 6.75rem;
+  border-radius: .85rem;
+}
+
+.orbit-agent-space-rail .orbit-agent-space-upload > span:first-child {
+  inset: .25rem;
+  border-radius: .65rem;
+}
+
+.orbit-agent-space-rail .orbit-agent-space-upload > span:nth-child(2) {
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-bottom: .3rem;
+}
+
+.orbit-agent-space-file, .orbit-agent-space-download {
+  display: flex;
+  min-width: 0;
+  min-height: 2.25rem;
+  align-items: center;
+  gap: .5rem;
+  border-radius: .5rem;
+  padding: .35rem .5rem;
+}
+
+.orbit-agent-space-file { flex: 1; text-align: start; font-size: .8125rem; }
+.orbit-agent-space-file:disabled { opacity: .55; }
+.orbit-agent-space-file[aria-pressed="true"],
+.orbit-agent-space-file:hover:not(:disabled), .orbit-agent-space-download:hover { background: var(--surface-hover); }
+.orbit-agent-space-file:focus-visible, .orbit-agent-space-download:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import * as process from "node:process";
 import { join } from "node:path";
 
@@ -46,7 +47,12 @@ export function resolveSkillHubDataRoot(env: NodeJS.ProcessEnv = process.env, cw
   return env.SKILLHUB_DATA_ROOT?.trim() || join(cwd, ".data", "skills");
 }
 
-/** Resolve the local SQLite root used by the SOP control plane. */
-export function resolveSopDataRoot(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string {
-  return env.SOP_DATA_ROOT?.trim() || join(cwd, ".data", "sops");
+/** Resolve the local SQLite root used by the Workflow control plane. */
+export function resolveWorkflowDataRoot(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string {
+  const configured = env.WORKFLOW_DATA_ROOT?.trim();
+  if (configured) return configured;
+  const current = join(cwd, ".data", "workflows");
+  if (existsSync(join(current, "workflows.sqlite"))) return current;
+  const legacy = env.SOP_DATA_ROOT?.trim() || join(cwd, ".data", "sops");
+  return existsSync(join(legacy, "workflows.sqlite")) ? legacy : current;
 }

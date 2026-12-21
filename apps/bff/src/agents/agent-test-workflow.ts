@@ -5,7 +5,7 @@ import {
   type WorkflowDraft,
 } from "@orbit/workflow-core";
 
-/** 用普通 Agent 节点构造独立试跑，复用 SOP 的编译、权限、取消与输出校验。 */
+/** 用普通 Agent 节点构造独立试跑，复用 Workflow 的编译、权限、取消与输出校验。 */
 export function createAgentTestWorkflow(
   version: AgentVersion,
   inputs: Record<string, unknown>,

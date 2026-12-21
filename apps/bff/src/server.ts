@@ -1,3 +1,6 @@
+import { PersonalWorkbench } from "./workbench/personal-workbench.service.js";
+import { WorkbenchExecution } from "./workbench/workbench-execution.service.js";
+import { WorkbenchOperations } from "./workbench/workbench-operations.service.js";
 import { localBuilderBoundary } from "./agent-builder/local-builder-boundary.js";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
@@ -31,6 +34,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
   const traffic = saas ? createTenantHttpLimits() : undefined;
   try {
     const app = await NestFactory.create<NestExpressApplication>(AppModule.register({ ...options, requireTenantContext: !!saas,
+      personalAccessEnabled: identityConfig.mode === "saas" && identityConfig.personalAccess === "restricted",
       organizationSkillsEnabled: identityConfig.mode === "saas" && identityConfig.skillAccess === "restricted",
       organizationChatEnabled: identityConfig.mode === "saas" && identityConfig.chatAccess === "restricted" }), { logger: ["error"] });
     // 公开最小能力，让 Web 在装配业务模块前决定登录与受限入口；不泄露 IdP 配置。
@@ -40,9 +44,9 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
     mountServiceProbes(expressApp, {
       agentProxy: app.get(AgentProxyService),
       saas: !!saas,
-      agentRequired: identityConfig.mode === "local" || identityConfig.workflowAccess === "restricted",
+      agentRequired: identityConfig.mode === "local" || identityConfig.workflowAccess === "restricted" || identityConfig.personalAccess === "restricted",
     });
-    if (identityConfig.mode === "saas" && identityConfig.modelAccess === "restricted") {
+    if (identityConfig.mode === "saas" && (identityConfig.modelAccess === "restricted" || identityConfig.personalAccess === "restricted")) {
       const token = resolveAgentServiceToken(options);
       if (!token) throw new Error("Model runtime requires service credentials");
       mountModelRuntimeHttp(expressApp, app.get(ModelInvocationsService), token);
@@ -52,6 +56,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
       if (saas) markSaasResponse(res);
       const config: BrowserIdentityConfiguration = { mode: identityConfig.mode,
         workflowAccess: identityConfig.mode === "saas" ? identityConfig.workflowAccess : "disabled",
+        ...(identityConfig.mode === "saas" && identityConfig.personalAccess === "restricted" ? { personalAccess: "restricted" as const } : {}),
         ...(identityConfig.mode === "saas" && identityConfig.skillAccess === "restricted" ? { skillAccess: "restricted" as const } : {}) };
       writeJson(res, 200, { ok: true, ...config });
     });
@@ -62,6 +67,9 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
       app.use(traffic!.middleware);
     } else {
       app.use("/api/agent-builder", localBuilderBoundary);
+      app.use("/api/local-agent-spaces", localBuilderBoundary);
+      app.use("/api/agent-spaces", localBuilderBoundary);
+      app.use("/api/workbench", localBuilderBoundary);
 
       app.use((_req: unknown, res: { setHeader(name: string, value: string): void }, next: () => void) => {
         applyHeaderSetters(res);
@@ -80,7 +88,12 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
     if (saas) app.use(saas.errorHandler);
     const server = app.getHttpServer() as Server;
     server.once("close", () => {
-      void app.close().catch((error: unknown) => console.error("BFF shutdown failed", error)).finally(() => { saas?.store.close(); traffic?.close(); });
+      void (async () => {
+        // 已接收的主回合和工具副作用先收敛，再让 Nest 关闭共享存储。
+        if (!saas) { await app.get(WorkbenchExecution).onModuleDestroy(); await app.get(WorkbenchOperations).drain(); }
+        if (identityConfig.mode === "saas" && identityConfig.personalAccess === "restricted") await app.get(PersonalWorkbench).shutdown();
+        await app.close();
+      })().catch((error: unknown) => console.error("BFF shutdown failed", error)).finally(() => { saas?.store.close(); traffic?.close(); });
     });
     return server;
   } catch (error) {

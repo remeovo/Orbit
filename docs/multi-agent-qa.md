@@ -4,7 +4,7 @@
 
 ## 验收方法
 
-业务流程经产品 API 创建 Agent 草稿、发布固定版本、创建并发布 SOP，再执行生产版本。每个流程发布后修改第一个 Agent 的草稿职责，验证流程继续使用原发布版本。浏览器检查三个流程的独立历史与 Trace，并刷新恢复订单运行。批量场景通过 API 创建，不将其表述为全部由画布手工搭建。
+业务流程经产品 API 创建 Agent 草稿、发布固定版本、创建并发布 Workflow，再执行生产版本。每个流程发布后修改第一个 Agent 的草稿职责，验证流程继续使用原发布版本。浏览器检查三个流程的独立历史与 Trace，并刷新恢复订单运行。批量场景通过 API 创建，不将其表述为全部由画布手工搭建。
 
 真实模型为现有 `deepseek-flash` 连接。成功标准包含具体业务断言、上游结果与下游真实输入相等、版本身份正确、子运行无悬挂状态，不只检查 `status=succeeded`。
 
@@ -82,7 +82,7 @@ git diff --check
 
 ## 遗留问题修复与复验
 
-1. 列表不再使用缺少产品版本解析器的前端校验。`GET /api/sops/validations` 与发布、导入预检共用服务端校验，包含 AgentVersion、WorkflowVersion 解析及生产能力门禁；返回结果绑定草稿 revision。有效流程显示“校验通过”，真实阻断显示“待完善”，旧 revision 显示“待校验”；请求期间显示“校验中”，故障显示“校验失败”并提供刷新。静态通过不等于模型额度和工具实际可用，仍需试跑。
+1. 列表不再使用缺少产品版本解析器的前端校验。`GET /api/workflows/validations` 与发布、导入预检共用服务端校验，包含 AgentVersion、WorkflowVersion 解析及生产能力门禁；返回结果绑定草稿 revision。有效流程显示“校验通过”，真实阻断显示“待完善”，旧 revision 显示“待校验”；请求期间显示“校验中”，故障显示“校验失败”并提供刷新。静态通过不等于模型额度和工具实际可用，仍需试跑。
 2. 压力测试默认 5 秒是整个用例的时限，而用例包含三批执行、慢消费者和重连回放。现在 P0/阶段 E 总时限分别为 25/45 秒，原单批 5/10 秒性能断言、并发数和成功率要求保留。高负载全量实测阶段 E 用例总耗时约 14.6 秒，最大单批 3067.4 ms；此前总时限确实可能先于有效断言触发。
 
 复验命令：
@@ -116,11 +116,11 @@ git diff --check
 | 文件 | 本轮用途 |
 | --- | --- |
 | `packages/workflow-core/src/contracts/runtime.ts`、`validation/publish.ts` | 策略能力拆分、递归门禁、同实例旧 attempt 不覆盖最新状态 |
-| `packages/workflow-core/src/contracts/nodes.ts`、`registry/builtins.ts`、`migration/v1.ts` | 条件模式与变量契约、旧默认形状兼容、新建 collect 默认值、数组/对象聚合的真实端口类型 |
+| `packages/workflow-core/src/contracts/nodes.ts`、`registry/builtins.ts` | 条件模式与变量契约、旧默认形状兼容、新建 collect 默认值、数组/对象聚合的真实端口类型 |
 | `apps/agent-cli/src/workflows/executors/basic.ts` | 解析绑定变量，执行主表达式或首次匹配规则 |
 | `apps/agent-cli/src/mastra/workflows/parallel-steps.ts` | 合并分支执行身份，使输出继续追溯到实际 child run |
 | `apps/agent-cli/src/mastra/adapters/workflow-event-mapper.ts` | 将 collect frame 内的业务失败映射为 failed，其未执行下游为 skipped，避免被 Mastra 收集步骤的 success 覆盖 |
-| `apps/web-console/src/features/sop/nodes/{condition,parallel,merge}/` | 分层配置、变量选择、规则增删排序、明确失败策略及聚合说明；切换聚合形式同步端口类型 |
+| `apps/web-console/src/features/workflow/nodes/{condition,parallel,merge}/` | 分层配置、变量选择、规则增删排序、明确失败策略及聚合说明；切换聚合形式同步端口类型 |
 | `apps/agent-cli/test/fixtures/collaboration-workflows.ts`、`test/smoke/collaboration-agent-acceptance.test.ts` | 真实 Mastra/SDK 路径的协作验收；只模拟供应商 HTTP |
 | BFF smoke、共享契约与 Web 测试 | collect 可发布、fail-fast 被阻断、默认判断、重试实例隔离与配置界面回归 |
 
@@ -133,7 +133,7 @@ git diff --check
 | 审校为真/为假 | 2 | 只执行所选路径，未选 Agent 不调用模型，公共报告正常执行 |
 | 并行父取消 | 1 | 两个活动 child 的实际 Runtime 状态均 cancelled；第三分支和报告无请求 |
 | ordered / by-branch 生产版本 | 2 | 分支完成顺序变化不影响确定顺序；数组/对象结果、版本身份与游标回放正确 |
-| 三份并行 SOP 同时运行 | 1 | 任务输入与分支输出不串线，12 个 child ID 唯一 |
+| 三份并行 Workflow 同时运行 | 1 | 任务输入与分支输出不串线，12 个 child ID 唯一 |
 | 两条条件路径失败、恢复、取消及重跑 | 2 | 每条路径 4 次运行，失败/取消不污染后续 run，另一条路径不被启动 |
 | 三路分诊（0、50、200） | 3 | 首次匹配、兜底、不同长度路径重汇合 |
 | 并行之后按结果判断是否补偿 | 2 | 完整结果直接报告；部分失败先调用补偿 Agent 再报告 |
@@ -144,7 +144,7 @@ git diff --check
 
 ### 完整服务与浏览器
 
-使用独立临时工作区启动实际 Agent Service 和 BFF，通过产品 API 创建 4 个 Agent、发布版本、创建并发布并行与条件 SOP。仅模型供应商使用本地 HTTP 端点，没有复制用户凭据或修改原有业务数据。并行一次、条件 true/false 各一次均成功：
+使用独立临时工作区启动实际 Agent Service 和 BFF，通过产品 API 创建 4 个 Agent、发布版本、创建并发布并行与条件 Workflow。仅模型供应商使用本地 HTTP 端点，没有复制用户凭据或修改原有业务数据。并行一次、条件 true/false 各一次均成功：
 
 | 路径 | run ID |
 | --- | --- |
@@ -231,12 +231,12 @@ git diff --check
 - Trace 以节点、实例和 attempt 区分，输入、输出、错误、日志和 child 固定版本分别匹配。Agent 的 input 事件先于 running 事件时，按 child identity 归属正确尝试。
 - 输入按流程、模式、版本和契约保存，切换节点与刷新目录不重置，历史选择恢复原输入。结果和状态使用工作台主题变量。
 
-验证包括 Web 运行领域回归（17 项）、BFF 定义持久化/重建与 API smoke。全仓构建通过；最终全仓测试 1,036 项通过（Agent 629、BFF 109、Web 209、workflow-core 63、runtime-contracts 5、service-auth 10、Skill Registry 11）。浏览器使用正式 `SopCanvasShell`、运行控制台和只读画布，配隔离的 API/SSE 夹具：验证 v1/v2 的条件及输入切换、切回保留输入、选择节点与 Backspace 不修改快照、历史失败/成功实例切换、返回草稿仍保留原条件，以及 785px 窄屏和深浅主题。浏览器控制台无 error。临时夹具和服务已清理，未调用付费模型，未改用户数据。
+验证包括 Web 运行领域回归（17 项）、BFF 定义持久化/重建与 API smoke。全仓构建通过；最终全仓测试 1,036 项通过（Agent 629、BFF 109、Web 209、workflow-core 63、runtime-contracts 5、service-auth 10、Skill Registry 11）。浏览器使用正式 `WorkflowCanvasShell`、运行控制台和只读画布，配隔离的 API/SSE 夹具：验证 v1/v2 的条件及输入切换、切回保留输入、选择节点与 Backspace 不修改快照、历史失败/成功实例切换、返回草稿仍保留原条件，以及 785px 窄屏和深浅主题。浏览器控制台无 error。临时夹具和服务已清理，未调用付费模型，未改用户数据。
 
 ```bash
 pnpm build
 pnpm test
-pnpm --filter agent-web-console test src/features/sop/runs
+pnpm --filter agent-web-console test src/features/workflow/runs
 pnpm --filter agent-bff test
 pnpm check:structure
 pnpm check:workflow-boundaries
@@ -250,7 +250,7 @@ git diff --check
 
 ### 产品与执行边界
 
-Agent 高级输出配置可以选择 `outputMode=prompt`（缺省兼容模式）或 `native`（界面名为 Mastra 结构化输出）。发布和草稿试跑固定该设置；已发布的 prompt 版本不追加字段，保留原有内容哈希语义。Runtime command 仅在显式结构化模式携带 Schema，Mastra resolver 使用框架的 `structuredOutput`、`toStandardSchema`，从最终 `object` 序列化产品结果，不新建协议 Adapter 或额外整理 Agent。SOP Agent executor 继续执行发布版本的输出校验。
+Agent 高级输出配置可以选择 `outputMode=prompt`（缺省兼容模式）或 `native`（界面名为 Mastra 结构化输出）。发布和草稿试跑固定该设置；已发布的 prompt 版本不追加字段，保留原有内容哈希语义。Runtime command 仅在显式结构化模式携带 Schema，Mastra resolver 使用框架的 `structuredOutput`、`toStandardSchema`，从最终 `object` 序列化产品结果，不新建协议 Adapter 或额外整理 Agent。Workflow Agent executor 继续执行发布版本的输出校验。
 
 不同协议的实际请求并不相同：测试端点观察到 OpenAI 兼容的 `response_format.json_schema`、OpenAI Responses 的 `text.format`、Google 的 `generationConfig.responseSchema`；本轮 Anthropic 测试模型通过 SDK 的受约束 `json` 工具输出，DeepSeek 使用 `json_object` 模式。后二者不能等同于模型端严格 Schema 校验。框架内部 json 工具不出现在产品业务工具日志中。供应商拒绝格式或最终缺失 object 时明确失败；不自动改成 prompt 或补发格式修复请求。Workflow 节点原有的失败重试依然生效，每次使用独立 child identity。
 
@@ -281,7 +281,7 @@ git diff --check
 
 ## 阶段 C：真实 DeepSeek 验收（2026-11-29）
 
-按用户要求实际调用当前账户的 `deepseek-flash`。服务端配置从现有有效连接只读复制至隔离临时目录，启动真实 BFF / Agent / Mastra，通过产品 API 创建 Agent 草稿、固定版本、发布 SOP 并执行；凭据不写入报告或版本库。用户现有连接、Agent、工作流及运行记录未修改。
+按用户要求实际调用当前账户的 `deepseek-flash`。服务端配置从现有有效连接只读复制至隔离临时目录，启动真实 BFF / Agent / Mastra，通过产品 API 创建 Agent 草稿、固定版本、发布 Workflow 并执行；凭据不写入报告或版本库。用户现有连接、Agent、工作流及运行记录未修改。
 
 ### 首要发现：连接格式决定结构化输出能力
 
@@ -319,7 +319,7 @@ git diff --check
 
 ### 接入方式调整后的真实复验（2026-11-29）
 
-使用用户现有 `deepseek-flash` 凭据，启动隔离 BFF 和 Agent 服务，经产品 API 创建连接、编辑新修订、创建 Agent、发布版本、发布 SOP 并实际调用 DeepSeek。未使用模型 HTTP 模拟器。新修订显式选择 `deepseek`，API 地址留空、API Key 留空沿用已有密钥；旧 AgentVersion 继续引用兼容接入的旧修订。
+使用用户现有 `deepseek-flash` 凭据，启动隔离 BFF 和 Agent 服务，经产品 API 创建连接、编辑新修订、创建 Agent、发布版本、发布 Workflow 并实际调用 DeepSeek。未使用模型 HTTP 模拟器。新修订显式选择 `deepseek`，API 地址留空、API Key 留空沿用已有密钥；旧 AgentVersion 继续引用兼容接入的旧修订。
 
 | 场景 | 业务验收 | run ID | 实测等待 |
 | --- | --- | --- | --- |
@@ -338,9 +338,9 @@ git diff --check
 
 去敏输入、输出、版本身份、child 状态、工具执行结果见 `/tmp/orbit-live-provider-20261129.json`。测试脚本、隔离凭据副本、数据库、临时文件和服务清理；本轮仅补验收记录，没有变更运行代码，沿用上一轮构建与 1081 项回归结果。
 
-## 手动 SOP 复杂真实验收与收尾（2026-11-30）
+## 手动 Workflow 复杂真实验收与收尾（2026-11-30）
 
-**结论：本地单用户模式的手动 SOP 核心闭环完成验收，可收尾。** 本轮采用真实 BFF、Agent Service、Mastra、SQLite/LibSQL 和当前 DeepSeek `deepseek-flash` 云账户；通过产品 API 创建、发布和运行，不模拟模型响应。成功标准包含精确数据和生命周期断言，不只检查父 run 成功。
+**结论：本地单用户模式的手动 Workflow 核心闭环完成验收，可收尾。** 本轮采用真实 BFF、Agent Service、Mastra、SQLite/LibSQL 和当前 DeepSeek `deepseek-flash` 云账户；通过产品 API 创建、发布和运行，不模拟模型响应。成功标准包含精确数据和生命周期断言，不只检查父 run 成功。
 
 ### 复杂场景最终结果
 
@@ -378,6 +378,6 @@ git diff --check
 - 重启恢复实测针对已经到达持久化人工审批暂停点的运行。模型请求或并行分支正在执行时崩溃后的自动续跑、恰好一次外部副作用不在本轮完成承诺中。共享 JSON 写队列保证单进程不同仓库实例一致；多进程共同写同一运行目录仍不支持。
 - collect 可收集业务失败继续下游，不会把分支错误改成成功；并行 fail-fast 仍按原门禁关闭。SaaS 多租户业务开放、组织多人审批与 token 聚合为后续范围。
 - 浏览器复查循环两轮历史 Trace，仅业务实例显示成功；审批配置显示「本地人工确认」。前端验收复用真实运行历史，没有再发模型请求。
-- 去敏汇总 `/tmp/orbit-sop-complex-closeout-20261130.json`，含初次缺陷和各轮最终记录；Loop 页面最终证据 `/tmp/orbit-complex-loop-ui-final.json`。凭据不写报告，原连接及本机加密密钥文件哈希未变。测试脚本、隔离凭据、数据库和服务在收尾时清理。
+- 去敏汇总 `/tmp/orbit-workflow-complex-closeout-20261130.json`，含初次缺陷和各轮最终记录；Loop 页面最终证据 `/tmp/orbit-complex-loop-ui-final.json`。凭据不写报告，原连接及本机加密密钥文件哈希未变。测试脚本、隔离凭据、数据库和服务在收尾时清理。
 
-最终验证通过：`pnpm build`；`pnpm test` 共 **1087** 项（Agent 655、BFF 112、Web 228、workflow-core 66、runtime-contracts 5、service-auth 10、Registry 11）；`pnpm check:workflow-boundaries`、`pnpm check:structure`、`git diff --check`。日志 `/tmp/orbit-sop-closeout-build.log`、`/tmp/orbit-sop-closeout-tests.log`；循环内部控制过滤之后的 49 项专项交叉回归也通过。用户验收后进行本地提交，不执行推送。
+最终验证通过：`pnpm build`；`pnpm test` 共 **1087** 项（Agent 655、BFF 112、Web 228、workflow-core 66、runtime-contracts 5、service-auth 10、Registry 11）；`pnpm check:workflow-boundaries`、`pnpm check:structure`、`git diff --check`。日志 `/tmp/orbit-workflow-closeout-build.log`、`/tmp/orbit-workflow-closeout-tests.log`；循环内部控制过滤之后的 49 项专项交叉回归也通过。用户验收后进行本地提交，不执行推送。

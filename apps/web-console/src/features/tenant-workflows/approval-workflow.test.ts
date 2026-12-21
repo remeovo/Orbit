@@ -2,7 +2,7 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 import { compileWorkflow } from "@orbit/workflow-core";
 import { createOrganizationApprovalWorkflow, organizationApprovalText } from "./approval-workflow";
 import { ORGANIZATION_WORKFLOW_APPROVAL_POLICY } from "@orbit/runtime-contracts";
-import { cancelWorkflowRun, createSopDraftRemote, createWorkflowRunEventStream } from "../../api/workflows";
+import { cancelWorkflowRun, createWorkflowDraftRemote, createWorkflowRunEventStream } from "../../api/workflows";
 
 afterEach(() => vi.unstubAllGlobals());
 describe("组织审批页面的真实协议", () => {
@@ -43,7 +43,7 @@ describe("组织审批页面的真实协议", () => {
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: draft })));
     vi.stubGlobal("fetch", fetch);
     const scope = { issuer: "issuer", user: { subject: "alice" }, tenantId: "alpha" };
-    await expect(createSopDraftRemote(draft, scope)).resolves.toMatchObject({ id: draft.id });
+    await expect(createWorkflowDraftRemote(draft, scope)).resolves.toMatchObject({ id: draft.id });
     let url = "";
     class Source {
       onopen = null; onerror = null;

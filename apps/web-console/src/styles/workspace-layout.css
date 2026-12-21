@@ -16,7 +16,8 @@
   --ff-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --workspace-surround: oklch(99% 0 0);
   --app-bg: oklch(99% 0 0);
-  --sidebar-bg: var(--app-bg);
+  --sidebar-bg: #fcfbf7;
+  --sidebar-border: color-mix(in srgb, var(--sidebar-bg) 92%, var(--text-main));
   --chat-bg: var(--app-bg);
   --panel-bg: var(--app-bg);
   --panel-bg-strong: oklch(97% 0 0);
@@ -51,7 +52,8 @@
 :root[data-theme="dark"] :is(.compact-console, .orbit-sidebar[data-mobile]) {
   --workspace-surround: #151515;
   --app-bg: #151515;
-  --sidebar-bg: #151515;
+  --chat-bg: #191816;
+  --sidebar-bg: #201f1b;
   --panel-bg-strong: #1c1c1c;
   --composer-bg: #151515;
   --surface-hover: #1c1c1c;
@@ -80,6 +82,10 @@
   height: 100dvh;
   min-height: 0;
   background: var(--workspace-surround);
+}
+
+.workspace-frame {
+  border-color: var(--sidebar-border);
 }
 
 .orbit-studio .workspace-main {
@@ -246,11 +252,18 @@
   .workspace-search { order: 1; width: 100%; }
 }
 
+.orbit-sidebar-panel,
+.orbit-sidebar[data-mobile] {
+  background: var(--sidebar-bg);
+  border-color: var(--sidebar-border);
+}
+
 .orbit-sidebar-nav {
   --navigation-gap: 8px;
   width: 60px;
   gap: var(--navigation-gap);
   padding: 16px 8px max(16px, env(safe-area-inset-bottom));
+  border-color: var(--sidebar-border);
 }
 
 .orbit-sidebar-nav-footer {
@@ -258,10 +271,14 @@
   padding-top: var(--navigation-gap);
 }
 
-.orbit-sidebar-nav button {
-  width: 40px;
+.orbit-sidebar-nav button,
+.orbit-sidebar-new-chat {
   height: 40px;
   flex-shrink: 0;
+}
+
+.orbit-sidebar-nav button {
+  width: 40px;
   border-radius: 12px;
 }
 

@@ -13,7 +13,7 @@
 3. 服务器会话保存组织列表及角色；浏览器不能修改此身份对象。
 4. 每次请求按当前选中的组织计算权限，在异步调用链保存只读快照。
 5. `GET /api/auth/session` 返回当前组织角色与权限，供界面展示。
-6. SOP 与 Workflow service 使用权限检查函数执行操作授权，再检查资源归属和执行边界。
+6. Workflow 定义与运行服务 使用权限检查函数执行操作授权，再检查资源归属和执行边界。
 
 已有权限信息和业务检查不代表接口已开放；前端隐藏按钮不能替代后端校验。
 
@@ -147,7 +147,7 @@ SaaS 的 Human Approval 目前只接受 `organization.workflow.approve` 策略�
 
 | 业务入口 | 权限与附加约束 |
 | --- | --- |
-| SOP 查询、版本、导出、模板读取 | `workflow.read`，仓储只读取当前组织 |
+| Workflow 查询、版本、导出、模板读取 | `workflow.read`，仓储只读取当前组织 |
 | 创建/保存/删除草稿、导入预检与导入、模板写入、从版本/模板创建草稿 | `workflow.edit`，关联版本继续限定当前组织 |
 | 发布 | `workflow.publish`；`createdBy` 来自可信 subject，忽略请求伪造值 |
 | 启动 Workflow | `workflow.run`；草稿和版本必须属于当前组织，内联草稿也必须有当前组织的草稿记录 |
@@ -187,7 +187,7 @@ v9 增加只追加的 `organization_audit_events`，记录发布、启动、取�
 
 审计由数据库触发器阻止普通更新/删除，不随运行投影清理而级联删除。M6 仍需补齐审计保留期/归档和容量控制；当前没有开放组织审计查询 API。HTTP 限流拒绝不逐条写审计，避免拒绝流量扩大存储；已进入控制审计后被 Runtime 运行容量拒绝的请求记录 failed。配额说明见 [组织资源限制](organization-resource-quotas.md)。
 
-新增代码入口：[组织操作授权与审计](../apps/bff/src/identity/organization-operations.service.ts)、[v9 迁移](../apps/bff/src/storage/migrations/organization-authorization.ts)、[SOP service](../apps/bff/src/sops/sops.service.ts)、[Workflow service](../apps/bff/src/workflow-runs/workflow-runs.service.ts)。
+新增代码入口：[组织操作授权与审计](../apps/bff/src/identity/organization-operations.service.ts)、[v9 迁移](../apps/bff/src/storage/migrations/organization-authorization.ts)、[Workflow service](../apps/bff/src/workflows/workflows.service.ts)、[Workflow service](../apps/bff/src/workflow-runs/workflow-runs.service.ts)。
 
 HTTP 授权 smoke 使用真实 Nest 装配与测试宿主提供的固定可信身份，验证 controller/service 和 403 映射；它不会改变生产 OIDC 白名单，也不替代 M1-D 的完整登录执行链路。
 

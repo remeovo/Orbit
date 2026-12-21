@@ -4,10 +4,10 @@
   "summary": "通过多轮对话澄清职责、设计提示词并调整 Agent 方案。",
   "category": "搭建",
   "provider": "Orbit",
-  "version": "1.0.0",
+  "version": "1.3.2",
   "runtime": "Mastra Agent",
   "permissions": [],
-  "updatedAt": "2026-11-30",
+  "updatedAt": "2026-12-08",
   "maturity": "beta",
   "tags": ["agent", "builder"],
   "entry": "SKILL.md"

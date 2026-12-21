@@ -63,19 +63,19 @@ Agent、对话、工作流列表及应用级错误统一使用 `components/feedb
 | `styles/error-notice.css` | 全局异常提示与页面错误状态样式。 |
 | `app/App.tsx` | 启动异常使用统一文案，避免与 Agent 页重复展示同一提示。 |
 | `components/workspace/views/ChatView.tsx` | 展示统一文案，删除冗余错误前缀。 |
-| `components/workspace/views/SopBuilderView.tsx` | 草稿加载、保存、发布和导入等异常进入工厂。 |
+| `components/workspace/views/WorkflowBuilderView.tsx` | 草稿加载、保存、发布和导入等异常进入工厂。 |
 | `features/agents/hooks/use-agents.ts` | Agent 加载、保存、删除和预检异常接入。 |
 | `features/chat/hooks/use-chat.ts` | 会话、发送和流式错误事件接入。 |
 | `features/settings/hooks/use-profile.ts` | 资料保存异常接入。 |
 | `features/skills/hooks/use-skills.ts` | 技能生命周期操作异常接入。 |
-| `features/sop/editor/use-sop-editor.ts` | JSON 导入错误按本地输入分类。 |
-| `features/sop/editor/use-sop-workflow-references.ts` | 工作流版本目录加载异常接入。 |
-| `features/sop/editor/use-sop-agent-references.ts` | Agent 版本目录加载异常接入。 |
-| `features/sop/nodes/human-approval/HumanApprovalInspector.tsx` | 审批 schema 输入异常转换。 |
-| `features/sop/nodes/shared/TypedValueOrVariableInput.tsx` | 字面量解析异常转换。 |
-| `features/sop/runs/components/SopRunPanel.tsx` | 本地运行输入校验保留字段提示，服务端运行错误转译。 |
-| `features/sop/runs/components/SopRunInterruptCard.tsx` | 审批决定输入校验和提交异常转换。 |
-| `features/sop/runs/use-sop-run.ts` | 启动、取消、恢复和快照加载异常接入。 |
+| `features/workflow/editor/use-workflow-editor.ts` | JSON 导入错误按本地输入分类。 |
+| `features/workflow/editor/use-workflow-references.ts` | 工作流版本目录加载异常接入。 |
+| `features/workflow/editor/use-workflow-agent-references.ts` | Agent 版本目录加载异常接入。 |
+| `features/workflow/nodes/human-approval/HumanApprovalInspector.tsx` | 审批 schema 输入异常转换。 |
+| `features/workflow/nodes/shared/TypedValueOrVariableInput.tsx` | 字面量解析异常转换。 |
+| `features/workflow/runs/components/WorkflowRunPanel.tsx` | 本地运行输入校验保留字段提示，服务端运行错误转译。 |
+| `features/workflow/runs/components/WorkflowRunInterruptCard.tsx` | 审批决定输入校验和提交异常转换。 |
+| `features/workflow/runs/use-workflow-run.ts` | 启动、取消、恢复和快照加载异常接入。 |
 | `api.test.ts` | 更新 API 错误契约断言，验证中文提示和原始 cause 同时保留。 |
 
 新增回归测试严格镜像源码，位于 `test/unit/api/{client,chat,agents}.test.ts`、`test/unit/lib/errors/error-factory.test.ts` 和 `test/unit/app/AppErrorBoundary.test.tsx`。覆盖 HTTP 分类、网络异常、HTML 错误页、未知错误隐藏、预检失败、断流、成功状态中的错误内容类型和错误边界。

@@ -2,7 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { requireServiceTenant } from "@orbit/service-auth";
 import { ORGANIZATION_MODEL_LIMITS as limits, type OrganizationModelCompletion, type OrganizationModelInvocation, type OrganizationModelUsage } from "@orbit/runtime-contracts";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { OrganizationModelConnectionsRepository } from "./organization-model-connections.repository.js";
 import { OrganizationModelConnectionError } from "./organization-model-connection-input.js";
 
@@ -23,7 +23,7 @@ function completion(value: unknown): OrganizationModelCompletion {
 /** 内部调用只在服务鉴权后使用；公共读取另由 controller 检查 model.read。 */
 @Injectable()
 export class ModelInvocationsService {
-  constructor(@Inject(SopDatabase) private readonly storage: SopDatabase,
+  constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase,
     @Inject(OrganizationModelConnectionsRepository) private readonly models: OrganizationModelConnectionsRepository,
     private readonly now: () => number = Date.now) {}
 

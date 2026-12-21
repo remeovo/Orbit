@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Post, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Inject, Param, Post, Res } from "@nestjs/common";
 import type { ServerResponse } from "node:http";
 import type { AgentService } from "../../service-api/index.js";
 import { summarizeSession } from "../../service-api/sessions.js";
@@ -11,7 +11,7 @@ export class SessionsController {
     @Inject(AGENT_SESSIONS_SERVICE)
     private readonly service: Pick<
       AgentService,
-      "createSession" | "listSessions" | "getSessionDetail" | "compactSession"
+      "createSession" | "listSessions" | "getSessionDetail" | "compactSession" | "deleteSession"
     >,
   ) {}
 
@@ -42,6 +42,17 @@ export class SessionsController {
             error: { code: "SESSION_NOT_FOUND", message: `session not found: ${sessionId}` },
           },
     );
+  }
+
+  @Delete(":sessionId")
+  async remove(@Param("sessionId") sessionId: string, @Res() res: ServerResponse): Promise<void> {
+    const result = await this.service.deleteSession(sessionId);
+    if (result === "busy") {
+      writeJson(res, 409, { ok: false, error: { code: "SESSION_BUSY", message: "对话正在运行，暂时无法删除。" } });
+      return;
+    }
+    // A repeated request can still finish clearing the workspace association.
+    writeJson(res, 200, { ok: true });
   }
 
   @Post(":sessionId/compact")

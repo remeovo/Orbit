@@ -38,6 +38,7 @@ const configSchema = z
             provider: z.string().min(1),
             modelId: z.string().trim().min(1),
             supportsTools: z.boolean().optional(),
+            contextWindowTokens: z.number().int().min(1).max(100_000_000).optional(),
             supportsTemperature: z.boolean().optional(),
             providerOptions: z.record(z.record(jsonValue)).optional(),
           })

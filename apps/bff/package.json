@@ -13,9 +13,9 @@
     "test": "vitest run --no-cache",
     "skills:public": "tsx src/entrypoints/public-skills-admin.ts",
     "skills:public:import": "tsx src/entrypoints/public-skills-admin.ts",
-    "sops:health": "tsx src/entrypoints/sops-admin.ts health",
-    "sops:backup": "tsx src/entrypoints/sops-admin.ts backup",
-    "sops:restore": "tsx src/entrypoints/sops-admin.ts restore"
+    "workflows:health": "tsx src/entrypoints/workflows-admin.ts health",
+    "workflows:backup": "tsx src/entrypoints/workflows-admin.ts backup",
+    "workflows:restore": "tsx src/entrypoints/workflows-admin.ts restore"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",

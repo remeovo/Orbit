@@ -22,13 +22,13 @@ describe("agent builder helpers", () => {
         name: "  研发助手  ",
         scenario: "  review and ship  ",
         selectedSkillIds: ["code-workspace", "unknown", "code-workspace"],
-        selectedSopStepIds: ["verify-result", "missing"],
+        selectedWorkflowStepIds: ["verify-result", "missing"],
       }),
     ).toEqual({
       name: "研发助手",
       scenario: "review and ship",
       selectedSkillIds: ["code-workspace"],
-      selectedSopStepIds: ["verify-result"],
+      selectedWorkflowStepIds: ["verify-result"],
     });
   });
 

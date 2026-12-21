@@ -7,7 +7,7 @@ import Database from "better-sqlite3";
 import { builtinNodeRegistry } from "@orbit/workflow-core";
 import { createBffHttpServer } from "../../src/server.js";
 import { ORGANIZATION_WORKFLOW_APPROVAL_POLICY } from "../../src/identity/workflow-approval-policy.js";
-import { createTestDraft } from "../unit/sops/test-fixtures.js";
+import { createTestDraft } from "../unit/workflows/test-fixtures.js";
 import { createKeycloakFixture } from "../helpers/keycloak-fixture.js";
 import { cookieJar, listenHttp, startAgentProcess, stopAgent } from "../helpers/workflow-http-fixture.js";
 import { createTestHttpsProxy } from "../../../../scripts/test-https-proxy.mjs";
@@ -33,7 +33,7 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH)("真实 Keycloak Organ
     let agent = await startAgentProcess(root, token);
     cleanup.push(() => stopAgent(agent.child));
     const bff: Server = await createBffHttpServer({
-      agentBaseUrl: agent.baseURL, agentServiceToken: token, filePath: join(root, "business.json"), skillDataRoot: join(root, "skills"), sopDataRoot: join(root, "sops"),
+      agentBaseUrl: agent.baseURL, agentServiceToken: token, filePath: join(root, "business.json"), skillDataRoot: join(root, "skills"), workflowDataRoot: join(root, "workflows"),
       identity: { mode: "saas", baseURL, issuerBaseURL: keycloak.issuer, jwksURL: `${keycloak.issuer}/protocol/openid-connect/certs`,
         clientID: keycloak.clientID, clientSecret: keycloak.clientSecret, sessionSecret: "c".repeat(64), sessionStorePath: join(root, "sessions.sqlite"), workflowAccess: "restricted" },
     });
@@ -64,14 +64,14 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH)("真实 Keycloak Organ
       { id: "start-approval", source: { nodeId: "start", portId: "out" }, target: { nodeId: "approval", portId: "in" } },
       { id: "approval-end", source: { nodeId: "approval", portId: "approved" }, target: { nodeId: "end", portId: "in" } },
     ];
-    expect((await request(alice, "/api/sops", { draft: workflow })).status).toBe(201);
+    expect((await request(alice, "/api/workflows", { draft: workflow })).status).toBe(201);
     // 使用页面实际调用的 autosave 入口，而非只验证 PUT 保存。
-    const autosaved = await request(alice, `/api/sops/${workflow.id}/autosave`, { expectedRevision: 0, draft: workflow });
+    const autosaved = await request(alice, `/api/workflows/${workflow.id}/autosave`, { expectedRevision: 0, draft: workflow });
     expect(autosaved.status).toBe(200);
     expect(await autosaved.json()).toMatchObject({ data: { revision: 1 } });
-    expect((await request(bob, `/api/sops/${workflow.id}/autosave`, { expectedRevision: 1, draft: workflow })).status).toBe(403);
-    expect((await request(mallory, `/api/sops/${workflow.id}/autosave`, { expectedRevision: 1, draft: workflow })).status).toBe(404);
-    const published = await request(bob, `/api/sops/${workflow.id}/publish`, { expectedRevision: 1 });
+    expect((await request(bob, `/api/workflows/${workflow.id}/autosave`, { expectedRevision: 1, draft: workflow })).status).toBe(403);
+    expect((await request(mallory, `/api/workflows/${workflow.id}/autosave`, { expectedRevision: 1, draft: workflow })).status).toBe(404);
+    const published = await request(bob, `/api/workflows/${workflow.id}/publish`, { expectedRevision: 1 });
     expect(published.status, await published.clone().text()).toBe(201);
     const version = (await published.json() as { data: { id: string } }).data;
     const started = await request(alice, "/api/workflow-runs", { workflowId: workflow.id, versionId: version.id, mode: "production" });
@@ -105,12 +105,12 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH)("真实 Keycloak Organ
     const operator = await keycloak.login(baseURL, "alice");
     // 只启动并刷新历史，不访问运行详情、不订阅事件，BFF 必须通过 Runtime 补齐终态。
     const unattended = createTestDraft("keycloak-unattended-workflow");
-    expect((await request(operator, "/api/sops", { draft: unattended })).status).toBe(201);
-    const unattendedRelease = await request(bob, `/api/sops/${unattended.id}/publish`, { expectedRevision: 0 });
+    expect((await request(operator, "/api/workflows", { draft: unattended })).status).toBe(201);
+    const unattendedRelease = await request(bob, `/api/workflows/${unattended.id}/publish`, { expectedRevision: 0 });
     expect(unattendedRelease.status).toBe(201);
     const unattendedVersion = (await unattendedRelease.json() as { data: { id: string } }).data.id;
     const listPath = `/api/workflow-runs?workflowId=${unattended.id}`;
-    const sqlite = new Database(join(root, "sops", "workflows.sqlite"), { fileMustExist: true });
+    const sqlite = new Database(join(root, "workflows", "workflows.sqlite"), { fileMustExist: true });
     let unattendedRun: { id: string; status: string; initiatedBy: string };
     try {
       sqlite.exec(`create trigger fail_run_confirmation before update on workflow_runs
@@ -155,8 +155,8 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH)("真实 Keycloak Organ
     }, { timeout: 10_000 }).toBe(true);
 
     // 容量满的组织不能阻止另一组织创建相同 ID 的草稿和独立运行。
-    expect((await request(mallory, "/api/sops", { draft: workflow })).status).toBe(201);
-    const foreignVersion = await request(mallory, `/api/sops/${workflow.id}/publish`, { expectedRevision: 0 });
+    expect((await request(mallory, "/api/workflows", { draft: workflow })).status).toBe(201);
+    const foreignVersion = await request(mallory, `/api/workflows/${workflow.id}/publish`, { expectedRevision: 0 });
     expect(foreignVersion.status).toBe(201);
     const foreignVersionId = (await foreignVersion.json() as { data: { id: string } }).data.id;
     const foreignRun = await request(mallory, "/api/workflow-runs", { ...command, versionId: foreignVersionId });

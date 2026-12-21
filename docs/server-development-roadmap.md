@@ -254,7 +254,7 @@ blackbox_exporter --config.file=ops/monitoring/blackbox.yml --config.check
 | 共享租户上下文、编码与归属比较 | [tenant-context.ts](../packages/service-auth/src/tenant-context.ts) |
 | BFF 对 Agent 的 JSON / SSE 调用 | [agent-proxy.service.ts](../apps/bff/src/runtime-connection/agent-proxy.service.ts) |
 | Agent HTTP 租户边界 | [agent-tenant.middleware.ts](../apps/agent-cli/src/nest/agent-tenant.middleware.ts) |
-| 产品数据库迁移 | [sop-database.ts](../apps/bff/src/storage/sop-database.ts) |
+| 产品数据库迁移 | [workflow-database.ts](../apps/bff/src/storage/workflow-database.ts) |
 | 组织级 Agent Profile | [agent-profile.repository.ts](../apps/bff/src/agents/agent-profile.repository.ts) |
 | BFF 运行控制与归属校验 | [workflow-runs.service.ts](../apps/bff/src/workflow-runs/workflow-runs.service.ts) |
 | Runtime 创建、查询、恢复与取消 | [workflow-runtime-adapter.ts](../apps/agent-cli/src/mastra/adapters/workflow-runtime-adapter.ts) |

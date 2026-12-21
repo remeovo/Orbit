@@ -1,10 +1,16 @@
 # Orbit 开发路线
 
-> 更新：2026-11-30。阶段 A、B 与阶段 C 的本地手动 SOP 核心闭环已完成真实 DeepSeek 验收，可以收尾并进入阶段 D。用量聚合、其他供应商云端验证和 SaaS 业务开放分别后续推进。
+> 更新于 2026-12-08。单 Agent 阶段进入维护。本地工作台已接通主对话、专业子 Agent 和主要产品操作。SaaS 业务开放按独立服务端路线推进。
+
+配置助手自身的 Memory、Session、Tool、Skill、Plan 和 Runtime 改进，按 [分层优化路线](agent-builder-roadmap.md) 推进；当前阶段与验证结果以该页为准。
+
+工作台板块的当前能力、产品入口与验收记录见[能力覆盖表](workbench-capability-coverage.md)和[实现路线](workbench-assistant-roadmap.md)。
+
+主 Agent 后续开发按[模块化路线图](workbench-modules-roadmap.md)推进，涵盖统一注册协议、Mastra 原生子 Agent、账号设置与 Workflow 导入。
 
 ## 1. 我们要做的产品
 
-**一个多 Agent 工作台：把职责明确、可配置、可测试的 Agent 组合成 SOP，最终由主 Agent 根据一句话需求生成配置与流程草稿。**
+**一个多 Agent 工作台：把职责明确、可配置、可测试的 Agent 组合成 Workflow，由主 Agent 通过多轮对话协助设计 Agent 与流程草稿。**
 
 用户最终可以说：
 
@@ -16,9 +22,9 @@
 flowchart LR
     A[创建与配置 Agent] --> B[独立试跑与发布版本]
     B --> C[手动连接多个 Agent]
-    C --> D[SOP 综合测试与发布]
-    D --> E[一句话生成流程草稿]
-    E --> F[主 Agent 提议创建和配置 Agent]
+    C --> D[Workflow 综合测试与发布]
+    D --> E[多轮对话设计流程草稿]
+    E --> F[复用已有 Agent 或补齐并验证新角色]
 ```
 
 这是产品推进顺序。手动编排已有基础实现，后续工作应复用它；不能把图中的每一步都理解为从零开发。
@@ -27,38 +33,61 @@ flowchart LR
 
 | 决策 | 开发时怎样执行 |
 | --- | --- |
-| 先把单 Agent 做可靠，再做组合和自动编排 | 每个 Agent 先独立试跑，再纳入 SOP 综合验收 |
-| 保留核心功能，持续精简 | 保留 Agent、对话、技能与 SOP；不恢复历史 PRD、OpenSpec 流程和无用包装层 |
+| 先把单 Agent 做可靠，再做组合和自动编排 | 每个 Agent 先独立试跑，再纳入 Workflow 综合验收 |
+| 保留核心功能，持续精简 | 保留 Agent、对话、技能与 Workflow；不恢复历史 PRD、OpenSpec 流程和无用包装层 |
 | 复用 Mastra 的框架能力 | 模型协议、Agent 推理与工具循环、MCP、Workflow、Memory 使用框架；Orbit 管配置、权限、版本和产品体验 |
 | 模型配置集中复用 | Mastra 供应商接入方式、模型 ID、地址和密钥在模型配置中管理；Agent 保存连接引用 |
 | 配置界面清楚分层 | 常用配置直接展示，权限和输出等高级配置按用途收拢；不将所有字段堆在同一层 |
 | 先理清依赖，再做功能回归 | Web → BFF → Runtime Ports → Mastra；共享契约放 packages，框架细节留在 Agent 适配层 |
 | 保持小步交付 | 一个明确目标 → 实现与回归 → 人工验收；不为开发路线额外引入繁重流程 |
 
-**建议继续采用的设计方向：主 Agent 先在规划阶段生成可检查的草稿，运行阶段执行固定版本的流程。** 这承接此前讨论，但自然语言编排尚未实现。运行时自由派发、动态 handoff 留到后续单独验证。
+**当前设计方向：主 Agent 在规划阶段通过多轮对话生成可检查的草稿，运行阶段执行固定版本的流程。** 本地设计与落地闭环已经实现；运行时自由派发、动态 handoff 留到后续单独验证。
 
 ## 3. 当前到了哪里
 
 | 领域 | 当前实现 | 仍需推进 |
 | --- | --- | --- |
-| Agent 卡片 | 创建、编辑；职责、模型、工具白名单、技能与输出配置 | 用实际任务确认配置行为，积累可重复的验收用例 |
+| Agent 卡片 | 手动创建与多轮 AI 调整；职责、偏好、模型、工具白名单、技能与输出配置已验收 | 已收敛；按缺陷和具体需求维护 |
 | 独立试跑 | 测已保存草稿或发布版本；配置身份、历史记录、取消、错误与结构化结果展示 | 批量用例、质量评估与版本对比，按实际需求逐步补齐 |
-| 版本 | 从保存的配置生成不可变版本；SOP 可绑定固定版本 | 验证改草稿、改模型连接后，既有 SOP 仍使用原绑定 |
+| 版本 | 不可变版本、配置哈希、连接修订与 Workflow 固定引用已验收 | 公共配置或运行链路变化时保持版本隔离回归 |
 | 模型 | Mastra 注册表动态接入目录、搜索与通用 OpenAI 兼容；连接增改、软删除与恢复 | 针对可用账户做真实调用验证；协议支持不等于账户、额度和工具能力可用 |
 | 产品 CLI 与 Web | 共用 BFF 产品 API 和 Mastra 执行路径 | 每次调整公共 Runtime 时继续做交叉回归 |
-| 手动 SOP | Agent 节点、输入绑定、图校验、运行、节点事件、暂停与恢复等基础 | 让用户容易连接、排查并重复验证多个不同 Agent |
+| 手动 Workflow | 串行、条件、collect 并行、节点输入输出与运行追踪已完成本地及 DeepSeek 验收 | 持续改善组合、排错与复杂流程性能 |
 | 多 Agent 协作 | 串行、条件、异构并行及复杂嵌套已完成真实 DeepSeek 业务验收，取消与审批暂停后的重启恢复均通过 | 其他供应商云端业务验证；活动请求崩溃后的续跑不在本轮承诺范围 |
 | 异构并行 | collect Parallel/Merge 已开放，支持并发限制、结果汇总及父取消；`parallelFailFast` 仍关闭 | 框架活动 sibling 取消缺口解决后再评估 fail-fast |
-| 一句话编排 | 本次未找到完整生成、诊断回灌和落草稿的产品入口 | 在手动协作闭环稳定后建设 |
-| SaaS | 已有身份入口、个人配置隔离，以及 SOP / AgentVersion 租户存储基础 | 核心业务 API 尚未开放完整 SaaS 能力，不能视为多租户工作台已完成 |
+| AI 协作设计 | 多轮对话、受控工具、诊断回灌、角色复用/补齐及可编辑 Workflow 草稿已实现 | 深化复杂任务设计质量、数据交接和组合验收 |
+| SaaS | 已有身份入口、个人配置隔离，以及 Workflow / AgentVersion 租户存储基础 | 核心业务 API 尚未开放完整 SaaS 能力，不能视为多租户工作台已完成 |
 
 旧讨论中的“Agent 运行字段全部硬编码”“没有发布入口”等结论已过时。现在模型、工具权限和输出格式来自 Agent 配置，发布与试跑也已有入口，不应重复建设。
 
 ## 4. 接下来按这个顺序推进
 
-### 阶段 A：完成单 Agent 的业务验收
+### 阶段 A：单 Agent（已收敛，进入维护）
 
-**目标：用户填的配置，确实决定 Agent 的行为。** 当前重点是验证和补缺陷。
+**验收目标已达成：用户填的配置，确实决定 Agent 的行为。** 本阶段包括业务 Agent 的配置与独立运行，以及帮助用户配置 Agent 的助手。下述能力作为后续开发的稳定基线。
+
+- [x] 配置：手动创建、编辑与删除；职责、回答偏好、模型连接、技能、工具权限和输出格式。
+- [x] AI 调整：多轮讨论、定向修改、人工编辑、字段来源、修改对比与撤销；保存到卡片后实际生效。
+- [x] 助手运行：有预算的 Memory / Context、可恢复 Session、受控工具、身份与 Skill 版本、取消及明确的失败状态。
+- [x] 验证与交付：独立试跑、输入与配置追溯、真实结果、发布固定版本和 Workflow 引用；配置变化后不沿用旧验证结论。
+
+**维护边界：** 新需求进入后续迭代，不继续向本阶段追加功能。全供应商云端验收、批量质量评估、业务 Agent 长期记忆策略、生产压力测试、运行时自主 handoff 和 SaaS 开放分别评估；配置助手的设计记忆不代表所有业务 Agent 共享或具备长期记忆。
+
+**最近复验：** `deepseek-flash` 真实 HTTP 验证翻译、行动项提取两类 Agent 的多轮创建、只改偏好、保存和独立试跑；浏览器验证创建至译文展示。详细证据与已修复问题见 [验证记录](agent-builder-memory.md#验证)。云模型结论限于实际测试的连接和场景。
+
+公共配置、模型解析或 Runtime 改动后，执行以下维护回归；模型输出的语言质量与风格还需真实任务检查：
+
+```bash
+pnpm build
+pnpm --filter agent-runtime test:single-agent
+pnpm --filter agent-bff --filter agent-web-console test
+pnpm check:workflow-boundaries
+pnpm check:structure
+```
+
+Runtime 专项包含配置助手、上下文、来源、运行控制、模型协议、工具权限、Memory 适配与固定配置执行；BFF / Web 使用各自全套回归覆盖保存、版本、试跑及页面状态。上述命令默认不调用云模型，真实云端命令与隔离方式见验证记录。以下保留原业务验收证据。
+
+**收敛验证（2026-12-07）：** 全仓构建通过；单 Agent 专项 101、BFF 312、Web 289 项通过，共 702 项，BFF 另有 6 项需显式外部环境的测试跳过；结构、依赖边界与 diff 检查通过。未发现单 Agent 本地配置闭环的阻塞项。真实模型及浏览器结果沿用紧邻本次收敛的追加验收，没有重复调用付费模型。
 
 用同一条“翻译 → 审校 → 报告”案例，分别建立三个职责不同的 Agent。先使用默认文本输出；需要字段交接时再设置高级输出格式，避免一开始增加操作负担。
 
@@ -87,7 +116,7 @@ flowchart LR
 
 本轮验证通过：`pnpm build`；Web 190 项、BFF 104 项、Agent 575 项、workflow-core 54 项；`pnpm check:structure`、`pnpm check:workflow-boundaries` 和 `git diff --check`。BFF controller 测试在清理连接后又单独通过。阶段 A 本地模式暂无阻塞项；多模型全供应商真实质量与多租户业务开放不属于本轮完成范围。
 
-### 阶段 B：打通手动多 Agent SOP 的真实闭环
+### 阶段 B：打通手动多 Agent Workflow 的真实闭环
 
 **目标：用户可以把已验证的 Agent 接起来，清楚看到交接和失败位置。**
 
@@ -110,16 +139,16 @@ flowchart LR
 - [x] 检查结构化字段选择与发布校验；字段写错时尽量在运行前指出。
 - [x] 将某个 Agent 改为不符合输出格式，确认失败定位到该节点且下游行为明确。
 - [x] 验证父流程取消会传播到活动 Agent，刷新后能继续查看运行结果。
-- [x] SOP 发布后修改 Agent 草稿，确认流程仍绑定原版本。
+- [x] Workflow 发布后修改 Agent 草稿，确认流程仍绑定原版本。
 
-**完成标准：** 从 UI 创建并运行一个三 Agent SOP，成功和失败路径都能解释；本地模拟回归与真实模型验收分开记录。
+**完成标准：** 从 UI 创建并运行一个三 Agent Workflow，成功和失败路径都能解释；本地模拟回归与真实模型验收分开记录。
 
 **本轮验收记录（2026-11-27）：** 在隔离本地工作区使用已配置的 `deepseek-flash` 连接，未修改用户原始 Agent、模型配置和运行数据。画布手动创建 5 节点流程（开始 → 翻译 v1 → 审校 v1 → 报告 v1 → 结束），并通过变量选择器绑定 `报告.translation = 翻译.result.text`、`报告.review = 审校.result.text`。
 
 | 验收路径 | 证据 | 运行 ID |
 | --- | --- | --- |
 | 真实成功 | DeepSeek 三 Agent 串行运行；报告 Trace 同时显示译文和审校输入、固定版本、输出及耗时 | `ae7c25ad-e785-4a45-91cc-3c3543056fcc` |
-| 发布版固定 | 发布 SOP v1 后修改翻译 Agent 草稿，生产运行仍使用 AgentVersion `5294ae58-3471-4844-aa79-0ad2115fbf2a` | `ae7c25ad-e785-4a45-91cc-3c3543056fcc` |
+| 发布版固定 | 发布 Workflow v1 后修改翻译 Agent 草稿，生产运行仍使用 AgentVersion `5294ae58-3471-4844-aa79-0ad2115fbf2a` | `ae7c25ad-e785-4a45-91cc-3c3543056fcc` |
 | 输出失败 | 审校 v3 故意返回错误字段，审校节点显示 `WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID`，报告和结束节点跳过，界面可展开字段诊断 | `60265c9e-c4bc-479a-a63b-dc0d6bf03371` |
 | 父取消 | 真实 DeepSeek 运行取消后，父节点、下游节点和 Agent child run 都收敛为 `cancelled`；刷新后历史仍可选择 | `1f116b0c-55ee-467d-8f29-6c9417cdbc37` |
 
@@ -154,56 +183,43 @@ flowchart LR
 
 **本轮继续完成（2026-11-29，待用户验收）：**
 
-- Agent 高级输出配置新增「兼容模式 / Mastra 结构化输出」，旧配置默认兼容；设置随不可变 AgentVersion 和独立试跑身份固定，SOP 使用版本设置，不从节点或草稿另行覆盖。
+- Agent 高级输出配置新增「兼容模式 / Mastra 结构化输出」，旧配置默认兼容；设置随不可变 AgentVersion 和独立试跑身份固定，Workflow 使用版本设置，不从节点或草稿另行覆盖。
 - 使用 Mastra 内置 `structuredOutput`、`toStandardSchema` 和最终 `object`，无需自建供应商 Adapter、JSON 修复器或二次整理 Agent；错误显式失败，不自动补发降级请求。框架按各供应商执行格式约束，Orbit 保留最终 Schema 校验和原节点重试策略。
 - 完成 5 种协议的生成/流式回归，覆盖工具循环、无效结果、格式拒绝、取消后恢复、模式交替隔离，以及结构化 Agent 的串行、条件、混合并行与重试；58 项交叉测试通过。全仓构建、1,057 项测试与结构/依赖边界检查通过。
 - 运行展示 CR 已修复：运行定义保存与只读预览、实例/attempt Trace、并行父状态、表单保留、主题对比度。完整 Web/BFF/Agent 服务加本地供应商端点验证配置保存、固定版本隔离、成功、失败和恢复；未使用付费云模型。
 
 **真实模型补验（2026-11-29）：** 使用当前 `deepseek-flash` 账户，显式 DeepSeek 原生连接的独立翻译、三 Agent 发布版串行、条件 true/false、三 Agent 并行审查与汇总通过。真实结果准确指出 120→12 和遗漏的 12%。现有 OpenAI 兼容连接默认 prompt 模式可用，但结构化模式下的 `json_schema` 被上游拒绝；不能将原生连接的通过结论套到原连接。原连接未改动；后续已将 Mastra 动态供应商目录接入 UI，并通过新配置路径真实复验。细节与 run ID 见 [真实验收记录](multi-agent-qa.md)。
 
-**手动 SOP 收尾（2026-11-30）：** 11 类复杂真实场景最终全部通过，包括两层 Iteration/Parallel、Loop 两轮、并行内条件与修订、部分失败和超时汇总、固定 Subworkflow、活动父子取消、人工拒绝，以及审批暂停后 SIGKILL Agent / 重启 BFF 后恢复且不重放。修复循环与子流程生命周期、共享 JSON 运行映射写入丢失，以及本地人工审批无法发布；页面复查不再显示悬挂循环实例。详细运行 ID、初次失败和回归见 [复杂真实验收](multi-agent-qa.md)。
+**手动 Workflow 收尾（2026-11-30）：** 11 类复杂真实场景最终全部通过，包括两层 Iteration/Parallel、Loop 两轮、并行内条件与修订、部分失败和超时汇总、固定 Subworkflow、活动父子取消、人工拒绝，以及审批暂停后 SIGKILL Agent / 重启 BFF 后恢复且不重放。修复循环与子流程生命周期、共享 JSON 运行映射写入丢失，以及本地人工审批无法发布；页面复查不再显示悬挂循环实例。详细运行 ID、初次失败和回归见 [复杂真实验收](multi-agent-qa.md)。
 
-**下一步：** 可以进入阶段 D 的一句话生成 SOP 草稿。token 用量聚合保留为独立改进，缺失字段显示未知。fail-fast、活动模型请求崩溃后的自动续跑、多进程共享运行目录及 SaaS 业务开放不纳入手动核心闭环的通过结论。
+**后续进度：** 阶段 D/E 已改为多轮协作设计并完成本地验收。token 用量聚合保留为独立改进，缺失字段显示未知。fail-fast、活动模型请求崩溃后的自动续跑、多进程共享运行目录及 SaaS 业务开放不纳入手动核心闭环的通过结论。
 
-### 阶段 D：一句话生成 SOP 草稿
+### 阶段 D：多轮对话设计 Workflow 草稿（本地闭环已完成）
 
-**目标：主 Agent 把需求转换成用户能检查和编辑的流程。**
+通过独立对话入口逐轮确认需求；优先检索已有 Agent 固定版本，缺少角色时提出配置，使用受控工具更新设计。组件契约按需读取，正式图校验的 diagnostics 回传模型自修复，成功后再由用户生成可编辑草稿。
 
-```mermaid
-flowchart TD
-    U[用户需求] --> C[读取可用 AgentVersion 与节点能力]
-    C --> G[生成候选流程]
-    G --> V[现有契约与图校验]
-    V -->|通过| D[保存为新草稿并展示]
-    V -->|失败且未超过次数上限| R[将 diagnostics 回传模型]
-    R --> G
-    V -->|修复次数耗尽| X[显示失败原因与候选内容]
-    D --> H[用户检查、试跑、发布]
-```
+- [x] 不向模型传 API Key；组件、模型、Skill 与 Agent 版本来自真实目录。
+- [x] 多轮设计角色、步骤、连线、输入与输出；保留未确认问题和当前方案。
+- [x] 有预算的诊断回灌，失败不提交候选或冒充可运行流程。
+- [x] 生成新草稿，保留既有画布修改；支持串行、条件与 collect 并行。
+- [x] 展示角色来源、独立验证输出和步骤，生成后进入原有画布精调。
 
-首版范围：复用已有 Agent 发布版本；先支持 start、agent、end，再按需要加 condition。候选数据经受控转换落为标准 WorkflowDraft，所有引用和图结构都必须经过现有校验。
+### 阶段 E：补齐 Agent 并验证后组合（本地闭环已完成）
 
-- [ ] 只向主 Agent 提供可访问的配置摘要、节点规范与版本信息，不传 API Key。
-- [ ] 生成节点、连线和输入映射；缺失必要能力时明确指出，不能编造 AgentVersion ID。
-- [ ] 有限次诊断回灌；失败必须可见，候选内容不能标成可运行流程。
-- [ ] 默认创建新草稿，不覆盖既有流程，不自动发布或调用业务工具。
-- [ ] 给用户展示选择这些 Agent 的理由、待补配置和验证结果。
+- [x] 新角色配置名称、说明、职责、偏好、真实模型和已安装 Skill；工具默认不授权，使用内置文本输出契约。
+- [x] 创建角色草稿后独立试跑，检查真实终态、精确配置哈希和测试输入。
+- [x] 测试通过后固定不可变版本；配置变化、失败、未完成测试不能绕过检查。
+- [x] 用正式 Workflow 校验、试跑和发布能力承接生成结果，不自动发布或运行用户工作流。
 
-**完成标准：** 针对一组固定需求，生成的流程能通过校验、可在画布修改、可试跑；失败场景也可理解。
+2026-12-06 验收：本地真实 Mastra/SDK/SQLite 覆盖串行、异构并行、条件分支、固定版本、失败恢复、保存中断和越权；浏览器覆盖桌面、738px 窄屏、流程落地、画布打开及未保存保护。`deepseek-flash` 云模型通过三轮对话设计、定向改名、两个角色独立试跑和最终 Workflow 综合运行，保留数字 120。细化清单见 [配置助手路线](agent-builder-roadmap.md)，实现与预算见 [Memory / Context](agent-builder-memory.md)。
 
-### 阶段 E：主 Agent 帮助创建和配置 Agent
-
-**目标：目录缺少合适 Agent 时，主 Agent 能提议并生成 Agent 草稿，再组合成 SOP。**
-
-扩展阶段 D：输出职责、建议模型引用、最小工具权限、技能建议和输出契约；先让用户审阅草稿，完成独立试跑与发布，再将固定版本绑定进 SOP。凭据由用户通过现有模型配置入口提供。
-
-**完成标准：** 从一句话需求走到 Agent 草稿、独立测试、版本和 SOP 草稿的可追溯闭环；用户能调整每一步。运行时自主 handoff、动态创建子任务与长期团队协作另立后续目标，不直接混入首版自动编排。
+本次完成本地可检查的协作设计闭环；运行期自主 handoff、动态团队、fail-fast、多进程恢复与 SaaS 开放按独立路线推进。
 
 ## 5. SaaS 上线支线：与产品闭环分开验收
 
 仓库最近新增的身份与租户改造属于上线基础。它不改变多 Agent 工作台的目标，但决定哪些能力可以向外部用户开放。
 
-当前 SaaS 模式仅开放已隔离的身份与个人配置接口；其余业务接口仍受门禁限制。SOP 和 AgentVersion 的存储隔离完成，不代表对应 API 与执行链已经全程隔离。
+当前 SaaS 模式仅开放已隔离的身份与个人配置接口；其余业务接口仍受门禁限制。Workflow 和 AgentVersion 的存储隔离完成，不代表对应 API 与执行链已经全程隔离。
 
 后续按依赖推进：AgentProfile 与 WorkflowRun 归属 → 跨存储引用 → Runtime / Memory / SSE / 审计归属 → 模型凭据、工具工作目录及技能资源隔离。每个领域验证越权访问后，再逐项开放 API；细节以 [SaaS 身份说明](saas-identity.md) 为准。
 
@@ -218,13 +234,13 @@ flowchart TD
 | Agent 快照、发布与独立试跑 | [AgentVersionService](../apps/bff/src/agents/agent-version.service.ts)、[AgentWorkbenchService](../apps/bff/src/agents/agent-workbench.service.ts) |
 | 共享 Agent 配置和输出契约 | [agent-configuration.ts](../packages/workflow-core/src/contracts/agent-configuration.ts) |
 | 模型连接与 Mastra 解析 | [mastra/models](../apps/agent-cli/src/mastra/models/)、[ModelConnectionStore](../apps/agent-cli/src/services/model-connection-store.ts) |
-| SOP 编辑与绑定交互 | [SOP 功能目录](../apps/web-console/src/features/sop/) |
+| Workflow 编辑与绑定交互 | [Workflow 功能目录](../apps/web-console/src/features/workflow/) |
 | Agent 节点执行及输出校验 | [agent-node-executor.ts](../apps/agent-cli/src/mastra/workflows/agent-node-executor.ts) |
-| 图发布校验与导入预览 | [publish.ts](../packages/workflow-core/src/validation/publish.ts)、[SOP 服务目录](../apps/bff/src/sops/) |
+| 图发布校验与导入预览 | [publish.ts](../packages/workflow-core/src/validation/publish.ts)、[Workflow 服务目录](../apps/bff/src/workflows/) |
 | 单 Agent 与三 Agent 组合回归 | [agent-workbench-runtime.test.ts](../apps/agent-cli/test/smoke/agent-workbench-runtime.test.ts) |
 | 产品 CLI 与模型协议回归 | [workflow-runs-api.test.ts](../apps/bff/test/smoke/workflow-runs-api.test.ts)、[multi-model-runtime.test.ts](../apps/agent-cli/test/smoke/multi-model-runtime.test.ts) |
 
-自动编排未来的业务入口应归 BFF 的 SOP 领域；生成请求与结果契约复用共享包，模型执行留在 Runtime / Mastra 边界。出现真实复杂度再拆文件，不先铺空目录。
+自动编排未来的业务入口应归 BFF 的 Workflow 领域；生成请求与结果契约复用共享包，模型执行留在 Runtime / Mastra 边界。出现真实复杂度再拆文件，不先铺空目录。
 
 ## 7. 每轮开发的完成条件
 

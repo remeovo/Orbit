@@ -1,3 +1,7 @@
+import { Agent } from "@mastra/core/agent";
+import { resolveMastraModel } from "../mastra/models/model-resolver.js";
+import { AgentSpaceExecutionService } from "../services/agent-space/agent-space-execution.js";
+import { CsvSandbox } from "../services/agent-space/csv-sandbox.js";
 import { createRuntimeGateway, type RuntimeGateway } from "@orbit/runtime-contracts";
 import type { AgentVersion } from "@orbit/workflow-core";
 import type { AgentAppRuntimeDeps } from "./app-runtime.js";
@@ -35,7 +39,7 @@ const MASTRA_RUNTIME_VERSION = "1.52.1";
 export async function createMastraAgentService(
   deps: Pick<AgentAppRuntimeDeps, "toolService" | "modelPolicyService" | "model" | "promptSource">,
   host: AgentHost,
-  options: { organizationModels?: MastraWorkflowAgentResolver & Partial<OrganizationTextGenerator>; recoverOrganizationWorkflows?: boolean } = {},
+  options: { localSpace?: boolean; organizationModels?: MastraWorkflowAgentResolver & Partial<OrganizationTextGenerator>; recoverOrganizationWorkflows?: boolean } = {},
 ): Promise<AgentService> {
   const organizationModels = options.organizationModels ?? createOrganizationModelResolver();
   const modelCatalog = new ModelCatalog();
@@ -48,6 +52,22 @@ export async function createMastraAgentService(
     const token = resolveAgentServiceToken(); const baseURL = process.env.MODEL_CONTROL_BASE_URL;
     if (!token || !baseURL || !organizationModels?.generateText) throw new Error("Organization chat requires organization model and control configuration");
     organizationChat = new OrganizationChatService({ memory, access: new SessionAccessClient(baseURL, token), models: { generateText: (input) => organizationModels.generateText!(input) } });
+  }
+  let agentSpace: AgentSpaceExecutionService | undefined;
+  const image = process.env.ORBIT_AGENT_SPACE_IMAGE_ID;
+  if (image || organizationModels?.generateText) {
+    const localModels: OrganizationTextGenerator | undefined = image && options.localSpace ? {
+      async generateText(input) {
+        const { model, providerOptions } = await resolveMastraModel(input.reference, modelCatalog);
+        const agent = new Agent({ id: input.runId, name: "Workspace CSV", instructions: input.instructions ?? "", model, tools: {}, maxRetries: 0 });
+        const response = await agent.generate(input.messages.map(message => message.content).join("\n"), { abortSignal: input.signal, maxSteps: 1, providerOptions, modelSettings: { maxOutputTokens: 512, maxRetries: 0 } });
+        return { text: response.text };
+      },
+    } : undefined;
+    if (!localModels && !organizationModels?.generateText) throw new Error("Agent space requires organization model runtime");
+    agentSpace = new AgentSpaceExecutionService(organizationModels?.generateText ? { generateText: input => organizationModels.generateText!(input) } : undefined,
+      image ? new CsvSandbox(image, process.env.ORBIT_AGENT_SPACE_OCI_RUNTIME ?? "runsc", shared.paths.root) : undefined, localModels);
+    await agentSpace.recover();
   }
   const productTools = new ToolServiceExecutionPort(deps.toolService, memory);
   const tools = new MastraToolExecutionAdapter(productTools);
@@ -97,6 +117,7 @@ export async function createMastraAgentService(
   const gateway: RuntimeGateway = createRuntimeGateway({ agent, workflow, tools, memory });
   return new AgentService(deps, host, {
     organizationChat,
+    agentSpace,
     runtimeGateway: gateway,
     runtimeInfo: async () => ({
       mode: "mastra-only",

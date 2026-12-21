@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { OrganizationOperationsService } from "../../../src/identity/organization-operations.service.js";
 import { runWithOrganizationAuthorization } from "../../../src/identity/organization-authorization.js";
 import { verifiedIdentityFromClaims } from "../../../src/identity/organization-claims.js";
@@ -9,7 +9,7 @@ import { OrganizationSkillsRepository } from "../../../src/skills/organization-s
 import { SqliteAgentVersionRepository } from "../../../src/agents/sqlite-agent-version.repository.js";
 import { OrganizationSkillsService } from "../../../src/skills/organization-skills.service.js";
 
-const databases: SopDatabase[] = [];
+const databases: WorkflowDatabase[] = [];
 afterEach(() => databases.splice(0).forEach((db) => db.onModuleDestroy()));
 const as = <T>(roles: string[], operation: () => T, tenant = "alpha") => runWithOrganizationAuthorization(verifiedIdentityFromClaims({
   iss: "https://id.example", sub: "alice", organization: { org: { id: tenant } }, orbit_org_roles: { [tenant]: roles },
@@ -17,7 +17,7 @@ const as = <T>(roles: string[], operation: () => T, tenant = "alpha") => runWith
 const pkg = { files: [{ path: "SKILL.md", content: "---\nname: guide\ndescription: Guide\n---\nBe clear." },
   { path: "skill.json", content: JSON.stringify({ id: "guide", name: "Guide", version: "1.0.0" }) }] };
 function fixture() {
-  const db = new SopDatabase({ sopDatabasePath: ":memory:", requireTenantContext: true }); databases.push(db);
+  const db = new WorkflowDatabase({ workflowDatabasePath: ":memory:", requireTenantContext: true }); databases.push(db);
   const repository = new OrganizationSkillsRepository(db);
   const service = new OrganizationSkillsService(repository, new OrganizationOperationsService(db), true, new OrganizationSkillLifecycleRepository(db, repository));
   return { db, repository, service };

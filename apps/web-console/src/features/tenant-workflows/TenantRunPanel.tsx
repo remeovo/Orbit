@@ -4,7 +4,7 @@ import type { BrowserIdentitySession, BrowserWorkflowRun } from "@orbit/runtime-
 import { isTerminalWorkflowRunStatus } from "@orbit/workflow-core";
 import { cancelWorkflowRun, createWorkflowRunEventStream, resumeWorkflowRun } from "../../api/workflows";
 import { fetchOrganizationRun } from "./tenant-workflow-api";
-import { SopRunInterruptCard, type SopRunInterruptDecision } from "../sop/runs/components/SopRunInterruptCard";
+import { WorkflowRunInterruptCard, type WorkflowRunInterruptDecision } from "../workflow/runs/components/WorkflowRunInterruptCard";
 import { ApiRequestError } from "../../api/client";
 import { getErrorMessage } from "../../lib/errors/error-factory";
 
@@ -70,7 +70,7 @@ export function TenantRunPanel({ runId, session, onSessionInvalid }: { runId: st
       <p className="tenant-status">{labels[run.status]}</p>
       {session.permissions.includes("workflow.cancel") && run.status !== "queued" && !isTerminalWorkflowRunStatus(run.status) ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => void perform(() => cancelWorkflowRun(runId, session))}>取消运行</Button> : null}
       {run.status === "waiting" && !canApprove ? <p>等待另一位具备审批权限的成员处理。发起人不能审批自己的运行。</p> : null}
-      {canApprove ? <SopRunInterruptCard run={run} decisionPending={busy} onResume={(decision: SopRunInterruptDecision) => void perform(() => resumeWorkflowRun(runId, decision, session))} /> : null}
+      {canApprove ? <WorkflowRunInterruptCard run={run} decisionPending={busy} onResume={(decision: WorkflowRunInterruptDecision) => void perform(() => resumeWorkflowRun(runId, decision, session))} /> : null}
       {run.error ? <p role="alert">{run.error.message}</p> : null}
       {run.output ? <pre aria-label="运行输出">{JSON.stringify(run.output, null, 2)}</pre> : null}
     </> : !error ? <p role="status">正在读取运行…</p> : null}

@@ -13,7 +13,7 @@ import { OrganizationAgentsController } from "../agents/organization-agents.cont
 import { OrganizationAgentsService } from "../agents/organization-agents.service.js";
 import { AgentProfileRepository } from "../agents/agent-profile.repository.js";
 import { OrganizationSkillsService } from "../skills/organization-skills.service.js";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 
 /** 产品授权与聊天 Runtime 的独立装配，所有依赖显式声明。 */
 @Module({})
@@ -21,8 +21,8 @@ export class OrganizationSessionsModule {
   static register(options: { database: DynamicModule; versions: DynamicModule; runtime: DynamicModule; store: DynamicModule; skills: DynamicModule; cleanupEnabled?: boolean }): DynamicModule {
     return { module: OrganizationSessionsModule, imports: [options.skills, options.store, options.database, options.versions, options.runtime, OrganizationAuthorizationModule.register(options.database)],
       controllers: [OrganizationSessionsController, OrganizationAgentsController], providers: [OrganizationSessionsRepository, OrganizationModelConnectionsRepository, AgentProfileRepository, {
-        provide: OrganizationAgentsService, inject: [AgentProfileRepository, AGENT_VERSION_REPOSITORY, OrganizationOperationsService, OrganizationModelConnectionsRepository, SopDatabase, OrganizationSkillsService],
-        useFactory: (profiles: AgentProfileRepository, versions: AgentVersionRepository, operations: OrganizationOperationsService, models: OrganizationModelConnectionsRepository, storage: SopDatabase, skills: OrganizationSkillsService) => new OrganizationAgentsService(profiles, versions, operations, models, storage, skills),
+        provide: OrganizationAgentsService, inject: [AgentProfileRepository, AGENT_VERSION_REPOSITORY, OrganizationOperationsService, OrganizationModelConnectionsRepository, WorkflowDatabase, OrganizationSkillsService],
+        useFactory: (profiles: AgentProfileRepository, versions: AgentVersionRepository, operations: OrganizationOperationsService, models: OrganizationModelConnectionsRepository, storage: WorkflowDatabase, skills: OrganizationSkillsService) => new OrganizationAgentsService(profiles, versions, operations, models, storage, skills),
       }, {
         provide: OrganizationSessionsService, inject: [OrganizationSessionsRepository, OrganizationOperationsService, AGENT_VERSION_REPOSITORY, OrganizationModelConnectionsRepository, OrganizationSkillsService],
         useFactory: (sessions: OrganizationSessionsRepository, operations: OrganizationOperationsService, versions: AgentVersionRepository, models: OrganizationModelConnectionsRepository, skills: OrganizationSkillsService) => new OrganizationSessionsService(sessions, operations, versions, models, skills),

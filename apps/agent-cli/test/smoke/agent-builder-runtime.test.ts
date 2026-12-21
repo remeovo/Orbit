@@ -21,16 +21,36 @@ for (const protocol of ["openai-compatible", "openai", "anthropic", "google", "d
     const input: AgentBuilderTurnInput = { sessionId: randomUUID(), turnId: randomUUID(), modelId: "fixture/test-model", message: "改名和偏好", history: [{ id: "m1", role: "user", content: "只做英文译中文", at: 1 }, { id: "m2", role: "assistant", content: "请说明偏好", at: 2 }], plan: { name: "翻译", description: "翻译文档", systemPrompt: "只翻译，不解释。", preferences: "", modelId: "fixture/test-model", skillIds: [] }, catalog: { models: [{ reference: "fixture/test-model", name: "QA" }], skills: [] } };
     const events: AgentBuilderEvent[] = [];
     try {
-      const result = await adapter.turn(input, event => events.push(event), new AbortController().signal);
+      const profile = adapter.profile();
+      expect(provider.requests).toHaveLength(0);
+      for (const blocked of [
+        { ...input, requireProfileReview: true },
+        { ...input, expectedProfile: { ...profile, skill: { ...profile.skill, contentHash: "a".repeat(64) } } },
+        { ...input, expectedProfile: { ...profile, identity: { ...profile.identity, version: "9.9.9" } } },
+      ]) {
+        const blockedEvents: AgentBuilderEvent[] = [];
+        await expect(adapter.turn(blocked, event => blockedEvents.push(event), new AbortController().signal)).rejects.toMatchObject({ code: "BUILDER_PROFILE_CHANGED" });
+        expect(blockedEvents).toEqual([{ type: "profile", profile }]);
+        expect(provider.requests).toHaveLength(0); expect(Object.keys(mastra.listAgents())).toHaveLength(0);
+      }
+      const result = await adapter.turn({ ...input, expectedProfile: profile }, event => events.push(event), new AbortController().signal);
       expect(result.plan).toEqual({ ...input.plan, name: "技术翻译", preferences: "简洁中文" });
       expect(result.text).toBe("配置完成 [REDACTED]");
       expect(events.filter(event => event.type === "text").map(event => event.delta).join("")).toBe(result.text);
-      expect(result.skillVersion).toBe("agent-authoring@1.0.0");
+      expect(result.operations).toHaveLength(1);
+      expect(result.operations[0]!.call).toMatchObject({ turnId: input.turnId, callId: expect.any(String), index: 1, effect: "candidate", durationMs: expect.any(Number) });
+      expect(result.operations[0]!.call!.finishedAt - result.operations[0]!.call!.startedAt).toBe(result.operations[0]!.call!.durationMs);
+      expect(events[0]).toEqual({ type: "profile", profile: adapter.profile() });
+      expect(result.profile).toEqual(adapter.profile());
+      expect(result.skillVersion).toBe("agent-authoring@1.3.2");
       expect(Object.keys(mastra.listAgents())).toHaveLength(0);
       expect(deleteThread).toHaveBeenCalledWith(`builder:${input.sessionId}:${input.turnId}`);
       expect(events.some(event => event.type === "operation" && event.operation.fields.includes("name"))).toBe(true);
       expect(provider.requests).toHaveLength(2);
+      expect(result.progress).toMatchObject({ generation: { calls: 2, completedCalls: 2, knownUsageCalls: 2, inputTokens: 16, outputTokens: 8 }, summary: { calls: 0, completedCalls: 0, knownUsageCalls: 0 } });
+      expect(events.filter(event => event.type === "progress").at(-1)).toMatchObject({ progress: result.progress });
       const body = JSON.stringify(provider.requests[0]!.body);
+      expect(body).toContain("Orbit 配置助手");
       expect(body).toContain("只做英文译中文");expect(body).toContain("先理解，再修改");
       expect(body).toContain("update_agent_plan");expect(body).not.toContain("subagent_spawn");expect(body).not.toContain("bash");
       provider.state.hold = true;
@@ -59,6 +79,8 @@ for (const protocol of ["openai-compatible", "openai", "anthropic", "google", "d
       try {
         const rejected = await createAdapter(unauthorized.baseUrl).turn({ ...input, turnId: randomUUID() }, () => {}, new AbortController().signal);
         expect(rejected.plan).toEqual(input.plan);
+        expect(rejected.operations).toContainEqual(expect.objectContaining({ status: "failed", error: { code: "BUILDER_TOOL_REJECTED", message: expect.any(String) } }));
+        expect(JSON.stringify(rejected.operations)).not.toContain("injected");
         expect(rejected.operations.some(operation => operation.status === "succeeded" && operation.tool === "update_agent_plan")).toBe(false);
       } finally { await unauthorized.close(); }
       const oversized = await startModelProvider({ textOnly: true, text: () => "x".repeat(20_001) });

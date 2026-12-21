@@ -1,0 +1,186 @@
+.compact-console .workflow-free-canvas .workflow-node {
+  width: 216px;
+  min-height: 87px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 12px 15px;
+  background: var(--panel-bg);
+  box-shadow: 0 2px 5px color-mix(in srgb, var(--text-main) 3%, transparent);
+}
+.compact-console .workflow-free-canvas .workflow-node.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.compact-console .workflow-free-canvas .workflow-node-h {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--text-muted);
+  gap: 7px;
+}
+.compact-console .workflow-free-canvas .workflow-node-h svg {
+  width: 23px;
+  height: 23px;
+  padding: 4px;
+  background: var(--surface-hover);
+  border-radius: 4px;
+}
+.compact-console .workflow-free-canvas .workflow-node-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-main);
+  margin-top: 8px;
+  padding-right: 12px;
+}
+.compact-console .workflow-free-canvas .workflow-node-tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--surface-hover);
+  color: var(--text-soft);
+  font-size: 10px;
+  border-radius: 3px;
+  padding: 2px 5px;
+}
+.compact-console .workflow-free-canvas .workflow-node-note {
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.compact-console .workflow-free-canvas .workflow-node-issue {
+  background: var(--danger);
+  color: var(--panel-bg);
+  box-shadow: none;
+}
+/* 端口几何只有一个中心；透明命中区不改变路由或箭头的边界坐标。 */
+.compact-console .workflow-free-canvas .workflow-h {
+  width: 1px;
+  height: 1px;
+  min-width: 1px;
+  min-height: 1px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+.compact-console .workflow-free-canvas .workflow-h::before {
+  content: "";
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+}
+.compact-console .workflow-free-canvas .workflow-h::after {
+  content: "";
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--panel-bg);
+  border-radius: 50%;
+  background: var(--text-muted);
+  pointer-events: none;
+}
+.compact-console .workflow-free-canvas .react-flow__node:hover .workflow-h,
+.compact-console .workflow-free-canvas .react-flow__node.selected .workflow-h,
+.compact-console .workflow-free-canvas:has(.react-flow__connection) .workflow-h {
+  opacity: 1;
+}
+.compact-console .workflow-free-canvas .workflow-h:hover,
+.compact-console .workflow-free-canvas .workflow-h.connectingfrom,
+.compact-console .workflow-free-canvas .workflow-h.connectingto {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.compact-console .workflow-free-canvas .workflow-h:hover::after,
+.compact-console .workflow-free-canvas .workflow-h.connectingto.valid::after {
+  background: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.compact-console .workflow-free-canvas .workflow-h.connectingto.invalid::after {
+  background: var(--danger);
+}
+.workflow-port-label {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+  font-size: 9px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.workflow-node:hover .workflow-port-label,
+.workflow-node.on .workflow-port-label {
+  opacity: 1;
+}
+.workflow-port-label--top {
+  transform: translate(-50%, 8px);
+}
+.workflow-port-label--bottom {
+  transform: translate(-50%, calc(-100% - 7px));
+}
+.workflow-port-label--left {
+  transform: translate(8px, -50%);
+}
+.workflow-port-label--right {
+  transform: translate(calc(-100% - 8px), -50%);
+}
+.compact-console
+  .workflow-free-canvas
+  .react-flow__edge.selected
+  .react-flow__edge-path {
+  stroke: var(--text-main);
+}
+.compact-console .workflow-free-canvas .workflow-edge-label {
+  background: var(--panel-bg-strong);
+  color: var(--text-soft);
+  border: 0;
+  border-radius: 3px;
+  box-shadow: none;
+  padding: 1px 4px;
+  font-size: 9px;
+  font-weight: 400;
+}
+.compact-console .workflow-free-canvas .workflow-connection-line {
+  animation: none;
+}
+.compact-console .workflow-free-canvas .workflow-connection-hint {
+  bottom: 88px;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  background: var(--panel-bg);
+  box-shadow: none;
+}
+.compact-console .workflow-free-canvas .workflow-align-line {
+  stroke: var(--accent);
+  filter: none;
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+.compact-console .workflow-free-canvas .workflow-align-lock {
+  fill: var(--panel-bg);
+  stroke: var(--accent);
+  stroke-width: 1;
+  filter: none;
+}
+.compact-console .workflow-free-canvas .react-flow__selection {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.compact-console .workflow-free-canvas .react-flow__minimap {
+  left: 16px;
+  right: auto;
+  bottom: 17px;
+  background: var(--panel-bg);
+  border-color: var(--border-strong);
+  border-radius: 5px;
+}

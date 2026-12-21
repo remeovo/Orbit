@@ -16,5 +16,10 @@ export function selectOrganization(tenantId: string, scope: OrganizationRequestS
   return requestJson("/api/auth/tenant", jsonRequest("POST", { tenantId }), scope);
 }
 
+/** 个人上下文由服务端按已验证账号派生。 */
+export function selectPersonalScope(scope: OrganizationRequestScope) {
+  return requestJson("/api/auth/tenant", jsonRequest("POST", { scope: "personal" }), scope);
+}
+
 /** 本地会话注销，服务端负责撤销旧 Cookie 及活动订阅。 */
 export function logoutIdentity(scope: OrganizationRequestScope) { return requestJson("/api/auth/logout", jsonRequest("POST", {}), scope); }

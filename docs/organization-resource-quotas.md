@@ -99,6 +99,6 @@ HTTP 限流拒绝不会每次都写审计，避免拒绝流量放大数据库；
 - [Runtime 回归](../apps/agent-cli/test/unit/mastra/adapters/workflow-runtime-adapter.test.ts)：启动准备失败撤销预留、取消订阅移除 listener、不影响运行。
 - [JSON 仓库回归](../apps/agent-cli/test/unit/mastra/storage/json-file-repository.test.ts)：读取故障不能缓存为空、损坏文件拒绝、首次创建与重新读取。
 - [真实 Agent 进程 smoke](../apps/bff/test/smoke/runtime-tenant-boundary.test.ts)：HTTP 429、waiting/重启容量、取消释放、HTTP 频率限制、SSE 满额与断线恢复，不调用收费模型。
-- [草稿审计回归](../apps/bff/test/unit/sops/sops-authorization.test.ts)：完整写入路径、可信操作人、脱敏、修订冲突、审计故障回滚。
+- [草稿审计回归](../apps/bff/test/unit/workflows/workflows-authorization.test.ts)：完整写入路径、可信操作人、脱敏、修订冲突、审计故障回滚。
 
 这些回归不替代真实 OIDC → BFF 业务 → Agent 的完整入口验收，也不替代生产容量测试。

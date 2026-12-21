@@ -32,8 +32,8 @@ import {
 import { AgentProxyService, type ProxyResult } from "../runtime-connection/agent-proxy.service.js";
 import { AGENT_VERSION_REPOSITORY } from "../agents/agent-version.repository.js";
 import { applyCommonHeaders, writeJson } from "../http/http-utils.js";
-import { SOPS_REPOSITORY, type SopsRepository } from "../sops/sops.repository.js";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WORKFLOWS_REPOSITORY, type WorkflowsRepository } from "../workflows/workflows.repository.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { WorkflowRunControlError } from "./workflow-runs.errors.js";
 import { WorkflowSseDecoder } from "./sse-decoder.js";
 import { WORKFLOW_RUNS_REPOSITORY, type WorkflowRunsRepository } from "./workflow-runs.types.js";
@@ -89,10 +89,10 @@ export class WorkflowRunsService {
 
   constructor(
     @Inject(AgentProxyService) private readonly agent: Pick<AgentProxyService, "startWorkflowRun" | "workflowRun" | "cancelWorkflowRun" | "resumeWorkflowRun" | "workflowEventStream">,
-    @Inject(SOPS_REPOSITORY) private readonly sops: Pick<SopsRepository, "getDraft" | "getVersion">,
+    @Inject(WORKFLOWS_REPOSITORY) private readonly workflows: Pick<WorkflowsRepository, "getDraft" | "getVersion">,
     @Inject(WORKFLOW_RUNS_REPOSITORY) private readonly runs: WorkflowRunsRepository,
     @Inject(AGENT_VERSION_REPOSITORY) private readonly agentVersions: AgentVersionResolver,
-    @Inject(SopDatabase) private readonly storage: SopDatabase,
+    @Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase,
     @Inject(OrganizationOperationsService) private readonly operations: OrganizationOperationsService,
     @Inject(OrganizationModelConnectionsRepository) private readonly modelConnections = new OrganizationModelConnectionsRepository(storage),
   ) {}
@@ -113,10 +113,10 @@ export class WorkflowRunsService {
       ? this.requireVersion(workflowId, input.versionId)
       : this.resolveDraft(workflowId, input.draft);
     assertWorkflowDefinitionBudget(workflow, { workflowVersions: {
-      resolvePublishedVersion: (workflowId, versionId) => this.sops.getVersion(workflowId, versionId) ?? undefined,
+      resolvePublishedVersion: (workflowId, versionId) => this.workflows.getVersion(workflowId, versionId) ?? undefined,
     } });
     if (this.storage.isTenantScoped) assertOrganizationWorkflowModels(workflow.nodes, {
-      models: this.modelConnections, workflowVersion: (workflowId, versionId) => this.sops.getVersion(workflowId, versionId),
+      models: this.modelConnections, workflowVersion: (workflowId, versionId) => this.workflows.getVersion(workflowId, versionId),
       agentVersions: this.agentVersions, requireUse: () => { this.operations.require("model.use"); },
     });
     return this.launch(workflow, input, this.agentDependencies(workflow.nodes));
@@ -197,7 +197,7 @@ export class WorkflowRunsService {
     if (!run) throw new WorkflowRunControlError(404, "WORKFLOW_RUN_NOT_FOUND", "运行记录不存在。");
     const saved = this.runs.getDefinition(runId);
     if (saved || !run.versionId) return saved;
-    const version = this.sops.getVersion(run.workflowId, run.versionId);
+    const version = this.workflows.getVersion(run.workflowId, run.versionId);
     if (!version) return null;
     return {
       schemaVersion: version.schemaVersion, id: run.workflowId,
@@ -272,7 +272,7 @@ export class WorkflowRunsService {
   private requireReadableWorkflow(workflowId: unknown): asserts workflowId is string {
     this.operations.require("workflow.read");
     if (typeof workflowId !== "string" || !workflowId || workflowId.length > 512) throw new WorkflowRunControlError(400, "WORKFLOW_RUN_INVALID", "workflowId 为必填。");
-    if (!this.sops.getDraft(workflowId)) throw new WorkflowRunControlError(404, "SOP_NOT_FOUND", "Workflow 不存在。");
+    if (!this.workflows.getDraft(workflowId)) throw new WorkflowRunControlError(404, "WORKFLOW_NOT_FOUND", "Workflow 不存在。");
   }
 
   /** 查询 Agent 最新快照并同步本地索引。 */
@@ -428,8 +428,8 @@ export class WorkflowRunsService {
   }
 
   private resolveDraft(workflowId: string, inlineDraft: StartWorkflowRunInput["draft"]) {
-    if (this.storage.isTenantScoped && !this.sops.getDraft(workflowId)) {
-      throw new WorkflowRunControlError(404, "SOP_NOT_FOUND", `草稿 ${workflowId} 不存在。`);
+    if (this.storage.isTenantScoped && !this.workflows.getDraft(workflowId)) {
+      throw new WorkflowRunControlError(404, "WORKFLOW_NOT_FOUND", `草稿 ${workflowId} 不存在。`);
     }
     if (inlineDraft !== undefined) {
       if (!isWorkflowDraft(inlineDraft) || inlineDraft.id !== workflowId) {
@@ -437,15 +437,15 @@ export class WorkflowRunsService {
       }
       return inlineDraft;
     }
-    const draft = this.sops.getDraft(workflowId);
-    if (!draft) throw new WorkflowRunControlError(404, "SOP_NOT_FOUND", `草稿 ${workflowId} 不存在。`);
+    const draft = this.workflows.getDraft(workflowId);
+    if (!draft) throw new WorkflowRunControlError(404, "WORKFLOW_NOT_FOUND", `草稿 ${workflowId} 不存在。`);
     return draft;
   }
 
   private requireVersion(workflowId: string, versionId: string | undefined) {
     if (!versionId) throw new WorkflowRunControlError(400, "WORKFLOW_RUN_INVALID", "production 运行必须指定 versionId。");
-    const version = this.sops.getVersion(workflowId, versionId);
-    if (!version) throw new WorkflowRunControlError(404, "SOP_VERSION_NOT_FOUND", `版本 ${versionId} 不存在。`);
+    const version = this.workflows.getVersion(workflowId, versionId);
+    if (!version) throw new WorkflowRunControlError(404, "WORKFLOW_VERSION_NOT_FOUND", `版本 ${versionId} 不存在。`);
     return version;
   }
 
@@ -461,9 +461,9 @@ export class WorkflowRunsService {
         if (visiting.has(key)) {
           throw new WorkflowRunControlError(409, "WORKFLOW_DEPENDENCY_RECURSIVE", `Subworkflow 依赖存在递归：${key}。`);
         }
-        const version = this.sops.getVersion(node.config.workflowId, node.config.versionId);
+        const version = this.workflows.getVersion(node.config.workflowId, node.config.versionId);
         if (!version) {
-          throw new WorkflowRunControlError(404, "SOP_VERSION_NOT_FOUND", `Subworkflow 版本 ${node.config.versionId} 不存在。`);
+          throw new WorkflowRunControlError(404, "WORKFLOW_VERSION_NOT_FOUND", `Subworkflow 版本 ${node.config.versionId} 不存在。`);
         }
         if (version.contentHash !== node.config.contentHash) {
           throw new WorkflowRunControlError(409, "WORKFLOW_DEPENDENCY_MISMATCH", `Subworkflow 版本 ${node.config.versionId} 的 contentHash 不匹配。`);
@@ -511,11 +511,11 @@ export class WorkflowRunsService {
         if (node.type !== "subworkflow") continue;
         const key = `${node.config.workflowId}:${node.config.versionId}`;
         if (visitedWorkflows.has(key)) continue;
-        const version = this.sops.getVersion(node.config.workflowId, node.config.versionId);
+        const version = this.workflows.getVersion(node.config.workflowId, node.config.versionId);
         if (!version || version.contentHash !== node.config.contentHash) {
           throw new WorkflowRunControlError(
             version ? 409 : 404,
-            version ? "WORKFLOW_DEPENDENCY_MISMATCH" : "SOP_VERSION_NOT_FOUND",
+            version ? "WORKFLOW_DEPENDENCY_MISMATCH" : "WORKFLOW_VERSION_NOT_FOUND",
             version
               ? `Subworkflow 版本 ${node.config.versionId} 的 contentHash 不匹配。`
               : `Subworkflow 版本 ${node.config.versionId} 不存在。`,
@@ -540,7 +540,7 @@ export class WorkflowRunsService {
         if (node.type !== "subworkflow") continue;
         const key = `${node.config.workflowId}:${node.config.versionId}`;
         if (visitedWorkflows.has(key)) continue;
-        const version = this.sops.getVersion(node.config.workflowId, node.config.versionId);
+        const version = this.workflows.getVersion(node.config.workflowId, node.config.versionId);
         if (!version || version.contentHash !== node.config.contentHash) continue;
         visitedWorkflows.add(key);
         visitNodes(version.nodes);

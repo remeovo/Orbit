@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiRequestError,
-  autoSaveSopDraft,
-  createDraftFromSopVersion,
+  autoSaveWorkflowDraft,
+  createDraftFromWorkflowVersion,
   createAgentProfile,
-  createSopDraftRemote,
+  createWorkflowDraftRemote,
   createSession,
   createAgentEventStream,
   createWorkflowRunEventStream,
   deleteAgentProfile,
-  deleteSopDraftRemote,
+  deleteWorkflowDraftRemote,
   defaultAgentProfileInput,
   downloadSkill,
-  exportSopDraft,
+  exportWorkflowDraft,
   fetchAgents,
   fetchAgentVersion,
   fetchAgentVersions,
@@ -22,21 +22,21 @@ import {
   fetchSkillAuditEvents,
   fetchSkillRegistrySettings,
   fetchSkills,
-  fetchSopDraft,
-  fetchSopDrafts,
-  fetchSopVersions,
+  fetchWorkflowDraft,
+  fetchWorkflowDrafts,
+  fetchWorkflowVersions,
   fetchSession,
   fetchSessions,
-  importSopDraft,
+  importWorkflowDraft,
   installSkill,
-  previewSopImport,
-  publishSopDraft,
+  previewWorkflowImport,
+  publishWorkflowDraft,
   publishAgentVersion,
   cancelWorkflowRun,
   resumeWorkflowRun,
   rollbackSkill,
   resolveAgentSkills,
-  saveSopDraftRemote,
+  saveWorkflowDraftRemote,
   startWorkflowRun,
   fetchWorkflowRun,
   sendSessionMessage,
@@ -48,7 +48,7 @@ import {
   updateAgentProfile,
   updateProfile,
 } from "./index";
-import { createSopDraft } from "../features/sop/lib/sop-store";
+import { createWorkflowDraft } from "../features/workflow/lib/workflow-store";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -217,8 +217,8 @@ describe("web-console api client", () => {
     });
   });
 
-  it("调用 SOP 草稿、版本、导入导出和发布 API", async () => {
-    const draft = createSopDraft("API 测试流程");
+  it("调用 WORKFLOW 草稿、版本、导入导出和发布 API", async () => {
+    const draft = createWorkflowDraft("API 测试流程");
     const saved = { ...draft, revision: 1, updatedAt: draft.updatedAt + 1 };
     const version = {
       schemaVersion: 2 as const,
@@ -235,40 +235,40 @@ describe("web-console api client", () => {
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       const url = new URL(String(input), "http://localhost");
       const method = init?.method ?? "GET";
-      if (method === "GET" && url.pathname === "/api/sops") return jsonResponse({ ok: true, data: [draft] });
-      if (method === "POST" && url.pathname === "/api/sops") return jsonResponse({ ok: true, data: draft }, 201);
-      if (method === "GET" && url.pathname === `/api/sops/${draft.id}`) return jsonResponse({ ok: true, data: draft });
-      if (method === "PUT" && url.pathname === `/api/sops/${draft.id}`) return jsonResponse({ ok: true, data: saved });
-      if (method === "POST" && url.pathname === `/api/sops/${draft.id}/autosave`) return jsonResponse({ ok: true, data: saved });
-      if (method === "DELETE" && url.pathname === `/api/sops/${draft.id}`) return jsonResponse({ ok: true, data: { id: draft.id } });
-      if (method === "POST" && url.pathname === `/api/sops/${draft.id}/publish`) return jsonResponse({ ok: true, data: version }, 201);
-      if (method === "GET" && url.pathname === `/api/sops/${draft.id}/versions`) {
+      if (method === "GET" && url.pathname === "/api/workflows") return jsonResponse({ ok: true, data: [draft] });
+      if (method === "POST" && url.pathname === "/api/workflows") return jsonResponse({ ok: true, data: draft }, 201);
+      if (method === "GET" && url.pathname === `/api/workflows/${draft.id}`) return jsonResponse({ ok: true, data: draft });
+      if (method === "PUT" && url.pathname === `/api/workflows/${draft.id}`) return jsonResponse({ ok: true, data: saved });
+      if (method === "POST" && url.pathname === `/api/workflows/${draft.id}/autosave`) return jsonResponse({ ok: true, data: saved });
+      if (method === "DELETE" && url.pathname === `/api/workflows/${draft.id}`) return jsonResponse({ ok: true, data: { id: draft.id } });
+      if (method === "POST" && url.pathname === `/api/workflows/${draft.id}/publish`) return jsonResponse({ ok: true, data: version }, 201);
+      if (method === "GET" && url.pathname === `/api/workflows/${draft.id}/versions`) {
         const { nodes, edges, ...summary } = version;
         return jsonResponse({ ok: true, data: [{ ...summary, nodeCount: nodes.length, edgeCount: edges.length }] });
       }
-      if (method === "POST" && url.pathname === `/api/sops/${draft.id}/versions/version-1/drafts`) return jsonResponse({ ok: true, data: { ...draft, id: "restored" } }, 201);
-      if (method === "POST" && url.pathname === "/api/sops/import/preview") return jsonResponse({ ok: true, data: { draft, diagnostics: [], migrated: false, publishable: true } });
-      if (method === "POST" && url.pathname === "/api/sops/import") return jsonResponse({ ok: true, data: { ...draft, id: "imported" } }, 201);
-      if (method === "GET" && url.pathname === `/api/sops/${draft.id}/export`) return jsonResponse({ ok: true, data: draft });
+      if (method === "POST" && url.pathname === `/api/workflows/${draft.id}/versions/version-1/drafts`) return jsonResponse({ ok: true, data: { ...draft, id: "restored" } }, 201);
+      if (method === "POST" && url.pathname === "/api/workflows/import/preview") return jsonResponse({ ok: true, data: { draft, diagnostics: [], publishable: true } });
+      if (method === "POST" && url.pathname === "/api/workflows/import") return jsonResponse({ ok: true, data: { ...draft, id: "imported" } }, 201);
+      if (method === "GET" && url.pathname === `/api/workflows/${draft.id}/export`) return jsonResponse({ ok: true, data: draft });
       return jsonResponse({ ok: false, error: { code: "NOT_FOUND", message: url.pathname } }, 404);
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(fetchSopDrafts()).resolves.toMatchObject([{ id: draft.id }]);
-    await expect(fetchSopDraft(draft.id)).resolves.toMatchObject({ id: draft.id });
-    await expect(createSopDraftRemote(draft)).resolves.toMatchObject({ id: draft.id });
-    await expect(saveSopDraftRemote(draft.id, 0, draft)).resolves.toMatchObject({ revision: 1 });
-    await expect(autoSaveSopDraft(draft.id, 0, draft)).resolves.toMatchObject({ revision: 1 });
-    await expect(deleteSopDraftRemote(draft.id, 1)).resolves.toBeUndefined();
-    await expect(publishSopDraft(draft.id, 1, "首版")).resolves.toMatchObject({ id: "version-1", version: 1 });
-    await expect(fetchSopVersions(draft.id)).resolves.toMatchObject([{ id: "version-1", nodeCount: draft.nodes.length }]);
-    await expect(createDraftFromSopVersion(draft.id, "version-1")).resolves.toMatchObject({ id: "restored" });
-    await expect(previewSopImport(draft)).resolves.toMatchObject({ migrated: false, publishable: true });
-    await expect(importSopDraft(draft)).resolves.toMatchObject({ id: "imported" });
-    await expect(exportSopDraft(draft.id)).resolves.toMatchObject({ id: draft.id, schemaVersion: 2 });
+    await expect(fetchWorkflowDrafts()).resolves.toMatchObject([{ id: draft.id }]);
+    await expect(fetchWorkflowDraft(draft.id)).resolves.toMatchObject({ id: draft.id });
+    await expect(createWorkflowDraftRemote(draft)).resolves.toMatchObject({ id: draft.id });
+    await expect(saveWorkflowDraftRemote(draft.id, 0, draft)).resolves.toMatchObject({ revision: 1 });
+    await expect(autoSaveWorkflowDraft(draft.id, 0, draft)).resolves.toMatchObject({ revision: 1 });
+    await expect(deleteWorkflowDraftRemote(draft.id, 1)).resolves.toBeUndefined();
+    await expect(publishWorkflowDraft(draft.id, 1, "首版")).resolves.toMatchObject({ id: "version-1", version: 1 });
+    await expect(fetchWorkflowVersions(draft.id)).resolves.toMatchObject([{ id: "version-1", nodeCount: draft.nodes.length }]);
+    await expect(createDraftFromWorkflowVersion(draft.id, "version-1")).resolves.toMatchObject({ id: "restored" });
+    await expect(previewWorkflowImport(draft)).resolves.toMatchObject({ publishable: true });
+    await expect(importWorkflowDraft(draft)).resolves.toMatchObject({ id: "imported" });
+    await expect(exportWorkflowDraft(draft.id)).resolves.toMatchObject({ id: draft.id, schemaVersion: 2 });
 
-    expect(fetchMock).toHaveBeenCalledWith(`/api/sops/${draft.id}?revision=1`, { method: "DELETE" });
-    expect(fetchMock).toHaveBeenCalledWith(`/api/sops/${draft.id}/publish`, {
+    expect(fetchMock).toHaveBeenCalledWith(`/api/workflows/${draft.id}?revision=1`, { method: "DELETE" });
+    expect(fetchMock).toHaveBeenCalledWith(`/api/workflows/${draft.id}/publish`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ expectedRevision: 1, releaseNotes: "首版" }),
@@ -276,7 +276,7 @@ describe("web-console api client", () => {
   });
 
   it("调用工作流启动、查询和取消 API", async () => {
-    const draft = createSopDraft("运行 API");
+    const draft = createWorkflowDraft("运行 API");
     const run = { id: "run-1", workflowId: draft.id, mode: "draft", status: "queued", createdAt: 1, inputs: {}, nodeRuns: {} };
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       const url = new URL(String(input), "http://localhost");
@@ -314,12 +314,12 @@ describe("web-console api client", () => {
     });
   });
 
-  it("保留 SOP revision 冲突的最新服务端草稿", async () => {
-    const current = { ...createSopDraft("服务端版本"), revision: 3 };
+  it("保留 WORKFLOW revision 冲突的最新服务端草稿", async () => {
+    const current = { ...createWorkflowDraft("服务端版本"), revision: 3 };
     vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => jsonResponse({
       ok: false,
       error: {
-        code: "SOP_REVISION_CONFLICT",
+        code: "WORKFLOW_REVISION_CONFLICT",
         message: "草稿已被其他写入更新。",
         current,
         expectedRevision: 1,
@@ -327,11 +327,11 @@ describe("web-console api client", () => {
       },
     }, 409)));
 
-    const error = await saveSopDraftRemote(current.id, 1, current).catch((value: unknown) => value);
+    const error = await saveWorkflowDraftRemote(current.id, 1, current).catch((value: unknown) => value);
     expect(error).toBeInstanceOf(ApiRequestError);
     expect(error).toMatchObject({
       status: 409,
-      code: "SOP_REVISION_CONFLICT",
+      code: "WORKFLOW_REVISION_CONFLICT",
       metadata: { current: { id: current.id, revision: 3 }, expectedRevision: 1, actualRevision: 3 },
     });
   });

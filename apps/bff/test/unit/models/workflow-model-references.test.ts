@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { builtinNodeRegistry, type AgentVersion, type WorkflowNode, type WorkflowVersion } from "@orbit/workflow-core";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
-import { SqliteSopsRepository } from "../../../src/sops/sqlite-sops.repository.js";
-import { SopsService } from "../../../src/sops/sops.service.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
+import { SqliteWorkflowsRepository } from "../../../src/workflows/sqlite-workflows.repository.js";
+import { WorkflowsService } from "../../../src/workflows/workflows.service.js";
 import { OrganizationOperationsService } from "../../../src/identity/organization-operations.service.js";
 import { OrganizationModelConnectionsRepository } from "../../../src/models/organization-model-connections.repository.js";
 import { assertOrganizationWorkflowModels } from "../../../src/models/workflow-model-references.js";
 import { runWithOrganizationAuthorization } from "../../../src/identity/organization-authorization.js";
 import { verifiedIdentityFromClaims } from "../../../src/identity/organization-claims.js";
-import { createTestDraft } from "../sops/test-fixtures.js";
+import { createTestDraft } from "../workflows/test-fixtures.js";
 import { WorkflowRunsService } from "../../../src/workflow-runs/workflow-runs.service.js";
 import { SqliteWorkflowRunsRepository } from "../../../src/workflow-runs/sqlite-workflow-runs.repository.js";
 
-const databases: SopDatabase[] = [];
+const databases: WorkflowDatabase[] = [];
 afterEach(() => { for (const database of databases.splice(0)) database.onModuleDestroy(); });
 const as = <T>(roles: string[], operation: () => T, tenantId = "alpha", issuer = "https://id.example") => runWithOrganizationAuthorization(verifiedIdentityFromClaims({
   iss: issuer, sub: "alice", organization: { org: { id: tenantId } }, orbit_org_roles: { [tenantId]: roles },
@@ -23,18 +23,18 @@ function llm(reference: string): WorkflowNode {
   return { kind: "builtin", type: "llm", id: "model", label: "模型", version: 1, position: { x: 0, y: 80 }, config, ports: definition.createPorts(config) };
 }
 function fixture() {
-  const database = new SopDatabase({ sopDatabasePath: ":memory:", requireTenantContext: true }); databases.push(database);
+  const database = new WorkflowDatabase({ workflowDatabasePath: ":memory:", requireTenantContext: true }); databases.push(database);
   const models = new OrganizationModelConnectionsRepository(database);
-  const sops = new SqliteSopsRepository(database);
+  const workflows = new SqliteWorkflowsRepository(database);
   const operations = new OrganizationOperationsService(database);
-  const service = new SopsService(sops, database, operations);
+  const service = new WorkflowsService(workflows, database, operations);
   const connection = as(["admin"], () => models.create({ name: "模型", provider: "openai", modelId: "test", credential: { name: "primary", version: 1 } }));
-  return { database, models, service, sops, connection };
+  return { database, models, service, workflows, connection };
 }
 
 describe("Workflow 的组织模型引用校验", () => {
   it("发布者可发布固定组织引用，无需密钥或使用权；全局、跨组织、跨 issuer 引用不能发布", async () => {
-    const { service, connection, sops } = fixture();
+    const { service, connection, workflows } = fixture();
     const draft = createTestDraft(); draft.nodes.splice(1, 0, llm(connection.reference));
     draft.edges = [
       { id: "a", source: { nodeId: "start", portId: "out" }, target: { nodeId: "model", portId: "in" } },
@@ -44,14 +44,14 @@ describe("Workflow 的组织模型引用校验", () => {
     await expect(as(["publisher"], () => service.publish(draft.id, { expectedRevision: 0 }))).resolves.toMatchObject({ workflowId: draft.id });
     for (const [tenant, issuer] of [["beta", "https://id.example"], ["alpha", "https://other.example"]]) {
       await as(["admin"], async () => {
-        sops.createDraft(draft);
+        workflows.createDraft(draft);
         await expect(service.publish(draft.id, { expectedRevision: 0 })).rejects.toMatchObject({ code: "MODEL_CONNECTION_NOT_FOUND" });
-        expect(sops.listVersions(draft.id)).toEqual([]);
+        expect(workflows.listVersions(draft.id)).toEqual([]);
       }, tenant, issuer);
     }
     for (const reference of ["openai/model", "connection:local", "unset-model", "alias"]) {
       await as(["admin"], async () => {
-        const current = sops.getDraft(draft.id)!;
+        const current = workflows.getDraft(draft.id)!;
         service.saveDraft(draft.id, { expectedRevision: current.revision, draft: { ...current, nodes: [current.nodes[0]!, llm(reference), current.nodes[2]!] } });
         await expect(service.publish(draft.id, { expectedRevision: current.revision + 1 })).rejects.toMatchObject({ code: "WORKFLOW_MODEL_REFERENCE_INVALID" });
       });
@@ -103,7 +103,7 @@ describe("Workflow 的组织模型引用校验", () => {
   });
 
   it("启动前检查草稿与生产快照，组织不符或已停用均不能请求 Agent", async () => {
-    const { database, models, service, sops, connection } = fixture();
+    const { database, models, service, workflows, connection } = fixture();
     const draft = createTestDraft(); draft.nodes.splice(1, 0, llm(connection.reference));
     draft.edges = [{ id: "a", source: { nodeId: "start", portId: "out" }, target: { nodeId: "model", portId: "in" } },
       { id: "b", source: { nodeId: "model", portId: "text" }, target: { nodeId: "end", portId: "in" } }];
@@ -111,7 +111,7 @@ describe("Workflow 的组织模型引用校验", () => {
     const agent = { startWorkflowRun, workflowRun: vi.fn(), cancelWorkflowRun: vi.fn(), resumeWorkflowRun: vi.fn(), workflowEventStream: vi.fn() };
     const operations = new OrganizationOperationsService(database);
     const requirePermission = vi.spyOn(operations, "require");
-    const runs = new WorkflowRunsService(agent, sops, new SqliteWorkflowRunsRepository(database), { resolvePublishedVersion: () => undefined }, database, operations);
+    const runs = new WorkflowRunsService(agent, workflows, new SqliteWorkflowRunsRepository(database), { resolvePublishedVersion: () => undefined }, database, operations);
     await as(["admin"], async () => {
       service.createDraft(draft);
       const version = await service.publish(draft.id, { expectedRevision: 0 });
@@ -126,7 +126,7 @@ describe("Workflow 的组织模型引用校验", () => {
     });
     for (const [tenant, issuer] of [["beta", "https://id.example"], ["alpha", "https://other.example"]]) {
       await as(["admin"], async () => {
-        sops.createDraft(draft);
+        workflows.createDraft(draft);
         await expect(runs.start({ workflowId: draft.id, mode: "draft", draft })).rejects.toMatchObject({ code: "MODEL_CONNECTION_NOT_FOUND" });
       }, tenant, issuer);
     }

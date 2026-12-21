@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   createAgentEventStream,
   createSession,
+  deleteSession,
   fetchHealth,
   fetchSession,
   fetchSessions,
@@ -14,11 +15,14 @@ import {
   type SessionSummary,
 } from "../../../api/index";
 import { shouldReloadSessionFromAgentEvent } from "../lib/chat-stream-state";
-import { groupSessionResources } from "../lib/session-resources";
+import { sessionResource } from "../lib/session-resources";
+import { readChatNavigation, saveChatNavigation } from "../lib/chat-navigation-storage";
 import { resolveActiveSessionId } from "../lib/session-selection";
 import {
   isSessionHidden,
   readSessionMetadata,
+  toggleSessionPinned,
+  writeSessionMetadata,
 } from "../lib/session-metadata";
 import {
   sortSessionsByRecent,
@@ -30,22 +34,26 @@ import type { LoadState, StreamState } from "../../../app/types";
 export function useChat(
   onOpen: () => void,
   setError: (error: string | null) => void,
+  draftWorkspaceId?: string,
 ) {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [sessionsReady, setSessionsReady] = useState(false);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(() =>
+    readChatNavigation("activeSession", value => typeof value === "string" ? value : null) ?? null,
+  );
   const [activeSession, setActiveSession] = useState<SessionDetail | null>(
     null,
   );
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [loadState, setLoadState] = useState<LoadState>("idle");
   const [streamState, setStreamState] = useState<StreamState>("connecting");
-  const [sessionMetadata] = useState(() =>
+  const [sessionMetadata, setSessionMetadata] = useState(() =>
     typeof window === "undefined"
       ? {}
       : readSessionMetadata(window.localStorage),
   );
-  const activeSessionIdRef = useRef<string | null>(null);
+  const activeSessionIdRef = useRef(activeSessionId);
   const streamingSessionIdRef = useRef<string | null>(null);
   const request = useRef<AbortController | null>(null);
   const loadGeneration = useRef(0);
@@ -62,13 +70,9 @@ export function useChat(
     [sessions, sessionMetadata],
   );
   const isBusy = loadState === "sending" || activeSummary?.busy === true;
-  const draftKey = activeSessionId ?? "";
+  const draftKey = activeSessionId ? `session:${activeSessionId}` : `workspace:${draftWorkspaceId ?? ""}`;
   const draft = drafts[draftKey] ?? "";
   const sessionSwitchLocked = loadState === "sending" || (loadState === "loading" && request.current !== null);
-  const sessionGroups = useMemo(
-    () => groupSessionResources(visibleSessions, sessionMetadata, sessionSwitchLocked),
-    [visibleSessions, sessionMetadata, sessionSwitchLocked],
-  );
 
   function setDraft(value: string) {
     setDrafts(current => ({ ...current, [draftKey]: value }));
@@ -103,7 +107,7 @@ export function useChat(
   async function refreshSessions(): Promise<void> {
     const next = sortSessionsByRecent(await fetchSessions());
     setSessions(next);
-
+    setSessionsReady(true);
   }
 
   async function loadSession(
@@ -152,7 +156,24 @@ export function useChat(
     requestAnimationFrame(() => textareaRef.current?.focus());
   }
 
-  async function sendDraft(agent: AgentProfile | null = null): Promise<void> {
+  function pinSession(id: string) {
+    const next = toggleSessionPinned(sessionMetadata, id);
+    writeSessionMetadata(window.localStorage, next);
+    setSessionMetadata(next);
+  }
+
+  async function removeSession(id: string) {
+    await deleteSession(id);
+    if (activeSessionIdRef.current === id) startNewChat();
+    setSessions(current => current.filter(session => session.id !== id));
+    setDrafts(current => {
+      const next = { ...current };
+      delete next[`session:${id}`];
+      return next;
+    });
+  }
+
+  async function sendDraft(agent: AgentProfile | null = null, workspace?: { id: string; onCreated: (id: string) => void }): Promise<void> {
     if (!draft.trim() || isBusy || loadState === "loading" || request.current ||
         (activeSessionId && activeSession?.id !== activeSessionId)) return;
 
@@ -164,7 +185,8 @@ export function useChat(
     if (!targetSession) {
       setLoadState("loading");
       try {
-        const session = await createSession(runtimeContextFromAgent(agent));
+        const session = workspace ? await createSession(null, workspace.id) : await createSession(runtimeContextFromAgent(agent));
+        workspace?.onCreated(session.id);
         if (controller.signal.aborted) return;
         targetSession = { ...session, messages: [] };
         streamingSessionIdRef.current = session.id;
@@ -259,7 +281,7 @@ export function useChat(
       } else {
         // 失败的空占位不能伪装成仍在等待的回复，保留输入以便用户重试。
         setActiveSession(session => session?.id === targetSessionId ? { ...session, messages: session.messages.filter(item => !(item.role === "assistant" && item.name === "streaming" && !item.content?.trim())) } : session);
-        setDrafts(current => ({ ...current, [targetSessionId]: message }));
+        setDrafts(current => ({ ...current, [`session:${targetSessionId}`]: message }));
         setError(getErrorMessage(err));
       }
     } finally {
@@ -281,6 +303,7 @@ export function useChat(
 
   useEffect(() => {
     activeSessionIdRef.current = activeSessionId;
+    saveChatNavigation("activeSession", activeSessionId);
   }, [activeSessionId]);
 
   useEffect(() => {
@@ -316,7 +339,7 @@ export function useChat(
   }, [activeSessionId]);
 
   useEffect(() => {
-    if (!activeSessionId) {
+    if (!sessionsReady || !activeSessionId || request.current) {
       return;
     }
     const nextActiveSessionId = resolveActiveSessionId(
@@ -329,7 +352,7 @@ export function useChat(
     activeSessionIdRef.current = nextActiveSessionId;
     setActiveSessionId(nextActiveSessionId);
     setActiveSession(null);
-  }, [activeSessionId, visibleSessions]);
+  }, [activeSessionId, visibleSessions, sessionsReady]);
 
   useEffect(() => {
     function handleGlobalKeyDown(event: KeyboardEvent): void {
@@ -355,7 +378,7 @@ export function useChat(
     streamState,
     isBusy,
     sessionSwitchLocked,
-    sessionGroups,
+    sessionItems: visibleSessions.map(session => sessionResource(session, sessionMetadata, sessionSwitchLocked)),
     sending: loadState === "sending",
     sendDraft,
     textareaRef,
@@ -363,6 +386,9 @@ export function useChat(
     refreshSessions,
     startNewChat,
     selectSession,
+    pinSession,
+    sessionMetadata,
+    removeSession,
     notice,
     stop: () => request.current?.abort(),
     handleSend,

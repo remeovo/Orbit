@@ -1,11 +1,11 @@
+import { buildWorkflowFixture } from "../../fixtures/workflow-draft.js";
 import { describe, expect, it } from "vitest";
 import { checkPortConnection } from "../../../src/ports/compatibility.js";
-import { migrateSopDraftV1 } from "../../../src/migration/v1.js";
 import type { WorkflowNode } from "../../../src/contracts/nodes.js";
 
 describe("checkPortConnection", () => {
   it("报告不存在端口和自连接", () => {
-    const draft = migrateSopDraftV1({ id: "d", name: "d", summary: "", updatedAt: 1, nodes: [{ id: "s", type: "start", label: "S", position: { x: 0, y: 0 } }, { id: "e", type: "end", label: "E", position: { x: 0, y: 1 } }], edges: [] });
+    const draft = buildWorkflowFixture({ id: "d", name: "d", summary: "", updatedAt: 1, nodes: [{ id: "s", type: "start", label: "S", position: { x: 0, y: 0 } }, { id: "e", type: "end", label: "E", position: { x: 0, y: 1 } }], edges: [] });
     expect(checkPortConnection(draft.nodes, { nodeId: "s", portId: "out" }, { nodeId: "e", portId: "in" })).toEqual({ valid: true });
     expect(checkPortConnection(draft.nodes, { nodeId: "s", portId: "missing" }, { nodeId: "e", portId: "in" })).toMatchObject({ valid: false });
     expect(checkPortConnection(draft.nodes, { nodeId: "s", portId: "out" }, { nodeId: "s", portId: "in" })).toMatchObject({ valid: false });

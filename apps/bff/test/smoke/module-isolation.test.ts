@@ -11,7 +11,7 @@ import { RuntimeModule } from "../../src/runtime-connection/runtime.module.js";
 import { SessionsModule } from "../../src/sessions/sessions.module.js";
 import { WorkspaceModule } from "../../src/workspace/workspace.module.js";
 import { AppModule } from "../../src/app.module.js";
-import { SopDatabase } from "../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../src/storage/workflow-database.js";
 import { AGENT_VERSION_REPOSITORY } from "../../src/agents/agent-version.repository.js";
 
 const apps: INestApplication[] = [];
@@ -23,19 +23,19 @@ afterEach(async () => {
 });
 
 describe("BFF 模块独立运行", () => {
-  it("Agent、SOP 和运行控制共享数据库与版本仓库，应用关闭时只释放一次", async () => {
+  it("Agent、WORKFLOW 和运行控制共享数据库与版本仓库，应用关闭时只释放一次", async () => {
     const root = await mkdtemp(join(tmpdir(), "orbit-storage-module-"));
     roots.push(root);
     const app = await NestFactory.createApplicationContext(AppModule.register({
       agentBaseUrl: "http://127.0.0.1:1",
       filePath: join(root, "workspace.json"),
-      sopDatabasePath: ":memory:",
+      workflowDatabasePath: ":memory:",
       skillDataRoot: join(root, "skills"),
     }), { logger: false, abortOnError: false });
-    const database = app.get(SopDatabase);
+    const database = app.get(WorkflowDatabase);
     const close = vi.spyOn(database, "onModuleDestroy");
     try {
-      expect(app.get(SopDatabase, { each: true })).toHaveLength(1);
+      expect(app.get(WorkflowDatabase, { each: true })).toHaveLength(1);
       expect(app.get(AGENT_VERSION_REPOSITORY, { each: true })).toHaveLength(1);
       expect(database.health().ok).toBe(true);
     } finally {
@@ -45,7 +45,7 @@ describe("BFF 模块独立运行", () => {
     expect(() => database.health()).toThrow();
   });
 
-  it("工作区设置可独立读写，不需要 Runtime、技能或 SOP 数据库", async () => {
+  it("工作区设置可独立读写，不需要 Runtime、技能或 WORKFLOW 数据库", async () => {
     const root = await mkdtemp(join(tmpdir(), "orbit-workspace-module-"));
     roots.push(root);
     const filePath = join(root, "workspace.json");

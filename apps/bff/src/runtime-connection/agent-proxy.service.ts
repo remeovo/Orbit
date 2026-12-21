@@ -17,7 +17,7 @@ export type AgentProxyOptions = AgentServiceAuthOptions & {
   requestTimeoutMs?: number;
 };
 
-function getObject(value: unknown): JsonObject {
+export function getObject(value: unknown): JsonObject {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as JsonObject) : {};
 }
 
@@ -47,10 +47,11 @@ export class AgentProxyService {
     search?: string;
     body?: unknown;
     signal?: AbortSignal;
+    timeoutMs?: number;
   }): Promise<ProxyResult> {
     const controller = new AbortController();
     const signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal;
-    const timer = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+    const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? this.requestTimeoutMs);
     try {
       const response = await this.fetchImpl(upstreamUrl(this.agentBaseUrl, input.pathname, input.search ?? ""), {
         signal,
@@ -103,6 +104,13 @@ export class AgentProxyService {
   /** 受信搭建流复用鉴权、出口与取消机制。 */
   builderTurnStream(body: unknown, signal: AbortSignal): Promise<Response> {
     return this.fetchStream(upstreamUrl(this.agentBaseUrl, "/agent-builder/turn"), {
+      method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+  }
+
+  /** 主助手复用服务认证与固定上游出口；不携带可由模型指定的回调地址。 */
+  workbenchTurnStream(body: unknown, signal: AbortSignal): Promise<Response> {
+    return this.fetchStream(upstreamUrl(this.agentBaseUrl, "/workbench/turn"), {
       method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
   }

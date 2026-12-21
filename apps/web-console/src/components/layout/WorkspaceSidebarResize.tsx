@@ -3,7 +3,8 @@ import { useAnimatedSidebar } from "../beui/components/motion/animated-sidebar";
 
 const minimumWidth = 200;
 const maximumWidth = 400;
-const defaultWidth = 256;
+/** Default desktop width in pixels before any manual resize. */
+export const defaultWorkspaceSidebarWidth = 336;
 const keyboardStep = 16;
 
 /** 桌面侧栏的分隔线支持拖动与键盘调宽，单击仍可收起。 */
@@ -34,7 +35,7 @@ export function WorkspaceSidebarResize() {
       aria-orientation="vertical"
       aria-valuemin={minimumWidth}
       aria-valuemax={maximumWidth}
-      aria-valuenow={defaultWidth}
+      aria-valuenow={defaultWorkspaceSidebarWidth}
       tabIndex={0}
       onPointerDown={event => {
         if (event.button !== 0 || drag.current) return;

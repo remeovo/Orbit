@@ -92,6 +92,12 @@ export async function createKeycloakFixture(configPath: string, bffURL: string) 
     };
     return { issuer: `${config.baseURL}/realms/${realm}`, clientID, clientSecret, orgs, login, close,
       browserCredentials: (username: string) => ({ username, password }),
+      createPersonalUser: async (username: string) => {
+        await api(`${prefix}/users`, "POST", {
+          username, enabled: true, email: `${username}@example.test`, emailVerified: true,
+          firstName: username, lastName: "Test", credentials: [{ type: "password", value: password, temporary: false }],
+        });
+      },
       createOrganizationUser: async (alias: string, username: string) => {
         const organization = await api(`${prefix}/organizations`, "POST", { name: alias, alias, enabled: true });
         const tenantId = organization.headers.get("location")!.split("/").at(-1)!;

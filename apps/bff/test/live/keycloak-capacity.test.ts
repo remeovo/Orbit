@@ -26,7 +26,7 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH || !process.env.ORBIT_C
     const token = "capacity-service-token-0123456789abcdef";
     const agent = await startAgentProcess(root, token); cleanup.push(() => stopAgent(agent.child));
     const bff = await createBffHttpServer({
-      agentBaseUrl: agent.baseURL, agentServiceToken: token, filePath: join(root, "business.json"), skillDataRoot: join(root, "skills"), sopDataRoot: join(root, "sops"),
+      agentBaseUrl: agent.baseURL, agentServiceToken: token, filePath: join(root, "business.json"), skillDataRoot: join(root, "skills"), workflowDataRoot: join(root, "workflows"),
       identity: { mode: "saas", baseURL, issuerBaseURL: keycloak.issuer, jwksURL: `${keycloak.issuer}/protocol/openid-connect/certs`, clientID: keycloak.clientID,
         clientSecret: keycloak.clientSecret, sessionSecret: "e".repeat(64), sessionStorePath: join(root, "sessions.sqlite"), workflowAccess: "restricted" },
     });
@@ -41,8 +41,8 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH || !process.env.ORBIT_C
     for (let index = 0; index < 10; index++) {
       const tenantId = await keycloak.createOrganizationUser(`capacity-${index}`, `capacity-${index}`);
       const jar = await keycloak.login(baseURL, `capacity-${index}`);
-      expect((await request(jar, "/api/sops", { draft })).status).toBe(201);
-      const published = await request(jar, `/api/sops/${draft.id}/publish`, { expectedRevision: 0 });
+      expect((await request(jar, "/api/workflows", { draft })).status).toBe(201);
+      const published = await request(jar, `/api/workflows/${draft.id}/publish`, { expectedRevision: 0 });
       expect(published.status).toBe(201);
       const versionId = (await published.json() as { data: { id: string } }).data.id;
       clients.push({ tenantId, jar, versionId, runId: "" });

@@ -81,7 +81,7 @@ describe("请求错误收口", () => {
             JSON.stringify({
               ok: false,
               error: {
-                code: "SOP_REVISION_CONFLICT",
+                code: "WORKFLOW_REVISION_CONFLICT",
                 message: "internal details",
                 current,
               },
@@ -89,7 +89,7 @@ describe("请求错误收口", () => {
           ),
         ),
     );
-    await expect(requestJson("/api/sops/a")).rejects.toMatchObject({
+    await expect(requestJson("/api/workflows/a")).rejects.toMatchObject({
       kind: "conflict",
       metadata: { current },
       message: "这份工作流已被更新，请加载最新版本或合并修改后再保存。",

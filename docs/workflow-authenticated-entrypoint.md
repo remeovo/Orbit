@@ -17,10 +17,10 @@ sequenceDiagram
   Alice->>IdP: 授权码登录（PKCE）
   IdP->>BFF: 回调 / 签名 ID Token
   BFF-->>Alice: 服务端会话 Cookie
-  Alice->>BFF: 创建 / 修改 SOP
+  Alice->>BFF: 创建 / 修改 Workflow
   BFF->>DB: 组织数据 + 写入审计
   Bob->>IdP: 登录，获得发布和审批角色
-  Bob->>BFF: 发布 SOP
+  Bob->>BFF: 发布 Workflow
   BFF->>DB: 固定版本 / 可信发布者
   Alice->>BFF: 按版本启动运行
   BFF->>Agent: 内部服务令牌 + 可信组织身份
@@ -47,11 +47,11 @@ BFF_SAAS_WORKFLOW_ACCESS=disabled
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| GET / POST | `/api/sops` | 列表 / 创建草稿 |
-| GET / PUT | `/api/sops/:id` | 读取 / 带 revision 保存草稿 |
-| POST | `/api/sops/:id/autosave` | 前端实际使用的带 revision 自动保存；同样要求编辑权限并写入审计 |
-| POST | `/api/sops/:id/publish` | 发布不可变版本 |
-| GET | `/api/sops/:id/versions`、`/api/sops/:id/versions/:versionId` | 读取当前组织的版本 |
+| GET / POST | `/api/workflows` | 列表 / 创建草稿 |
+| GET / PUT | `/api/workflows/:id` | 读取 / 带 revision 保存草稿 |
+| POST | `/api/workflows/:id/autosave` | 前端实际使用的带 revision 自动保存；同样要求编辑权限并写入审计 |
+| POST | `/api/workflows/:id/publish` | 发布不可变版本 |
+| GET | `/api/workflows/:id/versions`、`/api/workflows/:id/versions/:versionId` | 读取当前组织的版本 |
 | GET | `/api/workflow-runs?workflowId=:id` | 当前组织的有界运行摘要，未完成优先，不携带输入/输出正文 |
 | GET | `/api/workflow-runs?workflowId=:id&limit=10&cursor=:cursor` | 运行历史分页。首页省略 `cursor`，后续页传上一页的 `nextCursor` |
 | POST | `/api/workflow-runs` | 草稿、单节点或固定版本运行，仍受既有模式校验 |
@@ -81,7 +81,7 @@ BFF_SAAS_WORKFLOW_ACCESS=disabled
 
 启动、审批和取消的服务端自动重试次数为 0。收到明确的容量拒绝或停机拒绝时，按 `Retry-After` 等待后可以重新提交。收到 `WORKFLOW_START_UNCONFIRMED` 时，从响应或工作台复制运行 ID，先刷新运行历史。若仍待确认，运维按组织和运行 ID 查 Agent 的运行记录，再核对产品库的可信发起人与启动审计。已找到的运行沿用该 ID 查看或继续。能确认 Agent 未接收时，由发起人提交一次新运行。缺少执行证据时保留原记录，交由运维核对备份和业务结果。
 
-ID 路径不接受百分号编码或额外路径段，入口匹配区分大小写和尾斜杠。整库维护、模板、导入导出、删除、模型、聊天、技能和全局事件接口继续拒绝。不是把整个 `/api/sops/*` 前缀放开。
+ID 路径不接受百分号编码或额外路径段，入口匹配区分大小写和尾斜杠。整库维护、模板、导入导出、删除、模型、聊天、技能和全局事件接口继续拒绝。不是把整个 `/api/workflows/*` 前缀放开。
 
 ## 审批策略为什么需要补齐
 
@@ -95,7 +95,7 @@ ID 路径不接受百分号编码或额外路径段，入口匹配区分大小�
 
 ```bash
 pnpm --filter agent-bff test test/smoke/m1d-full-entrypoint.test.ts --maxWorkers=2 --minWorkers=1
-pnpm --filter agent-bff test test/unit/identity/identity-config.test.ts test/unit/sops/sops-authorization.test.ts test/unit/workflow-runs/workflow-runs-authorization.test.ts --maxWorkers=2 --minWorkers=1
+pnpm --filter agent-bff test test/unit/identity/identity-config.test.ts test/unit/workflows/workflows-authorization.test.ts test/unit/workflow-runs/workflow-runs-authorization.test.ts --maxWorkers=2 --minWorkers=1
 ```
 
 测试使用 loopback HTTP、临时签名密钥、临时产品和会话数据库。真实 Agent 使用测试专属工作目录，执行纯数据与审批节点，不调用收费模型。结束后关闭本次创建的服务器和子进程并删除测试目录。

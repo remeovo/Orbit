@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { OrganizationOperationsService } from "../../../src/identity/organization-operations.service.js";
 import { OrganizationSessionsRepository } from "../../../src/sessions/organization-sessions.repository.js";
 import { OrganizationSessionsService } from "../../../src/sessions/organization-sessions.service.js";
@@ -8,13 +8,13 @@ import { SqliteAgentVersionRepository } from "../../../src/agents/sqlite-agent-v
 import { runWithOrganizationAuthorization } from "../../../src/identity/organization-authorization.js";
 import { verifiedIdentityFromClaims } from "../../../src/identity/organization-claims.js";
 
-const databases: SopDatabase[] = [];
+const databases: WorkflowDatabase[] = [];
 afterEach(() => databases.splice(0).forEach((database) => database.onModuleDestroy()));
 const as = <T>(subject: string, action: () => T, roles = ["admin"], tenantId = "alpha", issuer = "https://id.example") => runWithOrganizationAuthorization(verifiedIdentityFromClaims({
   iss: issuer, sub: subject, organization: { org: { id: tenantId } }, orbit_org_roles: { [tenantId]: roles },
 }), action);
 function fixture() {
-  const database = new SopDatabase({ sopDatabasePath: ":memory:", requireTenantContext: true }); databases.push(database);
+  const database = new WorkflowDatabase({ workflowDatabasePath: ":memory:", requireTenantContext: true }); databases.push(database);
   const models = new OrganizationModelConnectionsRepository(database); const versions = new SqliteAgentVersionRepository(database);
   const repository = new OrganizationSessionsRepository(database);
   const service = new OrganizationSessionsService(repository, new OrganizationOperationsService(database), versions, models);

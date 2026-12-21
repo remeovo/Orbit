@@ -24,7 +24,7 @@ export class AgentWorkbenchService {
   /** versionId 缺省时测试已保存草稿，试跑不会生成发布版本。 */
   async test(
     agentId: string,
-    input: { versionId?: string; inputs?: Record<string, unknown> },
+    input: { versionId?: string; inputs?: Record<string, unknown>; revision?: number },
   ) {
     if (
       !input ||
@@ -41,7 +41,7 @@ export class AgentWorkbenchService {
     }
     const version = input.versionId
       ? this.versions.get(input.versionId)
-      : await this.versions.draftSnapshot(agentId);
+      : await this.versions.draftSnapshot(agentId, input.revision);
     if (version.agentProfileId !== agentId)
       throw new AgentVersionNotFoundError("version", input.versionId ?? "");
     const configuration: AgentTestConfiguration = {

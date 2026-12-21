@@ -1,0 +1,14 @@
+.agent-spaces aside form, .agent-spaces aside label { display: grid; gap: 8px; }
+.agent-spaces aside form { border-top: 1px solid #cbd2dc; padding-top: 14px; }
+.space-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.space-heading h1 { margin: 0; font-size: clamp(22px, 3vw, 32px); }
+.space-workbench, .space-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.space-inputs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.space-inline { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.space-inline label { margin: 0; }
+.space-inline select, .space-inputs select { display: block; width: 100%; margin-top: 6px; }
+.space-rows { margin: 10px 0; padding: 0; list-style: none; }
+.space-rows li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-top: 1px solid #dde1e8; padding-block: 10px; }
+.space-rows small { display: block; color: #667383; font-family: "IBM Plex Mono", monospace; }
+.space-decision { position: fixed; inset: auto 16px 24px auto; z-index: 2; max-width: calc(100% - 32px); padding: 18px; border: 1px solid #cbd2dc; border-radius: 12px; background: white; color: #17202a; }
+@media (max-width: 700px) { .space-workbench, .space-inputs { grid-template-columns: minmax(0, 1fr); } }

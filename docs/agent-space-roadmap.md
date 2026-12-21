@@ -1,0 +1,135 @@
+# Orbit Agent 空间开发路线图
+
+更新于 2026-12-21。当前工作分支为 `codex/agent-space`。阶段 1 至 4 已通过本地验收。阶段 5 已接入个人账号入口，并通过隔离环境回归和用户验收。阶段 6 面向目标部署环境。
+
+## 产品目标
+
+Orbit 是统一的主 Agent。用户在侧栏展开工作区，打开已有对话或从目录发起新对话。工作区长期保存文件和产物，也可以加入多个已发布的业务 Agent。首版每次只调用一个业务 Agent，使用用户在 Orbit 配置的模型。之后可以把已发布的 Workflow 加入同一空间。
+
+- **对话归属。** 从工作区目录新建时自动绑定。全局新聊天可以先选工作区，未绑定的对话平铺在侧栏底部「最近」，日后可移入。移入保留会话 ID 和消息，历史附件和产物继续按原归属授权，需要共享时由用户显式保存到工作区。
+- **个人协作。** 首版由个人创建工作区。Owner 管理成员和发布版本。Viewer 可查看并下载，Editor 可上传，Runner 可发起运行。对话历史默认仅创建者可见，文件和产物按空间角色授权。
+- **状态。** 未发送的新对话草稿按工作区区分，已创建对话按会话 ID 保留各自草稿。本地标签页刷新恢复当前对话及目录展开位置。当前版本在同一标签页生成期间锁定切换，结束或停止后可继续切换。
+- **执行。** BFF 从可信身份和会话归属校验空间、文件、角色与固定发布版本。沙箱只接收本次获准的输入。产物由 BFF 写回空间，关联发起人、执行版本和输入文件。删除由 Owner 审批，批准后移入回收站并支持恢复。
+
+~~~mermaid
+flowchart LR
+  Chat[空间内的 Orbit 对话] --> Request[发起报表任务]
+  Request --> BFF[BFF 校验当前会话与文件授权]
+  BFF --> Sandbox[固定版本与临时 CSV 沙箱]
+  Sandbox --> Artifact[空间产物与运行记录]
+  Artifact --> Result[对话显示结果与下载入口]
+~~~
+
+## 交付顺序
+
+| 阶段 | 状态 | 交付与验收 |
+| --- | --- | --- |
+| 1. 个人空间与 CSV 执行基础 | 已通过本地隔离环境验收 | 无组织账号可登录、自配模型、发布可绑定的 Agent。验证成员 RBAC、跨空间隔离、CSV 汇总和环比、报表复用、删除审批与恢复。提交 `2a1413d2`、`b509271c`。 |
+| 2. 工作区目录与对话归属 | 已通过本地验收 | 在 BeUI 中创建目录、发起空间对话、从「最近」移入。验证刷新恢复、同空间与跨空间草稿和消息隔离、流式生成及停止后的切换。 |
+| 3. 接入统一主会话 | 已通过本地验证 | 主会话支持可选的空间归属。目录、历史、归属操作统一读取主会话。验证旧数据与 SQLite 升级。 |
+| 4. 接通空间资料与单次运行 | 已通过本地验收 | 在空间内上传或选用 CSV，通过 Orbit 发起一次业务 Agent 运行，显示可追踪的状态与可下载的报表，并在另一条空间对话复用。 |
+| 5. 个人协作与综合验收 | 隔离环境回归和用户验收通过 | 验证个人身份、成员角色、撤权、删除与恢复、重复请求、取消与重启，以及本地到个人账号入口的完整链路。 |
+| 6. 目标环境与后续能力 | 待目标环境验收 | 在目标 Linux 验证 `runsc` 和真实模型供应商。组织空间和 Workflow 在个人空间闭环后推进。 |
+
+## 阶段 3 · 接入统一主会话
+
+- 主助手的创建、列表、历史、事件和生命周期已由 `/api/workbench/sessions` 提供。主会话摘要和创建请求支持可空的 `workspaceId`。`PATCH /api/workbench/sessions/:id/workspace` 按会话修订更新归属，并在事务中校验目标空间及活动回合。目录同时展示主会话和现有 `/api/sessions` 对话。已有对话沿用原 ID、历史和 `/api/local-agent-spaces` 的归属记录。 [当前会话归属服务](../apps/bff/src/agent-spaces/local-space-conversations.service.ts) · [侧栏实现](../apps/web-console/src/features/agent-spaces/SpaceConversationTree.tsx)
+- 两条分支默认都打开 `workflows.sqlite`。Agent 空间和主工作台旧库分别使用了不同含义的 `18`、`19`。迁移 `21` 按表结构识别旧库，升级旧 SOP 表名并补齐缺失的表。隔离库通过空库初始化、两种旧库升级、重启和备份恢复测试，保留已有回合、操作、会话归属、文件与产物。 [数据库迁移](../apps/bff/src/storage/migrations/workspace-integration.ts)
+- 主 Agent 模块化负责工具装配、内部委派、回合和取消。空间负责会话归属、角色、文件授权与产物。联调时沿用主工作台的调用上下文和回执，BFF 根据可信会话取当前空间，重新校验传入的资源引用。阶段 5 新增了个人账号下的独立入口，复用主会话状态机和空间执行。
+
+**本地验证。** Chrome 从目录和全局分别创建主会话，把全局对话移入后核对原 ID 和消息。用同一工作区的两条对话、另一工作区的一条对话验证草稿、消息、生成锁和停止提示的隔离，刷新后恢复选中位置。生成期间刷新会继续读取同一回合，测试确认模型请求只发送一次，并可在刷新后停止。旧对话可打开，翻页后打开旧会话继续保留已加载的目录条目。浏览器使用测试模型响应，Mastra 原生委派另通过真实本地 BFF 和 Runtime 的 HTTP 回归。
+
+## 阶段 4 · 从对话运行 CSV 并保存报表
+
+- 对话旁提供空间资料和产物入口，显示文件名、来源运行和下载操作。用户可以上传 CSV 或选择历史报表作为本轮输入。所有输入引用由 BFF 按空间和当前角色校验。
+- 聊天始终在左，Agent 空间在右。可在标题栏收起或展开 Agent 空间，也可拖动面板左边缘调整宽度。上传的第一份文件会带入对话，也可点历史报表加入本轮。选择已发布的 Agent 后，在对话输入框描述任务并点击「运行任务」。BFF 从当前会话读取空间，使用主工作台工具回执记录运行。执行沿用该版本配置的模型和已有 CSV 沙箱。运行记录关联会话、回合、输入、执行版本和输出。 [空间运行服务](../apps/bff/src/agent-spaces/agent-space-runs.ts) · [CSV 沙箱](../apps/agent-cli/src/services/agent-space/csv-sandbox.ts)
+- 在对话里显示实际返回的运行状态、审批和产物链接。运行成功时由 BFF 提交产物和结果。既有相同请求 ID 重试规则、写回前权限复查和回收站恢复继续纳入验收。
+
+**本地验证。** Chrome 使用真实 BFF、Mastra 和 Docker `runc`。从「销售运营」目录打开两条对话，第一条上传并汇总销售 CSV，下载确认 `East,30`。第二条选择上一轮报表作为上期 CSV，下载确认 `East,33,30,10.00`。用本地模型协议测试服务验证跨空间文件拒绝、坏 CSV 原件保留、重复请求幂等、删除审批与恢复、停止时中断模型且没有产物。 [端到端测试](../apps/agent-cli/test/smoke/workspace-conversation-csv.test.ts)
+
+## 阶段 5 · 个人协作与状态验收
+
+- 登录个人工作台后，从「对话」继续自己的主会话，也可在 Agent 空间点击「在空间中新建对话」。对话可在有读取权限的空间之间移动，保留原会话和消息。SQLite 迁移 `23` 保存个人会话归属，旧本地会话保留原归属。空间成员仍可按角色读取共享文件和产物，只有对话创建者能读取自己的历史、事件与回合。
+- 个人文本对话使用本账号选定的模型连接。CSV 运行使用空间所有者绑定的发布版本，并保存发起人。Owner 与 Runner 可运行，Owner 与 Editor 可上传，只有 Owner 能审批删除和恢复文件。[个人主会话服务](../apps/bff/src/workbench/personal-workbench.service.ts) · [空间运行服务](../apps/bff/src/agent-spaces/agent-space-runs.ts)
+- 运行中撤权、解绑版本或移走输入会使本次授权失效。随后恢复权限、版本或文件也需要发起新回合。停止会中止上游请求，服务重启后活动回合显示中断，历史报表继续可读。重复请求返回同一回合。[时序验收](../apps/bff/test/helpers/personal-workbench-live.ts)
+- Chrome 验证个人账号窄屏对话、收展、上传、下载、刷新与移动对话。签名会话回归验证四种角色和跨账号隔离。隔离环境使用真实 Keycloak、OpenBao、Mastra、Docker `runc` 和本地模型协议服务验证执行与时序。SQLite 测试覆盖 v22 升级、离线恢复、跨账号隔离及中断收敛。[Chrome 与权限测试](../apps/bff/test/smoke/personal-workbench.test.ts) · [存储回归](../apps/bff/test/unit/workbench/personal-workbench-storage.test.ts)
+
+## 阶段 6 · 部署验收与后续扩展
+
+- **目标环境验收。** 按已有决定，开发阶段以本地验收交付。在对外开放前，使用目标 Linux 的 `runsc`、目标 IdP、OpenBao 和真实模型供应商跑一次浏览器闭环。验证容器网络限制、资源上限、异常退出和残留容器回收。
+- **组织空间与 Workflow。** 个人空间闭环后，加入组织归属、创建权限和成员生命周期。允许 Owner 将已发布的 Workflow 加入空间，沿用固定版本、文件授权与产物溯源。
+
+### 部署前复验
+
+在目标 Linux 的预发布 Docker 上运行以下命令。将示例镜像标签换成预发布实际使用的 CSV 镜像标签。Chrome 可通过 `ORBIT_BROWSER_EXECUTABLE` 指定，也可使用 Playwright 已安装的 Chromium。命令会启动隔离 Keycloak、OpenBao 和测试模型供应商，并使用临时数据库。
+
+```bash
+pnpm build
+export ORBIT_AGENT_SPACE_OCI_RUNTIME=runsc
+export ORBIT_AGENT_SPACE_TEST_IMAGE_ID="$(docker image inspect orbit-agent-space-csv:staging --format '{{.Id}}')"
+pnpm --filter agent-runtime test test/smoke/agent-space-sandbox.test.ts
+pnpm exec node scripts/run-openbao-smoke.mjs --space-run --browser
+```
+
+- 容器 smoke 检查无外网路由、只读根目录和非特权用户，并读取 Docker 返回的 CPU、内存、交换空间和进程数上限。等待容器实际运行后分别中止调用和强制结束容器，验证两次均完成回收。启动恢复用例验证当前部署的残留容器被回收，其他部署的容器仍运行。 [容器 smoke](../apps/agent-cli/test/smoke/agent-space-sandbox.test.ts)
+- Chrome 用例从真实 Keycloak 登录开始，在个人空间绑定固定版本、上传两期 CSV、下载一期报表、刷新恢复历史，并在另一条对话中复用一期报表。时序用例继续验证运行中撤权、解绑、回收输入、取消与重启。 [浏览器与时序验收](../apps/bff/test/live/agent-space-personal.test.ts)
+
+本机 Docker Desktop 使用 `runc` 已通过容器 smoke 和 Chrome 闭环，目标 Linux 的 `runsc` 结果待补。
+
+### 目标服务验收
+
+在预发布 `/studio` 使用目标 IdP 的个人测试账号登录。通过「模型连接」配置预发布供应商凭据，通过「Agent 配置」发布固定版本。用两份合成 CSV 在个人空间验证上期汇总 `East,30`，再在另一条对话带入上期报表并验证环比 `East,33,30,10.00`。核对目标 OpenBao 的凭据读写与供应商调用记录，记录部署版本、镜像 ID、Docker 运行时、运行结果和失败回收结果。
+
+## 本地复验入口
+
+状态复测使用真实 Chrome 或 Ego、实际本机 BFF 与 Mastra Runtime、本地模型协议测试服务。已验证同空间和跨空间草稿、消息及选中项隔离，生成期间锁定切换，停止提示局限在当前对话。本地模式和个人账号入口都已验证从统一主会话运行 CSV 与复用产物。
+
+```bash
+pnpm build
+pnpm --filter agent-web-console test
+pnpm --filter agent-bff test test/smoke/server.test.ts test/smoke/agent-space-members.test.ts test/unit/storage/workflow-database.test.ts
+pnpm --filter agent-runtime test test/unit/service-api test/smoke/nest-host-compatibility.test.ts
+```
+
+浏览器用例需在构建后将 `ORBIT_BROWSER_EXECUTABLE` 设为本机 Chrome 可执行文件的路径。阶段 4 的浏览器与 Docker 用例可以单独运行。
+
+```bash
+docker build -t orbit-agent-space-csv:dev ops/agent-space
+ORBIT_AGENT_SPACE_TEST_IMAGE_ID=$(docker image inspect orbit-agent-space-csv:dev --format '{{.Id}}') \
+  pnpm --filter agent-runtime test test/smoke/workspace-conversation-csv.test.ts test/smoke/agent-space-sandbox.test.ts
+```
+
+手动体验时，本地 BFF 和 Agent 使用相同的 `AGENT_SERVICE_TOKEN`。Agent 设置 `ORBIT_AGENT_SPACE_IMAGE_ID` 为上述镜像 ID，本地用 `ORBIT_AGENT_SPACE_OCI_RUNTIME=runc`。在 Agent 配置页用已配置模型保存并发布版本，再从工作区目录新建对话，在右侧 Agent 空间上传或选择文件。
+
+阶段 5 的时序回归可使用同一镜像执行。
+
+```bash
+ORBIT_AGENT_SPACE_TEST_IMAGE_ID=$(docker image inspect orbit-agent-space-csv:dev --format '{{.Id}}') \
+  pnpm exec node scripts/run-openbao-smoke.mjs --space-run
+```
+
+## 原版个人空间验收记录
+
+**第 1 步已通过隔离环境验收。** 使用真实 Keycloak 和 OpenBao，从无组织账号登录开始，通过 BFF 保存个人 API Key、创建 Agent 并发布版本。验证另一账号无法读取和引用该模型，以及 OpenBao 写入凭据无法读取密钥，独立读取凭据可以按固定版本读取。模型供应商调用在运行阶段验收。
+
+复验命令为 `pnpm exec node scripts/run-openbao-smoke.mjs --personal`。第一阶段提交为 `2a1413d`。
+
+**第 2 步已通过空间权限验收。** BFF smoke 使用独立的登录会话验证空间默认私有、两个空间分别授权、Owner 只能绑定自己的已发布 Agent，以及 Viewer、Editor 和 Runner 的读取、上传、运行权限。用同一会话复验降权和撤权立即生效。Chrome 验证成员降权后刷新会更新页面权限，移除后刷新会清除详情和空间列表项。
+
+复验使用 `pnpm --filter agent-bff test test/smoke/agent-space-members.test.ts`。设置 `ORBIT_BROWSER_EXECUTABLE` 可一并运行 Chrome 场景，先执行 `pnpm build` 生成页面构建产物。Runner 测试使用受控 Agent 响应检查运行入口的授权，实际 CSV 执行属于第 3 步。
+
+**第 3、4 步已通过隔离环境验收。** 使用真实 Keycloak、OpenBao、Agent Service 和 Docker 容器，供应商响应由本地 HTTPS 协议测试服务提供。验证自配模型调用、汇总、历史产物复用和环比，坏 CSV 保留原件且不生成产物，删除须由 Owner 批准且可从回收站恢复。两期大额报表的环比结果为 10.00%，分组仍可正确匹配。Chrome 单独验证了页面上传、运行和下载。
+
+构建 CSV 镜像后，将镜像 ID 设置为 `ORBIT_AGENT_SPACE_TEST_IMAGE_ID`，运行 `pnpm exec node scripts/run-openbao-smoke.mjs --space-run`。
+
+**第 5 步的本机验证已通过，目标环境验收待完成。** 在模型请求挂起时重启 BFF，验证上游连接及时关闭，原运行标记为中断且没有产物，重新发起可成功生成报表。已生成报表、恢复的文件和运行记录仍可读取，未授权账号仍被拒绝。SQLite 拒绝缺少空间表的备份。Docker 回收测试确认只清理当前部署的残留容器。本机使用 runc 和本地模型协议测试服务。
+
+## 原版个人空间的隔离环境启动
+
+1. BFF 设置 `BFF_SAAS_PERSONAL_ACCESS=restricted`。IdP 需支持无组织用户完成 OIDC 登录。现有组织用户可通过归属选择进入个人工作台。
+2. 模型沿用现有 OpenBao 配置和模型出口。BFF 额外设置 `OPENBAO_PERSONAL_MODEL_TOKEN_FILE`，仅授予个人数据路径的创建权限。Agent 执行 Token 需要读取这个路径。路径格式为 `personal/<sha256(JSON.stringify([issuer, tenantId]))>/models/<随机凭据名称>`。更新模型连接时重新输入 API Key，已有发布版本继续引用原模型修订。
+3. 执行 `docker build -t orbit-agent-space-csv:dev ops/agent-space`，从 `docker image inspect` 取得镜像 ID。Agent 设置 `ORBIT_AGENT_SPACE_IMAGE_ID` 和 `ORBIT_AGENT_SPACE_OCI_RUNTIME=runsc`。本地开发可用 `runc` 验证固定程序。
+4. Agent 继续启用 `AGENT_SAAS_MODEL_ACCESS=restricted`、`MODEL_CONTROL_BASE_URL` 和现有的 OpenBao 执行凭据。容器由单机 Agent 管理，启动时回收残留容器。
+5. 在同一维护窗口备份产品 SQLite 和 OpenBao。恢复后验证原账号仍可下载产物、用原发布版本发起运行，且其他空间仍无法访问文件。
+
+目标环境的验收安排见「阶段 6」。

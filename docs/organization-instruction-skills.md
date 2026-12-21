@@ -74,8 +74,8 @@ Agent 创建/更新接受 `skillReferences` 字符串数组，最多 4 个、不
 公共包由具备部署文件系统权限的维护者导入，先在隔离环境验证，再按维护流程执行；命令不会把任意 Registry 内容自动同步成平台公共包：
 
 ```bash
-# 在 apps/bff 的工作目录配置 SOP_DATA_ROOT，指向目标产品库目录。
-SOP_DATA_ROOT=/absolute/path/to/sops pnpm --filter agent-bff skills:public import /absolute/path/to/text-package.json
+# 在 apps/bff 的工作目录配置 WORKFLOW_DATA_ROOT，指向目标产品库目录。
+WORKFLOW_DATA_ROOT=/absolute/path/to/workflows pnpm --filter agent-bff skills:public import /absolute/path/to/text-package.json
 ```
 
 维护者应保存命令输出的引用/哈希。此命令不接受用户 Cookie、角色或服务 Token；租户 HTTP 无公共写入路径。
@@ -93,14 +93,14 @@ Agent 页面复用共享控制面契约，编辑名称、职责、组织模型�
 平台不新增自定义登录系统，也不将组织管理员升级成平台管理员。受控部署账号使用离线 CLI 打开目标产品库，边界是宿主文件和进程执行权限。建议部署使用可追溯的独立系统账号；共享 Unix 账号只能追溯到该系统账号，不能推断背后的人。
 
 ```bash
-# 所有命令须设置 SOP_DATA_ROOT，明确指向目标产品库目录。
-SOP_DATA_ROOT=/absolute/path/to/sops pnpm --filter agent-bff skills:public list
-SOP_DATA_ROOT=/absolute/path/to/sops pnpm --filter agent-bff skills:public import /absolute/path/to/text-package.json
-SOP_DATA_ROOT=/absolute/path/to/sops pnpm --filter agent-bff skills:public get 'public-skill:<uuid>'
-SOP_DATA_ROOT=/absolute/path/to/sops pnpm --filter agent-bff skills:public references 'public-skill:<uuid>'
+# 所有命令须设置 WORKFLOW_DATA_ROOT，明确指向目标产品库目录。
+WORKFLOW_DATA_ROOT=/absolute/path/to/workflows pnpm --filter agent-bff skills:public list
+WORKFLOW_DATA_ROOT=/absolute/path/to/workflows pnpm --filter agent-bff skills:public import /absolute/path/to/text-package.json
+WORKFLOW_DATA_ROOT=/absolute/path/to/workflows pnpm --filter agent-bff skills:public get 'public-skill:<uuid>'
+WORKFLOW_DATA_ROOT=/absolute/path/to/workflows pnpm --filter agent-bff skills:public references 'public-skill:<uuid>'
 # 先 get 当前 revision，再操作；disable 可换为 restore / withdraw / reclaim。
-SOP_DATA_ROOT=/absolute/path/to/sops pnpm --filter agent-bff skills:public disable 'public-skill:<uuid>' 0
-SOP_DATA_ROOT=/absolute/path/to/sops pnpm --filter agent-bff skills:public audit
+WORKFLOW_DATA_ROOT=/absolute/path/to/workflows pnpm --filter agent-bff skills:public disable 'public-skill:<uuid>' 0
+WORKFLOW_DATA_ROOT=/absolute/path/to/workflows pnpm --filter agent-bff skills:public audit
 ```
 
 `list` 每页最多 100 条，返回 nextCursor 后可作为第二个参数翻页；`audit` 展示最近 50 条平台操作。旧 `skills:public:import <file>` 保持兼容并接入相同审计。包摘要的 createdBy 仍为平台标记，真实维护者记录在 `platform_skill_audit.actor=hostname:username:uid`，命令不接受自报 actor、组织 Cookie 或服务 Token。

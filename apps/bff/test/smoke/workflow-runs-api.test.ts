@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { builtinNodeRegistry, type WorkflowStageECapabilityRegistry } from "@orbit/workflow-core";
 import { createBffHttpServer } from "../../src/server.js";
-import { createTestDraft } from "../unit/sops/test-fixtures.js";
+import { createTestDraft } from "../unit/workflows/test-fixtures.js";
 
 const servers: Server[] = [];
 const roots: string[] = [];
@@ -158,7 +158,7 @@ async function startBff(agentBaseUrl: string): Promise<string> {
     skillsRoot: join(root, "skills"),
     remoteRegistryUrl: registryPath,
     registryServiceUrl: "",
-    sopDataRoot: join(root, "sops"),
+    workflowDataRoot: join(root, "workflows"),
     workflowStageECapabilities: ENABLED_STAGE_E_CAPABILITIES,
   }));
 }
@@ -174,7 +174,7 @@ afterEach(async () => {
 });
 
 describe("workflow-runs API smoke", () => {
-  it("产品 CLI 导出、发布并启动 BFF 上的 SOP，运行记录可从产品 API 查询", async () => {
+  it("产品 CLI 导出、发布并启动 BFF 上的 Workflow，运行记录可从产品 API 查询", async () => {
     const baseUrl = await startBff(await startMockAgent());
     const draft = createTestDraft("cli-workflow");
     const entry = fileURLToPath(new URL("../../../orbit-cli/src/main.js", import.meta.url));
@@ -183,12 +183,12 @@ describe("workflow-runs API smoke", () => {
       const { stdout } = await exec(process.execPath, [entry, ...args, "--url", baseUrl]);
       return JSON.parse(stdout);
     };
-    expect((await request(baseUrl, "/api/sops", "POST", { draft })).status).toBe(201);
-    const exported = await orbit("sop", "export", draft.id);
+    expect((await request(baseUrl, "/api/workflows", "POST", { draft })).status).toBe(201);
+    const exported = await orbit("workflow", "export", draft.id);
     expect(exported).toMatchObject({ id: draft.id, nodes: draft.nodes, revision: 0 });
 
-    const { data: version } = await orbit("sop", "publish", draft.id, "--revision", "0");
-    const { data: run } = await orbit("sop", "run", draft.id, "--version", version.id);
+    const { data: version } = await orbit("workflow", "publish", draft.id, "--revision", "0");
+    const { data: run } = await orbit("workflow", "run", draft.id, "--version", version.id);
     expect(run).toMatchObject({ mode: "production", workflowId: draft.id, versionId: version.id });
     const history = await request(baseUrl, `/api/workflow-runs?workflowId=${draft.id}`);
     await expect(history.json()).resolves.toMatchObject({ data: [{ id: run.id }] });
@@ -204,7 +204,7 @@ describe("workflow-runs API smoke", () => {
     }));
     const base = await startBff(upstream);
     const draft = createTestDraft("quota-propagation");
-    expect((await request(base, "/api/sops", "POST", { draft })).status).toBe(201);
+    expect((await request(base, "/api/workflows", "POST", { draft })).status).toBe(201);
     const response = await request(base, "/api/workflow-runs", "POST", { workflowId: draft.id, mode: "draft" });
     expect(response.status).toBe(429);
     expect(response.headers.get("retry-after")).toBe("60");
@@ -214,8 +214,8 @@ describe("workflow-runs API smoke", () => {
   it("区分草稿和发布运行，转发可续传 SSE，并传播取消", async () => {
     const baseUrl = await startBff(await startMockAgent());
     const draft = createTestDraft("workflow-run-api");
-    expect((await request(baseUrl, "/api/sops", "POST", { draft })).status).toBe(201);
-    const publish = await request(baseUrl, `/api/sops/${draft.id}/publish`, "POST", { expectedRevision: 0, releaseNotes: "run" });
+    expect((await request(baseUrl, "/api/workflows", "POST", { draft })).status).toBe(201);
+    const publish = await request(baseUrl, `/api/workflows/${draft.id}/publish`, "POST", { expectedRevision: 0, releaseNotes: "run" });
     const version = (await publish.json() as { data: { id: string } }).data;
 
     const inlineDraft = { ...draft, name: "尚未保存的画布状态" };
@@ -230,7 +230,7 @@ describe("workflow-runs API smoke", () => {
     expect(productionRun).toMatchObject({ versionId: version.id });
     expect(productionRun.contentHash).toBeTruthy();
     // 运行定义取启动时的快照，后续查询和草稿改动不能替换它。
-    await request(baseUrl, `/api/sops/${draft.id}`, "PUT", { expectedRevision: 0, draft: { ...draft, name: "后续编辑" } });
+    await request(baseUrl, `/api/workflows/${draft.id}`, "PUT", { expectedRevision: 0, draft: { ...draft, name: "后续编辑" } });
     await expect((await request(baseUrl, `/api/workflow-runs/${draftRun.id}/definition`)).json())
       .resolves.toMatchObject({ data: { name: inlineDraft.name, nodes: inlineDraft.nodes } });
     await expect((await request(baseUrl, `/api/workflow-runs/${productionRun.id}/definition`)).json())
@@ -274,8 +274,8 @@ describe("workflow-runs API smoke", () => {
   it("生产运行递归解析并向 Agent 传递固定 Subworkflow 版本闭包", async () => {
     const baseUrl = await startBff(await startMockAgent());
     const childDraft = createTestDraft("workflow-run-child");
-    expect((await request(baseUrl, "/api/sops", "POST", { draft: childDraft })).status).toBe(201);
-    const childPublish = await request(baseUrl, `/api/sops/${childDraft.id}/publish`, "POST", { expectedRevision: 0 });
+    expect((await request(baseUrl, "/api/workflows", "POST", { draft: childDraft })).status).toBe(201);
+    const childPublish = await request(baseUrl, `/api/workflows/${childDraft.id}/publish`, "POST", { expectedRevision: 0 });
     const childVersion = (await childPublish.json() as { data: { id: string; workflowId: string; contentHash: string } }).data;
     const parentDraft = createTestDraft("workflow-run-parent");
     const definition = builtinNodeRegistry.get("subworkflow")!;
@@ -298,8 +298,8 @@ describe("workflow-runs API smoke", () => {
       { id: "start-subworkflow", source: { nodeId: "start", portId: "out" }, target: { nodeId: "subworkflow", portId: "in" } },
       { id: "subworkflow-end", source: { nodeId: "subworkflow", portId: "result" }, target: { nodeId: "end", portId: "in" } },
     ];
-    expect((await request(baseUrl, "/api/sops", "POST", { draft: parentDraft })).status).toBe(201);
-    const parentPublish = await request(baseUrl, `/api/sops/${parentDraft.id}/publish`, "POST", { expectedRevision: 0 });
+    expect((await request(baseUrl, "/api/workflows", "POST", { draft: parentDraft })).status).toBe(201);
+    const parentPublish = await request(baseUrl, `/api/workflows/${parentDraft.id}/publish`, "POST", { expectedRevision: 0 });
     const parentVersion = (await parentPublish.json() as { data: { id: string } }).data;
 
     const response = await request(baseUrl, "/api/workflow-runs", "POST", {
@@ -366,8 +366,8 @@ describe("workflow-runs API smoke", () => {
       { id: "start-agent", source: { nodeId: "start", portId: "out" }, target: { nodeId: "agent", portId: "in" } },
       { id: "agent-end", source: { nodeId: "agent", portId: "result" }, target: { nodeId: "end", portId: "in" } },
     ];
-    expect((await request(baseUrl, "/api/sops", "POST", { draft: source })).status).toBe(201);
-    const publishWorkflowResponse = await request(baseUrl, `/api/sops/${source.id}/publish`, "POST", { expectedRevision: 0 });
+    expect((await request(baseUrl, "/api/workflows", "POST", { draft: source })).status).toBe(201);
+    const publishWorkflowResponse = await request(baseUrl, `/api/workflows/${source.id}/publish`, "POST", { expectedRevision: 0 });
     expect(publishWorkflowResponse.status).toBe(201);
     const workflowVersion = (await publishWorkflowResponse.json() as { data: { id: string } }).data;
 

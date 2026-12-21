@@ -1,19 +1,19 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
-import { SqliteSopsRepository } from "../../../src/sops/sqlite-sops.repository.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
+import { SqliteWorkflowsRepository } from "../../../src/workflows/sqlite-workflows.repository.js";
 import { SqliteWorkflowRunsRepository } from "../../../src/workflow-runs/sqlite-workflow-runs.repository.js";
 import { WorkflowRunsService } from "../../../src/workflow-runs/workflow-runs.service.js";
 import type { WorkflowRunSnapshot } from "../../../src/workflow-runs/workflow-runs.types.js";
 import { OrganizationOperationsService } from "../../../src/identity/organization-operations.service.js";
 import { runWithOrganizationAuthorization } from "../../../src/identity/organization-authorization.js";
 import { verifiedIdentityFromClaims } from "../../../src/identity/organization-claims.js";
-import { createTestDraft } from "../sops/test-fixtures.js";
+import { createTestDraft } from "../workflows/test-fixtures.js";
 import { builtinNodeRegistry } from "@orbit/workflow-core";
 import type { ProxyResult } from "../../../src/runtime-connection/agent-proxy.service.js";
 
-const databases: SopDatabase[] = [];
+const databases: WorkflowDatabase[] = [];
 afterEach(() => databases.splice(0).forEach((db) => db.onModuleDestroy()));
 const identity = (roles: string[], subject = "alice", tenantId = "org-a", issuer = "issuer") => verifiedIdentityFromClaims({
   iss: issuer, sub: subject, organization: { org: { id: tenantId } }, orbit_org_roles: { [tenantId]: roles },
@@ -21,9 +21,9 @@ const identity = (roles: string[], subject = "alice", tenantId = "org-a", issuer
 const decision = { interruptId: "interrupt-1", action: "approve" as const, idempotencyKey: "private-key", data: { secret: "approval-body-secret" } };
 
 function setup() {
-  const database = new SopDatabase({ sopDatabasePath: ":memory:", requireTenantContext: true });
+  const database = new WorkflowDatabase({ workflowDatabasePath: ":memory:", requireTenantContext: true });
   databases.push(database);
-  const sops = new SqliteSopsRepository(database);
+  const workflows = new SqliteWorkflowsRepository(database);
   const runs = new SqliteWorkflowRunsRepository(database);
   let snapshot: WorkflowRunSnapshot = {
     id: "run-a", workflowId: "workflow-a", mode: "draft", status: "waiting", createdAt: Date.now(), inputs: {}, nodeRuns: {},
@@ -43,8 +43,8 @@ function setup() {
     resumeWorkflowRun: vi.fn(async () => { snapshot = { ...snapshot, status: "succeeded", waiting: undefined }; return response(); }),
     workflowEventStream: vi.fn(async () => new Response()),
   };
-  const service = new WorkflowRunsService(agent, sops, runs, { resolvePublishedVersion: () => undefined }, database, new OrganizationOperationsService(database));
-  runWithOrganizationAuthorization(identity(["editor"]), () => sops.createDraft(createTestDraft("workflow-a")));
+  const service = new WorkflowRunsService(agent, workflows, runs, { resolvePublishedVersion: () => undefined }, database, new OrganizationOperationsService(database));
+  runWithOrganizationAuthorization(identity(["editor"]), () => workflows.createDraft(createTestDraft("workflow-a")));
   return { service, agent, runs, database, snapshot };
 }
 
@@ -78,7 +78,7 @@ describe("Workflow 控制操作授权", () => {
     expect(cursor).toBeTruthy();
     await runWithOrganizationAuthorization(asBeta, async () => {
       await expect(service.listPage(snapshot.workflowId, "1", cursor)).rejects.toMatchObject({ statusCode: 404 });
-      new SqliteSopsRepository(database).createDraft(createTestDraft(snapshot.workflowId));
+      new SqliteWorkflowsRepository(database).createDraft(createTestDraft(snapshot.workflowId));
       runs.saveRun({ ...snapshot, id: "beta-old", createdAt: snapshot.createdAt - 1 }, "mallory");
       expect(await service.listPage(snapshot.workflowId, "1", cursor)).toEqual({
         items: [expect.objectContaining({ id: "beta-old", initiatedBy: "mallory" })],

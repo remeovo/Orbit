@@ -277,7 +277,7 @@ export class SkillInstallerService {
   }
 
   /** Stores a validated custom skill package. */
-  async uploadCustomSkill(input: SkillPackageInput): Promise<
+  async uploadCustomSkill(input: SkillPackageInput, localOnly = false): Promise<
     | { ok: true; skillPackage: ValidatedSkillPackage }
     | { ok: true; skillPackage: ValidatedSkillPackage; publishedToRegistry: true }
     | { ok: false; code: string; message: string; errors: string[] }
@@ -286,7 +286,7 @@ export class SkillInstallerService {
     if (!validated.ok) {
       return { ok: false, code: "SKILL_PACKAGE_INVALID", message: "skill package is invalid", errors: validated.errors };
     }
-    const published = await this.skillStore.publishPackageToRegistry(input);
+    const published = !localOnly && await this.skillStore.publishPackageToRegistry(input);
     if (published) {
       return { ok: true, skillPackage: validated.package, publishedToRegistry: true };
     }

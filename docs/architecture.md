@@ -40,7 +40,7 @@ Web 与 BFF 使用共享契约，不依赖 Mastra DSL 或 snapshot。`workflow-c
 | --- | --- |
 | `src/main.tsx`、`app/` | React 挂载、导航和应用装配 |
 | `src/pages/` | 各业务页面与设计预览入口 |
-| `src/features/<domain>/` | Agent、聊天、技能、设置、SOP 的状态、交互和业务组件 |
+| `src/features/<domain>/` | Agent、聊天、技能、设置、Workflow 的状态、交互和业务组件 |
 | `src/components/` | 跨领域的布局和展示组件 |
 | `src/api/` | HTTP、SSE、DTO 转换与公共导出 |
 | `src/styles/` | 全局主题和样式；领域样式留在对应 feature |
@@ -56,7 +56,7 @@ Web 与 BFF 使用共享契约，不依赖 Mastra DSL 或 snapshot。`workflow-c
 | `agents/` | Agent 草稿、发布版本、独立试跑 |
 | `sessions/` | 会话、聊天和消息流 |
 | `skills/` | 技能目录、安装、校验 |
-| `sops/` | 工作流草稿、版本、发布规则 |
+| `workflows/` | 工作流草稿、版本、发布规则 |
 | `workflow-runs/` | 运行控制、SSE、恢复与运行投影 |
 | `workspace/` | 个人资料、界面设置 |
 | `runtime-connection/` | Agent 连接、代理与健康状态 |
@@ -109,7 +109,7 @@ Registry 的 `main.ts` 负责装配，`http/` 处理协议，`registry/` 维护�
 | Agent 推理与工具循环、子 Agent 推理 | Mastra Agent | Agent 版本映射、允许工具、子任务状态与预算 |
 | MCP 客户端 / 服务端、stdio 握手及工具转换 | `@mastra/mcp` 与其标准 SDK transport | 信任名单、审批、脱敏、并发和错误分类 |
 | 对话历史 | Mastra Memory + LibSQLStore | 产品会话元数据与所有权 |
-| SOP 调度、暂停与恢复 | Mastra Workflow / snapshot | 发布校验、IR 编译、节点事件与产品运行投影 |
+| Workflow 调度、暂停与恢复 | Mastra Workflow / snapshot | 发布校验、IR 编译、节点事件与产品运行投影 |
 | 工具上下文的默认观测行为 | Mastra `noopObserve` | 治理审计和事件映射 |
 
 已移除无生产调用的直接 OpenAI 客户端、消息修补器、备用 LLM executor 和旧 Agent recovery 状态机。没有启用第二套重试或恢复引擎。

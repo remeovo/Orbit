@@ -8,11 +8,11 @@ import { ModelCatalog } from "../../src/mastra/models/model-catalog.js";
 import { createOrbitMastraMemory } from "../../src/mastra/memory/factory.js";
 import { startModelProvider } from "../fixtures/model-provider.js";
 import type { AgentBuilderTurnInput } from "@orbit/runtime-contracts";
-for (const protocol of ["openai-compatible", "openai", "anthropic", "google", "deepseek"]) {
-  it(`${protocol}: 真实 Mastra 归纳、近期窗口、复用摘要及非法归纳拒绝`, async () => {
+for (const [protocol, omitUsage] of [...["openai-compatible", "openai", "anthropic", "google", "deepseek"].map(protocol => [protocol, false] as const), ["openai-compatible", true] as const]) {
+  it(`${protocol}${omitUsage ? "（缺失用量）" : ""}: 真实 Mastra 归纳、近期窗口、复用摘要及非法归纳拒绝`, async () => {
     let invalid = false;
-    const provider = await startModelProvider({ textOnly: true, text: body => {
-      if (JSON.stringify(body).includes("你只归纳历史设计资料")) return invalid ? '{"summary":"不完整"}' : JSON.stringify({ summary: "用户要求保留 Orbit 术语，设计翻译助手。", confirmedConstraints: [{ text: "保留 Orbit 术语", sourceMessageId: "m0" }], openQuestions: [] });
+    const provider = await startModelProvider({ omitUsage, textOnly: true, text: body => {
+      if (JSON.stringify(body).includes("你只归纳历史设计资料")) return invalid ? '{"summary":"不完整"}' : JSON.stringify({ summary: "用户要求保留 Orbit 术语，设计翻译助手。", confirmedConstraintIds: ["c0"], openQuestionIds: [] });
       return "依据已确认要求继续设计。";
     } });
     const storage = new InMemoryStore({ id: randomUUID() });
@@ -30,6 +30,8 @@ for (const protocol of ["openai-compatible", "openai", "anthropic", "google", "d
       expect(first.memory?.revision).toBe(summaryCalls);
       expect(first.contextSnapshot!.estimatedInputTokens).toBeLessThanOrEqual(first.contextSnapshot!.inputBudgetTokens);
       expect(provider.requests).toHaveLength(summaryCalls + 1);
+      expect(first.progress?.generation).toEqual({ calls: 1, completedCalls: 1, knownUsageCalls: omitUsage ? 0 : 1, ...(!omitUsage ? { inputTokens: 8, outputTokens: 4 } : {}) });
+      expect(first.progress?.summary).toEqual({ calls: summaryCalls, completedCalls: summaryCalls, knownUsageCalls: omitUsage ? 0 : summaryCalls, ...(!omitUsage ? { inputTokens: summaryCalls * 8, outputTokens: summaryCalls * 4 } : {}) });
       const summaryBody = JSON.stringify(provider.requests.slice(0, summaryCalls).map(request => request.body)), mainBody = JSON.stringify(provider.requests.at(-1)!.body);
       expect(summaryBody).not.toContain('"name":"update_agent_plan"');
       expect(mainBody).toContain("保留 Orbit 术语");expect(mainBody).not.toContain("OLD_DETAIL_1 ");expect(mainBody).toContain("OLD_DETAIL_15");expect(mainBody).toContain("改成正式口吻");
@@ -54,4 +56,16 @@ it("工具目录返回过大时逐步预算检查中止，不能静默裁剪继�
     expect(provider.requests).toHaveLength(1);
     expect(Object.keys(mastra.listAgents())).toHaveLength(0);
   } finally { await mastra.shutdown();await provider.close(); }
+});
+it("工具循环到步数上限后即使有候选修改也不能返回成功方案", async () => {
+  const provider = await startModelProvider({ repeatTool: true, tool: { name: "update_agent_plan", input: { name: "候选名称" } } });
+  const storage = new InMemoryStore({ id: randomUUID() });
+  const mastra = new Mastra({ storage, logger: new ConsoleLogger({ name: "builder-steps", level: LogLevel.ERROR }) });
+  const adapter = new MastraAgentBuilderAdapter({ mastra, memory: createOrbitMastraMemory(storage), catalog: new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } }), policy: { selectModel: async (_role, model) => ({ model, budgetAction: "allow" }), selectFallbackModel: async () => null, finalizeUsage: async () => {} } });
+  const calls: string[] = [];
+  try {
+    await expect(adapter.turn({ sessionId: randomUUID(), turnId: randomUUID(), modelId: "fixture/test-model", message: "设计", history: [], plan: { name: "原名", description: "", systemPrompt: "设计", preferences: "", modelId: "fixture/test-model", skillIds: [] }, catalog: { models: [{ reference: "fixture/test-model", name: "QA" }], skills: [] } }, event => { if (event.type === "operation") calls.push(event.operation.call!.callId); }, new AbortController().signal)).rejects.toMatchObject({ code: "BUILDER_STEP_LIMIT" });
+    expect(provider.requests).toHaveLength(8); expect(calls).toHaveLength(8); expect(new Set(calls).size).toBe(8);
+    expect(Object.keys(mastra.listAgents())).toHaveLength(0);
+  } finally { await mastra.shutdown(); await provider.close(); }
 });

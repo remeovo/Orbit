@@ -15,7 +15,7 @@ it("公共治理 CLI 在隔离真实库中导入、停用、冲突、恢复、�
       { path: "SKILL.md", content: "---\nname: cli-guide\ndescription: Guide\n---\nCLI fixture" },
       { path: "skill.json", content: '{"id":"cli-guide","name":"CLI guide","version":"1.0.0"}' },
     ] }));
-    const command = (...args: string[]) => exec(process.execPath, ["--import", createRequire(import.meta.url).resolve("tsx"), fileURLToPath(new URL("../../../src/entrypoints/public-skills-admin.ts", import.meta.url)), ...args], { env: { ...process.env, SOP_DATA_ROOT: join(root, "sops") }, timeout: 10_000 });
+    const command = (...args: string[]) => exec(process.execPath, ["--import", createRequire(import.meta.url).resolve("tsx"), fileURLToPath(new URL("../../../src/entrypoints/public-skills-admin.ts", import.meta.url)), ...args], { env: { ...process.env, WORKFLOW_DATA_ROOT: join(root, "workflows") }, timeout: 10_000 });
     const call = async (...args: string[]) => JSON.parse((await command(...args)).stdout);
     const one = await call("import", file); expect(one.scope).toBe("public");
     expect((await call("list")).items).toContainEqual(one);

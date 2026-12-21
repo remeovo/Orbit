@@ -1,67 +1,47 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { SessionSummary } from "../../api/index";
-import { groupSessionResources } from "../../features/chat/lib/session-resources";
+import type { SpaceConversationTreeProps } from "../../features/agent-spaces/SpaceConversationTree";
 import { AnimatedSidebarProvider } from "../beui/components/motion/animated-sidebar";
 import { AppSidebar } from "./AppSidebar";
 
-function renderSidebar(sessionGroups = groupSessionResources([], {}, false), activeSessionId: string | null = null) {
+function renderSidebar({ conversations = [], spaces = [], assignments = {}, activeId = null }: {
+  conversations?: SpaceConversationTreeProps["conversations"];
+  spaces?: SpaceConversationTreeProps["directory"]["spaces"];
+  assignments?: SpaceConversationTreeProps["directory"]["assignments"];
+  activeId?: string | null;
+} = {}) {
   return renderToStaticMarkup(
     <AnimatedSidebarProvider labels={{ toggle: "切换侧栏" }}>
-      <AppSidebar
-        current="agent"
-        theme="dark"
-        onNavigate={vi.fn()}
-        onSettings={vi.fn()}
-        onThemeToggle={vi.fn()}
-        newChatDisabled={false}
-        sessionGroups={sessionGroups}
-        activeSessionId={activeSessionId}
-        onNewChat={vi.fn()}
-        onSelectSession={vi.fn()}
-      />
+      <AppSidebar current="agent" theme="dark" onNavigate={vi.fn()} onSettings={vi.fn()} onThemeToggle={vi.fn()}
+        newChatDisabled={false} activeSessionId={activeId} onNewChat={vi.fn()} onSelectSession={vi.fn()}
+        spaceTree={{ conversations, activeWorkspaceId: activeId ? assignments[activeId] : undefined, onNewChat: vi.fn(), onPin: vi.fn(), onDelete: vi.fn(),
+          directory: { spaces, assignments, ready: true, error: undefined, load: vi.fn(), create: vi.fn(), move: vi.fn(), assign: vi.fn(), forget: vi.fn() } }} />
     </AnimatedSidebarProvider>,
   );
 }
 
 describe("AppSidebar", () => {
-  it("显示 Orbit 的工作台入口与独立的会话空状态", () => {
+  it("保留工作台入口，并在目录下方展示最近对话", () => {
     const markup = renderSidebar();
-    for (const label of ["新聊天", "Agent", "Workflow", "Skills", "设置"]) {
+    for (const label of ["新聊天", "主页", "Agent", "Workflow", "Skills", "设置"]) {
       expect(markup).toContain(`aria-label="${label}"`);
-      expect(markup).not.toContain(`>${label}</span>`);
     }
-    expect(markup).toContain('aria-current="page"');
+    expect(markup.indexOf('aria-label="主页"')).toBeLessThan(markup.indexOf('aria-label="Agent"'));
     expect(markup).toContain('aria-label="调整侧栏宽度"');
-    expect(markup).not.toContain("模型配置");
-    expect(markup).not.toContain("本地用户");
-    const footer = markup.indexOf('aria-label="外观与设置"');
-    expect(footer).toBeGreaterThan(markup.indexOf('aria-label="Skills"'));
-    expect(markup.indexOf('aria-label="切换浅色主题"')).toBeGreaterThan(footer);
-    expect(markup.indexOf('aria-label="设置"')).toBeGreaterThan(markup.indexOf('aria-label="切换浅色主题"'));
-    expect(markup).toContain("还没有会话");
+    expect(markup).toContain("还没有未归属的对话");
+    expect(markup.indexOf(">工作区</h2>")).toBeLessThan(markup.indexOf(">最近</h2>"));
   });
 
-  it("展开当前 Agent 分组，选中历史会话并保留本地名称", () => {
-    const session = {
-      id: "session-a",
-      createdAt: null,
-      updatedAt: null,
-      busy: false,
-      messageCount: 1,
-      rounds: null,
-      agent: { id: "agent-a", name: "编辑助手", skills: [] },
-    } satisfies SessionSummary;
-    const groups = groupSessionResources(
-      [{ ...session, id: "session-b", agent: null }, session],
-      { [session.id]: { title: "审阅第二版" } },
-      false,
-    );
-    const markup = renderSidebar(groups, session.id);
-    expect(markup).toContain('role="tree" aria-label="历史会话"');
-    expect(markup).toContain("编辑助手");
-    expect(markup).toContain("审阅第二版");
-    expect(markup).toContain('aria-level="2" aria-selected="true" tabindex="0" draggable="false"');
-    expect(markup).not.toContain("会话 session-");
+  it("展开当前工作区，未绑定会话只显示在最近列表", () => {
+    const markup = renderSidebar({
+      spaces: [{ id: "space-a", name: "销售运营", role: "owner" }],
+      conversations: [{ id: "session-b", kind: "file", label: "未归属对话" }, { id: "session-a", kind: "file", label: "本周环比" }],
+      assignments: { "session-a": "space-a" }, activeId: "session-a",
+    });
+    const recent = markup.indexOf('aria-label="最近对话"');
+    expect(markup.indexOf('aria-label="销售运营的对话"')).toBeLessThan(markup.indexOf("本周环比"));
+    expect(markup.lastIndexOf("本周环比")).toBeLessThan(recent);
+    expect(markup.indexOf("未归属对话")).toBeGreaterThan(recent);
+    expect(markup).toContain('aria-current="page"');
   });
 });

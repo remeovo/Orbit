@@ -67,7 +67,7 @@ it("同一 Mastra 实例交替执行 CLI 与卡片时，身份和工具权限不
 }, 15_000);
 
 for (const protocol of ["openai-chat", "openai-responses", "anthropic", "google", "deepseek"] as const) {
-  it(`${protocol}：真实 SDK + Mastra Agent 通过生成、流式工具往返和 SOP LLM 节点`, async () => {
+  it(`${protocol}：真实 SDK + Mastra Agent 通过生成、流式工具往返和 WORKFLOW LLM 节点`, async () => {
     const provider = await startModelProvider();
     const modelCatalog = new ModelCatalog({
       env: { TEST_MODEL_KEY: "fixture-secret" },
@@ -280,7 +280,7 @@ for (const protocol of ["openai-chat", "openai-responses", "anthropic", "google"
   }, 15_000);
 }
 
-it("四种供应商协议的 Agent 可以在同一 SOP 中串行执行并传递结构化结果", async () => {
+it("四种供应商协议的 Agent 可以在同一 WORKFLOW 中串行执行并传递结构化结果", async () => {
   const { MastraWorkflowRuntimeAdapter } =
     await import("../../src/mastra/adapters/workflow-runtime-adapter.js");
   const { MastraWorkflowCompilerAdapter } =
@@ -307,7 +307,7 @@ it("四种供应商协议的 Agent 可以在同一 SOP 中串行执行并传递�
   });
   const mastra = new Mastra({
     storage: new InMemoryStore({ id: randomUUID() }),
-    logger: new ConsoleLogger({ name: "multi-model-sop", level: LogLevel.ERROR }),
+    logger: new ConsoleLogger({ name: "multi-model-workflow", level: LogLevel.ERROR }),
   });
   const modelPolicyService = {
     selectModel: vi.fn(async (_role, model) => ({ model, budgetAction: "allow" })),

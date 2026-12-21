@@ -2,13 +2,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { OrganizationOperationsService } from "../../../src/identity/organization-operations.service.js";
 import { runWithOrganizationAuthorization } from "../../../src/identity/organization-authorization.js";
 import { verifiedIdentityFromClaims } from "../../../src/identity/organization-claims.js";
 import { SqliteWorkflowRunsRepository } from "../../../src/workflow-runs/sqlite-workflow-runs.repository.js";
 
-const databases: SopDatabase[] = [];
+const databases: WorkflowDatabase[] = [];
 const roots: string[] = [];
 afterEach(async () => {
   databases.splice(0).forEach((db) => db.onModuleDestroy());
@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 const identity = verifiedIdentityFromClaims({ iss: "issuer", sub: "alice", organization: { org: { id: "org-a" } }, orbit_org_roles: { "org-a": ["admin"] } });
 function setup() {
-  const db = new SopDatabase({ sopDatabasePath: ":memory:", requireTenantContext: true }); databases.push(db);
+  const db = new WorkflowDatabase({ workflowDatabasePath: ":memory:", requireTenantContext: true }); databases.push(db);
   return { db, operations: new OrganizationOperationsService(db) };
 }
 
@@ -45,13 +45,13 @@ describe("组织操作与持久化审计", () => {
 
   it("数据库重启后仍保留不可变发起人与审计", async () => {
     const root = await mkdtemp(join(tmpdir(), "orbit-operation-restart-")); roots.push(root);
-    const db = new SopDatabase({ sopDataRoot: root, requireTenantContext: true }); databases.push(db);
+    const db = new WorkflowDatabase({ workflowDataRoot: root, requireTenantContext: true }); databases.push(db);
     const operations = new OrganizationOperationsService(db);
     await runWithOrganizationAuthorization(identity, () => operations.perform("workflow.run", { type: "workflow", id: "workflow" }, async (actor) => {
       new SqliteWorkflowRunsRepository(db).saveRun({ id: "run", workflowId: "workflow", mode: "draft", status: "waiting", createdAt: Date.now(), inputs: {}, nodeRuns: {} }, actor?.subject);
     }));
     db.onModuleDestroy();
-    const reopened = new SopDatabase({ sopDataRoot: root, requireTenantContext: true }); databases.push(reopened);
+    const reopened = new WorkflowDatabase({ workflowDataRoot: root, requireTenantContext: true }); databases.push(reopened);
     runWithOrganizationAuthorization(identity, () => {
       expect(new SqliteWorkflowRunsRepository(reopened).getInitiator("run")).toBe("alice");
       expect(reopened.database.prepare("select subject, phase from organization_audit_events order by rowid").all())

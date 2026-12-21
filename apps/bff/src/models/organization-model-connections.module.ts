@@ -1,5 +1,5 @@
 import { Module, type DynamicModule } from "@nestjs/common";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { OrganizationOperationsService } from "../identity/organization-operations.service.js";
 import { OpenBaoModelCredentials } from "./openbao-model-credentials.js";
 import { OrganizationModelConnectionError } from "./organization-model-connection-input.js";
@@ -15,7 +15,7 @@ export function configuredModelCredentials(env = process.env): OrganizationModel
     async verify() { throw new OrganizationModelConnectionError(503, "MODEL_CREDENTIAL_UNAVAILABLE", "组织凭据服务尚未配置。"); },
   };
   if (!OPENBAO_ADDR || !OPENBAO_MODEL_MOUNT || !OPENBAO_TOKEN_FILE) throw new Error("OpenBao model credentials configuration is incomplete");
-  return new OpenBaoModelCredentials({ baseURL: OPENBAO_ADDR, mount: OPENBAO_MODEL_MOUNT, tokenFile: OPENBAO_TOKEN_FILE });
+  return new OpenBaoModelCredentials({ baseURL: OPENBAO_ADDR, mount: OPENBAO_MODEL_MOUNT, tokenFile: OPENBAO_TOKEN_FILE }, fetch, env, env.OPENBAO_PERSONAL_MODEL_TOKEN_FILE);
 }
 
 /** 产品库保存元数据；凭据仍由外部 OpenBao 管理，当前 HTTP 白名单保持关闭。 */
@@ -25,8 +25,8 @@ export class OrganizationModelConnectionsModule {
     return {
       module: OrganizationModelConnectionsModule, imports: [database], controllers: [OrganizationModelConnectionsController],
       providers: [OrganizationOperationsService, OrganizationModelConnectionsRepository, {
-        provide: ModelInvocationsService, inject: [SopDatabase, OrganizationModelConnectionsRepository],
-        useFactory: (storage: SopDatabase, models: OrganizationModelConnectionsRepository) => new ModelInvocationsService(storage, models),
+        provide: ModelInvocationsService, inject: [WorkflowDatabase, OrganizationModelConnectionsRepository],
+        useFactory: (storage: WorkflowDatabase, models: OrganizationModelConnectionsRepository) => new ModelInvocationsService(storage, models),
       }, {
         provide: OrganizationModelConnectionsService, inject: [OrganizationModelConnectionsRepository, OrganizationOperationsService],
         useFactory: (repository: OrganizationModelConnectionsRepository, operations: OrganizationOperationsService) =>

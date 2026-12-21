@@ -49,7 +49,7 @@ describe("BFF service credential boundary", () => {
     roots.push(root);
     const bff = await listen(await createBffHttpServer({
       agentBaseUrl: upstream, agentServiceToken: token,
-      filePath: join(root, "business.json"), skillDataRoot: join(root, "skills"), sopDataRoot: join(root, "sops"),
+      filePath: join(root, "business.json"), skillDataRoot: join(root, "skills"), workflowDataRoot: join(root, "workflows"),
     }));
     const cases: Array<[string, RequestInit]> = [
       ["/api/sessions", {}],
@@ -79,7 +79,7 @@ describe("BFF service credential boundary", () => {
     vi.stubEnv("AGENT_SERVICE_TOKEN", undefined);
     await expect(createBffHttpServer({
       agentBaseUrl: "http://127.0.0.1:3181", filePath: join(root, "business", "state.json"),
-      skillDataRoot: join(root, "skills"), sopDataRoot: join(root, "sops"),
+      skillDataRoot: join(root, "skills"), workflowDataRoot: join(root, "workflows"),
       identity: { mode: "saas", baseURL: "https://orbit.example.com", issuerBaseURL: "https://id.example.com/realms/orbit", jwksURL: "https://id.example.com/realms/orbit/protocol/openid-connect/certs", clientID: "orbit-web", clientSecret: "client-secret", sessionSecret: "a1".repeat(32), sessionStorePath: join(root, "sessions", "session.sqlite") },
     })).rejects.toThrow(/AGENT_SERVICE_TOKEN/);
     expect(await readdir(root)).toEqual([]);

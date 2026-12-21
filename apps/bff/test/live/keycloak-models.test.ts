@@ -12,12 +12,12 @@ import { organizationModelSecretPrefix } from "@orbit/service-auth/openbao";
 import { createBffHttpServer } from "../../src/server.js";
 import { createKeycloakFixture } from "../helpers/keycloak-fixture.js";
 import { cleanupFixture, listenHttp, stopAgent } from "../helpers/workflow-http-fixture.js";
-import { createTestDraft } from "../unit/sops/test-fixtures.js";
+import { createTestDraft } from "../unit/workflows/test-fixtures.js";
 import { createTestHttpsProxy } from "../../../../scripts/test-https-proxy.mjs";
 import { startModelProvider } from "../../../agent-cli/test/fixtures/model-provider.js";
 import { ORGANIZATION_WORKFLOW_APPROVAL_POLICY } from "../../src/identity/workflow-approval-policy.js";
 import { organizationSkillFixture, verifyOrganizationSkills } from "../helpers/organization-skills-live.js";
-import { SopDatabase } from "../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../src/storage/workflow-database.js";
 import { PlatformSkillsService } from "../../src/skills/platform-skills.service.js";
 import { createStaticWebFixture } from "../helpers/static-web-fixture.mjs";
 import { verifySkillManagementBrowser } from "../helpers/skills-browser-live.mjs";
@@ -87,11 +87,11 @@ describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("M2 真实身份、凭据
     let agent = await startAgent(); cleanup.push(() => stopAgent(agent.child));
     let publicReference = "";
     if (process.env.ORBIT_SKILL_SMOKE === "1") {
-      const platform = new SopDatabase({ sopDataRoot: join(root, "sops") });
+      const platform = new WorkflowDatabase({ workflowDataRoot: join(root, "workflows") });
       try { publicReference = new PlatformSkillsService(platform).importPackage(organizationSkillFixture("1.0.0", "M4_PUBLIC_REFERENCE_GUIDE")).reference; }
       finally { platform.onModuleDestroy(); }
     }
-    const bff = await createBffHttpServer({ agentBaseUrl: agent.baseURL, agentServiceToken: serviceToken, filePath: join(root, "business.json"), sopDataRoot: join(root, "sops"), skillDataRoot: join(root, "skills"),
+    const bff = await createBffHttpServer({ agentBaseUrl: agent.baseURL, agentServiceToken: serviceToken, filePath: join(root, "business.json"), workflowDataRoot: join(root, "workflows"), skillDataRoot: join(root, "skills"),
       identity: { mode: "saas", baseURL, issuerBaseURL: identity.issuer, jwksURL: `${identity.issuer}/protocol/openid-connect/certs`, clientID: identity.clientID, clientSecret: identity.clientSecret,
         sessionSecret: "d".repeat(64), sessionStorePath: join(root, "sessions.sqlite"), workflowAccess: "restricted", modelAccess: "restricted",
         skillAccess: process.env.ORBIT_SKILL_SMOKE === "1" ? "restricted" : "disabled",
@@ -119,8 +119,8 @@ describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("M2 真实身份、凭据
     const config = { ...definition.createDefaultConfig(), model: created.data.reference, prompt: { kind: "literal" as const, value: "Return JSON" } };
     workflow.nodes.splice(1, 0, { kind: "builtin", type: "llm", id: "llm", version: 1, label: "模型", position: { x: 0, y: 80 }, config, ports: definition.createPorts(config) });
     workflow.edges = [{ id: "a", source: { nodeId: "start", portId: "out" }, target: { nodeId: "llm", portId: "in" } }, { id: "b", source: { nodeId: "llm", portId: "text" }, target: { nodeId: "end", portId: "in" } }];
-    expect((await api(alice, "/api/sops", { draft: workflow })).status).toBe(201);
-    const published = await api(bob, `/api/sops/${workflow.id}/publish`, { expectedRevision: 0 }); expect(published.status).toBe(201);
+    expect((await api(alice, "/api/workflows", { draft: workflow })).status).toBe(201);
+    const published = await api(bob, `/api/workflows/${workflow.id}/publish`, { expectedRevision: 0 }); expect(published.status).toBe(201);
     const run = async () => {
       const started = await api(alice, "/api/workflow-runs", { workflowId: workflow.id, versionId: published.data.id, mode: "production" });
       expect(started.status, JSON.stringify(started)).toBe(201); const id = started.data.id;
@@ -158,8 +158,8 @@ describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("M2 真实身份、凭据
     const betaWorkflow = structuredClone(workflow); const betaNode = betaWorkflow.nodes.find((node) => node.id === "llm")!;
     if (betaNode.kind !== "builtin" || betaNode.type !== "llm") throw new Error("fixture LLM missing");
     betaNode.config.model = betaModel.data.reference;
-    expect((await api(mallory, "/api/sops", { draft: betaWorkflow })).status).toBe(201);
-    const betaVersion = await api(mallory, `/api/sops/${workflow.id}/publish`, { expectedRevision: 0 }); expect(betaVersion.status).toBe(201);
+    expect((await api(mallory, "/api/workflows", { draft: betaWorkflow })).status).toBe(201);
+    const betaVersion = await api(mallory, `/api/workflows/${workflow.id}/publish`, { expectedRevision: 0 }); expect(betaVersion.status).toBe(201);
     const beforeParallel = upstream.requests.length;
     await Promise.all([run(), (async () => {
       const started = await api(mallory, "/api/workflow-runs", { workflowId: workflow.id, versionId: betaVersion.data.id, mode: "production" }); expect(started.status).toBe(201);
@@ -176,8 +176,8 @@ describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("M2 真实身份、凭据
     gated.edges = [{ id: "a", source: { nodeId: "start", portId: "out" }, target: { nodeId: "approval", portId: "in" } },
       { id: "b", source: { nodeId: "approval", portId: "approved" }, target: { nodeId: "llm", portId: "in" } },
       { id: "c", source: { nodeId: "llm", portId: "text" }, target: { nodeId: "end", portId: "in" } }];
-    expect((await api(alice, "/api/sops", { draft: gated })).status).toBe(201);
-    const gatedVersion = await api(bob, `/api/sops/${gated.id}/publish`, { expectedRevision: 0 }); expect(gatedVersion.status).toBe(201);
+    expect((await api(alice, "/api/workflows", { draft: gated })).status).toBe(201);
+    const gatedVersion = await api(bob, `/api/workflows/${gated.id}/publish`, { expectedRevision: 0 }); expect(gatedVersion.status).toBe(201);
     const waiting = await api(alice, "/api/workflow-runs", { workflowId: gated.id, versionId: gatedVersion.data.id, mode: "production" }); expect(waiting.status).toBe(201);
     let interrupt = "";
     await expect.poll(async () => { const snapshot = (await api(alice, `/api/workflow-runs/${waiting.data.id}`)).data; interrupt = snapshot.waiting?.waiting?.interruptId; return snapshot.status; }).toBe("waiting");
@@ -199,7 +199,7 @@ describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("M2 真实身份、凭据
         logoutEditor: () => identity.logout("bob"),
       });
       await expect.poll(async () => {
-        const metadata = new Database(join(root, "sops", "workflows.sqlite"), { readonly: true });
+        const metadata = new Database(join(root, "workflows", "workflows.sqlite"), { readonly: true });
         try { return metadata.prepare("select count(*) as n from organization_sessions where deleted_at is not null and memory_cleaned_at is null").get(); }
         finally { metadata.close(); }
       }, { timeout: 12_000 }).toEqual({ n: 0 });

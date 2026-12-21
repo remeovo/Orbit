@@ -29,7 +29,7 @@ export class SkillsModule {
             new SkillRegistryService(local, packages, installer),
         },
       ],
-      exports: [SkillRegistryService],
+      exports: [SkillRegistryService, SkillValidatorService],
     };
   }
 }

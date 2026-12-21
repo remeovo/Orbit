@@ -9,7 +9,7 @@ import { OrganizationOperationsService } from "../identity/organization-operatio
 import { OrganizationModelConnectionsRepository } from "../models/organization-model-connections.repository.js";
 import { OrganizationSessionError } from "../sessions/organization-sessions.errors.js";
 import { OrganizationSkillsService } from "../skills/organization-skills.service.js";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 
 function parse(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new OrganizationSessionError(400, "AGENT_INPUT_INVALID", "Agent 参数无效。");
@@ -24,7 +24,7 @@ function parse(value: unknown) {
 /** SaaS 无工具 Agent 配置与固定版本，避免开放依赖全局技能目录的本机工作台服务。 */
 export class OrganizationAgentsService {
   constructor(private readonly profiles: AgentProfileRepository, private readonly versions: AgentVersionRepository,
-    private readonly operations: OrganizationOperationsService, private readonly models: OrganizationModelConnectionsRepository, private readonly storage: SopDatabase, private readonly skills?: OrganizationSkillsService) {}
+    private readonly operations: OrganizationOperationsService, private readonly models: OrganizationModelConnectionsRepository, private readonly storage: WorkflowDatabase, private readonly skills?: OrganizationSkillsService) {}
   async list(): Promise<OrganizationAgentProfile[]> { this.operations.require("agent.read"); return (await this.profiles.list()).slice(0, 100); }
   listVersions(id: string) { this.operations.require("agent.read"); return this.versions.list(id).slice(0, 100); }
   async save(value: unknown, id?: string): Promise<OrganizationAgentProfile> {

@@ -15,7 +15,7 @@ export class IdentityController {
     const identity = req.orbit_session?.orbitIdentity;
     if (!identity) throw new Error("Authenticated identity is required");
     const session: BrowserIdentitySession = { issuer: identity.issuer, user: { subject: identity.subject }, tenantId: identity.selectedTenantId,
-      organizations: identity.organizations, ...organizationAccess(identity) };
+      organizations: identity.organizations, ...(identity.personalTenantId === identity.selectedTenantId ? { scope: "personal" } as const : {}), ...organizationAccess(identity) };
     writeJson(res, 200, { ok: true, ...session });
   }
 
@@ -28,10 +28,12 @@ export class IdentityController {
 
   @Post("tenant")
   selectTenant(@Req() req: AuthenticatedRequest, @Body() body: unknown, @Res() res: Response) {
-    const id = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>).tenantId : undefined;
+    const selection = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
     const identity = req.orbit_session?.orbitIdentity;
     if (!identity) throw new Error("Authenticated identity is required");
-    if (typeof id !== "string" || !identity.organizations.some((organization) => organization.id === id)) {
+    const id = selection.scope === "personal" ? identity.personalTenantId : selection.tenantId;
+    const isMember = identity.organizations.some((organization) => organization.id === id);
+    if (typeof id !== "string" || !(isMember || selection.scope === "personal" && id === identity.personalTenantId)) {
       writeJson(res, 403, errorPayload("TENANT_FORBIDDEN", "Tenant membership is required"));
       return;
     }

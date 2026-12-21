@@ -14,16 +14,16 @@ import {
   type NodePositionChange,
 } from "@xyflow/react";
 import {
-  getSopAlignmentSnap,
-  type SopAlignmentGuide,
-} from "../../features/sop/lib/sop-alignment";
+  getWorkflowAlignmentSnap,
+  type WorkflowAlignmentGuide,
+} from "../../features/workflow/lib/workflow-alignment";
 
 /** 把吸附应用到位置变更提交前，避免节点先落在原始位置再跳到辅助线。 */
 export function useCanvasSnapping<NodeType extends Node>(
   nodes: NodeType[],
   setNodes: Dispatch<SetStateAction<NodeType[]>>,
 ) {
-  const [guides, setGuides] = useState<SopAlignmentGuide[]>([]);
+  const [guides, setGuides] = useState<WorkflowAlignmentGuide[]>([]);
   const bypass = useRef(false);
   const dragging = useRef(false);
   const flow = useReactFlow<NodeType>();
@@ -74,7 +74,7 @@ export function useCanvasSnapping<NodeType extends Node>(
         const height =
           Math.max(...moving.map((n) => n.position.y + size(n).h)) - top;
         const viewport = flow.getViewport();
-        const snap = getSopAlignmentSnap(
+        const snap = getWorkflowAlignmentSnap(
           { x: left, y: top },
           { w: width, h: height },
           next

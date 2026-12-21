@@ -6,18 +6,18 @@ import { WorkflowRunsController } from "./workflow-runs.controller.js";
 import { WorkflowRunsService } from "./workflow-runs.service.js";
 import { OrganizationAuthorizationModule } from "../identity/organization-authorization.module.js";
 
-/** 运行控制只消费 SOP 和 Agent 版本仓库，不重新创建其他领域的存储。 */
+/** 运行控制只消费 Workflow 和 Agent 版本仓库，不重新创建其他领域的存储。 */
 @Module({})
 export class WorkflowRunsModule {
   static register(options: {
     runtime: DynamicModule;
     database: DynamicModule;
     versions: DynamicModule;
-    sops: DynamicModule;
+    workflows: DynamicModule;
   }): DynamicModule {
     return {
       module: WorkflowRunsModule,
-      imports: [options.runtime, options.database, options.versions, options.sops, OrganizationAuthorizationModule.register(options.database)],
+      imports: [options.runtime, options.database, options.versions, options.workflows, OrganizationAuthorizationModule.register(options.database)],
       controllers: [WorkflowRunsController],
       providers: [
         OrganizationModelConnectionsRepository,

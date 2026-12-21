@@ -13,8 +13,8 @@ export type AgentSkill = {
   tags: string[];
 };
 
-/** SOP step displayed in the Agent Builder workflow catalog. */
-export type AgentSopStep = {
+/** Workflow step displayed in the Agent Builder workflow catalog. */
+export type AgentWorkflowStep = {
   id: string;
   title: string;
   summary: string;
@@ -25,7 +25,7 @@ export type AgentBuilderConfig = {
   name: string;
   scenario: string;
   selectedSkillIds: string[];
-  selectedSopStepIds: string[];
+  selectedWorkflowStepIds: string[];
 };
 
 type BuilderStorage = Pick<Storage, "getItem" | "setItem">;
@@ -101,7 +101,7 @@ export const agentSkillCatalog: AgentSkill[] = [
   },
 ];
 
-export const agentSopCatalog: AgentSopStep[] = [
+export const agentWorkflowCatalog: AgentWorkflowStep[] = [
   {
     id: "clarify-goal",
     title: "目标澄清",
@@ -133,7 +133,7 @@ export const defaultAgentBuilderConfig: AgentBuilderConfig = {
   name: "我的工作流 Agent",
   scenario: "面向本地研发、资料整理和自动化执行的 all-in-one agent。",
   selectedSkillIds: ["code-workspace", "memory-context", "quality-gate"],
-  selectedSopStepIds: ["clarify-goal", "plan-work", "execute-tools", "verify-result", "deliver-summary"],
+  selectedWorkflowStepIds: ["clarify-goal", "plan-work", "execute-tools", "verify-result", "deliver-summary"],
 };
 
 export const defaultDownloadedSkillIds = ["code-workspace", "memory-context"];
@@ -169,10 +169,10 @@ export function normalizeAgentBuilderConfig(value: unknown): AgentBuilderConfig 
       knownIds(agentSkillCatalog),
       defaultAgentBuilderConfig.selectedSkillIds,
     ),
-    selectedSopStepIds: normalizeIds(
-      record.selectedSopStepIds,
-      knownIds(agentSopCatalog),
-      defaultAgentBuilderConfig.selectedSopStepIds,
+    selectedWorkflowStepIds: normalizeIds(
+      record.selectedWorkflowStepIds,
+      knownIds(agentWorkflowCatalog),
+      defaultAgentBuilderConfig.selectedWorkflowStepIds,
     ),
   };
 }

@@ -12,7 +12,7 @@
 | Registry 发布 | 同版本覆盖、部分 SQL 成功、版本元数据串用 | 写事务，内容哈希文件，版本不可覆盖，相同内容重试不重置下载计数，各版本独立元数据 |
 | Registry 查询 | 字符串排序把 2.9.0 当成比 2.10.0 新 | 按 SemVer 排序；无版本下载选择相同的最新版本；记录实际下载版本 |
 | Registry HTTP | 错误 URL/JSON 可造成未处理异常与进程退出 | 全局异常边界；400/409/413/500；默认 JSON 上限 8 MiB，覆盖分块请求；请求头/请求体期限 |
-| SOP 恢复 | 先替换文件，再发现备份损坏 | 临时副本先检查完整性与迁移兼容性，切换失败恢复原文件和连接；离线入口复用同一实现 |
+| Workflow 恢复 | 先替换文件，再发现备份损坏 | 临时副本先检查完整性与迁移兼容性，切换失败恢复原文件和连接；离线入口复用同一实现 |
 | Workflow 投影 | 迟到事件把终态改回 running | 事件按 id 去重；迟到事件按对应实体的新事件判断，不回退终态；保留完整事件历史 |
 | 审批恢复 | 成功后重试被 BFF 提前拒绝 | 交由同一个 Runtime 的 run-scoped 幂等回执判断；不同决定仍冲突 |
 | 上游连接 | 请求挂起、流背压与断开泄漏 | Agent 普通请求和 Registry 请求默认 30 秒；SSE 只限制建连时间；背压等待可被关闭打断，客户端断开取消上游 |
@@ -38,23 +38,23 @@ bff-business-state.json.sqlite    新的权威业务配置
 
 ### 数据恢复
 
-SOP 在线快照沿用：
+Workflow 在线快照沿用：
 
 ```bash
-pnpm --filter agent-bff sops:backup before-upgrade
-pnpm --filter agent-bff sops:health
+pnpm --filter agent-bff workflows:backup before-upgrade
+pnpm --filter agent-bff workflows:health
 ```
 
 离线恢复前停止所有访问该数据库的 BFF 进程，再执行：
 
 ```bash
-pnpm --filter agent-bff sops:restore <备份文件名.sqlite>
-pnpm --filter agent-bff sops:health
+pnpm --filter agent-bff workflows:restore <备份文件名.sqlite>
+pnpm --filter agent-bff workflows:health
 ```
 
 恢复命令只接受受控 backups 目录中的文件名。运行中的 API 恢复仅支持当前单 BFF 实例，不支持其他进程仍持有旧数据库连接的情况。恢复验证通过后再启动服务。
 
-**SOP 快照只包含 workflows.sqlite，不是全产品备份。** 当前完整备份应停 BFF、Registry 和 Runtime 后，复制业务 SQLite、SOP SQLite、Registry SQLite 与包目录、BFF 技能目录、Runtime 状态以及模型连接密钥文件。恢复演练要同时检查配置、已发布版本、运行状态和包下载。自动备份、异地副本和自动恢复演练仍待下一阶段实现。
+**Workflow 快照只包含 workflows.sqlite，不是全产品备份。** 当前完整备份应停 BFF、Registry 和 Runtime 后，复制业务 SQLite、Workflow SQLite、Registry SQLite 与包目录、BFF 技能目录、Runtime 状态以及模型连接密钥文件。恢复演练要同时检查配置、已发布版本、运行状态和包下载。自动备份、异地副本和自动恢复演练仍待下一阶段实现。
 
 Registry 不迁移已有包路径；新版本包以内容哈希命名，旧版本继续从数据库记录的路径读取并检查哈希。相同版本不能靠重启种子数据来覆盖；修正内容应发布新版本。进程中断可能留下未引用的包或 staging 文件，本轮不自动删除运行数据。
 
@@ -70,7 +70,7 @@ Registry 不迁移已有包路径；新版本包以内容哈希命名，旧版�
 
 建议继续保留模块化单体 BFF 与单一路径 Mastra Runtime；在有容量证据前不拆微服务。
 
-下一阶段的核心表应先明确领域关系：`tenants`、`users`、`tenant_memberships`，以及带 tenant_id 的 Agent/SOP 草稿、不可变版本、会话、运行、技能制品和审计。数据归属必须由服务端已验证身份产生，不能信任客户端任意传入的 tenant_id；外键、唯一索引和 Repository 查询都要包含归属边界。
+下一阶段的核心表应先明确领域关系：`tenants`、`users`、`tenant_memberships`，以及带 tenant_id 的 Agent 和 Workflow 草稿、不可变版本、会话、运行、技能制品和审计。数据归属必须由服务端已验证身份产生，不能信任客户端任意传入的 tenant_id；外键、唯一索引和 Repository 查询都要包含归属边界。
 
 当前尚未解决的公网阻断项：BFF 没有用户认证与租户授权；Runtime 可运行宿主工具；Registry 的 `private` 只是来源标签，并未限制读取；运行投影更新仍依赖查询或 SSE 订阅，尚无独立后台对账；没有按租户计费与资源限额。这一阶段的测试通过不表示可以直接对外开放 SaaS。
 

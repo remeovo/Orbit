@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Agent, type ToolsInput } from "@mastra/core/agent";
+import { Agent, type SubAgent, type ToolsInput } from "@mastra/core/agent";
 import type { Mastra } from "@mastra/core/mastra";
 import type { MastraMemory } from "@mastra/core/memory";
 import type { MastraModelConfig } from "@mastra/core/llm";
@@ -17,6 +17,7 @@ export type OrbitMastraAgentDefinition = {
   /** SDK 模型的稳定配置摘要，包含连接与凭据变更。 */
   modelConfigKey?: string;
   tools: ToolsInput;
+  agents?: Record<string, SubAgent>;
   toolIds: string[];
   skillIds: string[];
   memory?: MastraMemory;
@@ -77,6 +78,7 @@ function definitionCacheKey(definition: OrbitMastraAgentDefinition): string {
           };
         })
         .sort((left, right) => left.key.localeCompare(right.key)),
+      subagentIds: Object.entries(definition.agents ?? {}).map(([name, agent]) => [name, agent.id]).sort(),
       skillIds: [...definition.skillIds].sort(),
       memoryEnabled: Boolean(definition.memory),
     }),
@@ -92,6 +94,7 @@ function createMastraAgent(input: AgentFactoryInput): Agent {
     instructions: input.instructions,
     model: input.model,
     tools: input.tools,
+    agents: input.agents,
     memory: input.memory,
     metadata: {
       orbitAgentId: input.agentId,

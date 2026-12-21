@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { BrowserIdentitySession } from "@orbit/runtime-contracts";
 import type { WorkflowDraft } from "@orbit/workflow-core";
 import { ApiRequestError } from "../api/client";
-import { createSopDraftRemote, fetchSopDrafts } from "../api/workflows";
+import { createWorkflowDraftRemote, fetchWorkflowDrafts } from "../api/workflows";
 import { getErrorMessage } from "../lib/errors/error-factory";
 import { createOrganizationApprovalWorkflow } from "../features/tenant-workflows/approval-workflow";
 import { TenantWorkflowDetail } from "../features/tenant-workflows/TenantWorkflowDetail";
@@ -31,7 +31,7 @@ export function TenantWorkflowPage({ session, onSessionInvalid }: { session: Bro
     const generation = ++reads.current;
     setLoading(true); setError("");
     try {
-      const items = await fetchSopDrafts(session);
+      const items = await fetchWorkflowDrafts(session);
       if (!mounted.current || generation !== reads.current) return;
       setDrafts(items); setSelected((id) => items.some((item) => item.id === id) ? id : items[0]?.id ?? "");
     } catch (reason) { if (generation === reads.current) failure(reason); }
@@ -48,7 +48,7 @@ export function TenantWorkflowPage({ session, onSessionInvalid }: { session: Bro
     // 防止创建前已发出的旧列表覆盖刚创建的草稿。
     reads.current++;
     try {
-      const saved = await createSopDraftRemote(createOrganizationApprovalWorkflow(name, text), session);
+      const saved = await createWorkflowDraftRemote(createOrganizationApprovalWorkflow(name, text), session);
       if (!mounted.current) return;
       setDrafts((items) => [saved, ...items]); setSelected(saved.id); setName(""); setText("");
     } catch (reason) { failure(reason); }
@@ -58,7 +58,7 @@ export function TenantWorkflowPage({ session, onSessionInvalid }: { session: Bro
   const draft = drafts.find((item) => item.id === selected);
   return <main className="tenant-layout">
     <aside aria-label="组织工作流列表">
-      <h1>工作流</h1><Button variant="ghost" size="sm" disabled={loading || busy} onClick={() => void reload()}>刷新列表</Button>
+      <h1>Workflow</h1><Button variant="ghost" size="sm" disabled={loading || busy} onClick={() => void reload()}>刷新列表</Button>
       {loading ? <p role="status">正在读取工作流…</p> : null}
       {!loading && !drafts.length ? <p>当前组织暂无工作流。</p> : null}
       {drafts.map((item) => <Button variant="ghost" size="sm" key={item.id} aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}>{item.name}</Button>)}

@@ -2,7 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { requireServiceTenant } from "@orbit/service-auth";
 import type { CreateOrganizationSession, OrganizationSession, OrganizationSessionsPage, OrganizationSessionVisibility } from "@orbit/runtime-contracts";
-import { SopDatabase } from "../storage/sop-database.js";
+import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { OrganizationSessionError } from "./organization-sessions.errors.js";
 
 type Row = { id: string; created_by: string; visibility: OrganizationSessionVisibility; revision: number; title: string;
@@ -17,7 +17,7 @@ function hidden(): never { throw new OrganizationSessionError(404, "SESSION_NOT_
 /** 每次查询执行组织与个人可见性过滤；管理员角色不能绕过私有会话边界。 */
 @Injectable()
 export class OrganizationSessionsRepository {
-  constructor(@Inject(SopDatabase) private readonly storage: SopDatabase) {}
+  constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase) {}
 
   list(input: { limit?: number; cursor?: string } = {}): OrganizationSessionsPage {
     const { issuer, tenantId, subject } = requireServiceTenant(); const limit = input.limit ?? 50; const cursor = input.cursor ?? "";

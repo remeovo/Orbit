@@ -67,8 +67,8 @@
 .compact-console .toggle.on { background: var(--control-bg); }
 .compact-console .toggle i { background: var(--text-muted); }
 .compact-console .toggle.on i { background: var(--control-ink); }
-.compact-console .sop-studio, .compact-console .sop-topbar, .compact-console .sop-toolbar { background: var(--panel-bg); }
-.compact-console .sop-list-status { font-size: 11px; overflow-wrap: anywhere; }
+.compact-console .workflow-studio, .compact-console .workflow-topbar, .compact-console .workflow-toolbar { background: var(--panel-bg); }
+.compact-console .workflow-list-status { font-size: 11px; overflow-wrap: anywhere; }
 @media (max-width: 1000px) { .compact-console .chat { grid-template-columns: minmax(0, 1fr); } .compact-console .chat > div:last-child { display: none; } }
 @media (max-width: 760px) {
   .compact-console .set { grid-template-columns: minmax(0, 1fr); gap: 24px; }
@@ -78,12 +78,12 @@
 @media (prefers-reduced-motion: reduce) { .compact-console *, .compact-console *::before, .compact-console *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 .compact-console .preflight-issue { display: block; margin-top: 5px; color: var(--danger); overflow-wrap: anywhere; }
 .compact-console .view-pad.builder-canvas { height: 100%; }
-.compact-console .sop-top { background: var(--panel-bg); box-shadow: none; backdrop-filter: none; border-radius: 0; }
-.compact-console .sop-top-actions, .compact-console .sop-tool-mode { box-shadow: none; border-radius: 4px; }
-.compact-console .sop-flow-identity, .compact-console .sop-editor-status { border-radius: 4px; box-shadow: none; }
-.compact-console .sop-pal-item { border: 0 !important; border-radius: 3px; background: transparent !important; padding: 9px 6px; margin: 0; box-shadow: none; }
-.compact-console .sop-pal-item:hover { background: var(--surface-hover) !important; transform: none; }
-.compact-console .sop-pal-nm { font-size: 11px; font-weight: 500; }
-.compact-console .sop-pal-ds { font-size: 10px; line-height: 1.6; }
-.compact-console .sop-node { border-radius: 5px; background: var(--panel-bg); box-shadow: none; }
-.compact-console .sop-node.on { box-shadow: 0 0 0 2px var(--ring); }
+.compact-console .workflow-top { background: var(--panel-bg); box-shadow: none; backdrop-filter: none; border-radius: 0; }
+.compact-console .workflow-top-actions, .compact-console .workflow-tool-mode { box-shadow: none; border-radius: 4px; }
+.compact-console .workflow-flow-identity, .compact-console .workflow-editor-status { border-radius: 4px; box-shadow: none; }
+.compact-console .workflow-pal-item { border: 0 !important; border-radius: 3px; background: transparent !important; padding: 9px 6px; margin: 0; box-shadow: none; }
+.compact-console .workflow-pal-item:hover { background: var(--surface-hover) !important; transform: none; }
+.compact-console .workflow-pal-nm { font-size: 11px; font-weight: 500; }
+.compact-console .workflow-pal-ds { font-size: 10px; line-height: 1.6; }
+.compact-console .workflow-node { border-radius: 5px; background: var(--panel-bg); box-shadow: none; }
+.compact-console .workflow-node.on { box-shadow: 0 0 0 2px var(--ring); }

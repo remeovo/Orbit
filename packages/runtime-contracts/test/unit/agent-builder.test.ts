@@ -54,3 +54,13 @@ it("长会话的完整 session 和同一网络分片中的多个事件都能读�
   expect(await read(combined, combined.length)).toHaveLength(2500);
   await expect(read(JSON.stringify({ type: "session", session: { content: "x".repeat(2_000_001) } }) + "\n", 100_000)).rejects.toThrow("过长");
 });
+
+it("停止无事件的响应流时及时取消读取，不把半轮当作完成", async () => {
+  const cancel = { called: false };
+  const stream = new ReadableStream<Uint8Array>({ cancel() { cancel.called = true; } });
+  const controller = new AbortController();
+  const iterator = readAgentBuilderEvents(stream, controller.signal);
+  const pending = iterator.next(); const rejected = expect(pending).rejects.toThrow("stop");
+  controller.abort(new Error("stop")); await rejected;
+  expect(cancel.called).toBe(true);
+});

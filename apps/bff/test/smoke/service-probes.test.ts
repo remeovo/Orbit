@@ -18,7 +18,7 @@ async function startBff(agentBaseUrl: string, workflowAccess: "disabled" | "rest
     agentServiceToken: token,
     filePath: join(root, "business.json"),
     skillDataRoot: join(root, "skills"),
-    sopDataRoot: join(root, "sops"),
+    workflowDataRoot: join(root, "workflows"),
     identity: {
       mode: "saas",
       baseURL: "http://127.0.0.1",

@@ -121,6 +121,8 @@ export interface PromptInputProps extends Omit<
   onSubmit?: (value: string, model?: string) => void | Promise<void>;
   /** Whether the current form state allows submission independent of editing. */
   submitDisabled?: boolean;
+  /** Shows the send text alongside its icon. */
+  showSendLabel?: boolean;
   /** Modifier requirement for the submit shortcut. Defaults to Enter. */
   submitShortcut?: "enter" | "modifier-enter";
   /** Swaps send for a stop button and blocks new prompts. Default: false */
@@ -155,6 +157,7 @@ export function PromptInput({
   onCommand,
   onSubmit,
   submitDisabled = false,
+  showSendLabel = false,
   submitShortcut = "enter",
   loading = false,
   onStop,
@@ -525,12 +528,12 @@ export function PromptInput({
           <Tooltip content={loading ? t("stop") : t("send")} side="top">
           <Button
             type={loading ? "button" : "submit"}
-            size="icon"
+            size={showSendLabel && !loading ? "sm" : "icon"}
             disabled={loading ? !onStop : !canSubmit}
             aria-label={loading ? t("stop") : t("send")}
             onClick={loading ? onStop : undefined}
             className={cn(
-              "size-8 rounded-full",
+              showSendLabel && !loading ? "h-8 gap-1.5 rounded-full px-3" : "size-8 rounded-full",
               // Nothing to send: a quiet gray chip, not a dimmed primary. It
               // lights up the moment there is a prompt.
               !loading && !canSubmit && "bg-foreground/[0.06] text-muted-foreground disabled:opacity-100",
@@ -554,6 +557,7 @@ export function PromptInput({
                 )}
               </motion.span>
             </AnimatePresence>
+            {showSendLabel && !loading ? <span>{t("send")}</span> : null}
           </Button>
           </Tooltip>
           {/* While the agent works, a thin arc circles the stop button. */}

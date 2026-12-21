@@ -2,14 +2,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SopDatabase } from "../../../src/storage/sop-database.js";
+import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
 import { OrganizationOperationsService } from "../../../src/identity/organization-operations.service.js";
 import { runWithOrganizationAuthorization } from "../../../src/identity/organization-authorization.js";
 import { verifiedIdentityFromClaims } from "../../../src/identity/organization-claims.js";
 import { OrganizationSkillsRepository } from "../../../src/skills/organization-skills.repository.js";
 import { OrganizationSkillsService } from "../../../src/skills/organization-skills.service.js";
 
-const databases: SopDatabase[] = [];
+const databases: WorkflowDatabase[] = [];
 afterEach(() => databases.splice(0).forEach((db) => db.onModuleDestroy()));
 const as = <T>(roles: string[], operation: () => T, tenant = "alpha", issuer = "https://id.example") => runWithOrganizationAuthorization(verifiedIdentityFromClaims({
   iss: issuer, sub: "alice", organization: { org: { id: tenant } }, orbit_org_roles: { [tenant]: roles },
@@ -22,7 +22,7 @@ function textPackage(version = "1.0.0", text = "Only explain the provided materi
   ] };
 }
 function fixture(scoped = true) {
-  const db = new SopDatabase({ sopDatabasePath: ":memory:", requireTenantContext: scoped }); databases.push(db);
+  const db = new WorkflowDatabase({ workflowDatabasePath: ":memory:", requireTenantContext: scoped }); databases.push(db);
   const repository = new OrganizationSkillsRepository(db);
   const service = new OrganizationSkillsService(repository, new OrganizationOperationsService(db), true);
   return { db, repository, service };
@@ -117,16 +117,16 @@ describe("组织说明型技能", () => {
   });
   it("文本文件只保存于产品库，重启和备份恢复保持哈希与组织归属，不生成安装目录", async () => {
     const root = await mkdtemp(join(tmpdir(), "orbit-m4-skill-storage-"));
-    let database: SopDatabase | undefined;
+    let database: WorkflowDatabase | undefined;
     try {
-      database = new SopDatabase({ sopDataRoot: root, requireTenantContext: true });
+      database = new WorkflowDatabase({ workflowDataRoot: root, requireTenantContext: true });
       let service = new OrganizationSkillsService(new OrganizationSkillsRepository(database), new OrganizationOperationsService(database), true);
       const original = as(["admin"], () => {
         const skill = service.upload(textPackage()); service.publish(skill.reference, { packageSha256: skill.packageSha256 }); return skill;
       });
       expect((await readdir(root)).every((name) => /^workflows\.sqlite(?:-wal|-shm)?$/.test(name))).toBe(true);
       database.onModuleDestroy();
-      database = new SopDatabase({ sopDataRoot: root, requireTenantContext: true });
+      database = new WorkflowDatabase({ workflowDataRoot: root, requireTenantContext: true });
       service = new OrganizationSkillsService(new OrganizationSkillsRepository(database), new OrganizationOperationsService(database), true);
       as(["admin"], () => {
         expect(service.get(original.reference)).toMatchObject({ published: true, packageSha256: original.packageSha256 });
@@ -135,7 +135,7 @@ describe("组织说明型技能", () => {
       expect(() => as(["admin"], () => service.download(original.reference), "beta")).toThrowError(expect.objectContaining({ code: "SKILL_NOT_FOUND" }));
       database.onModuleDestroy();
       // 平台维护模式做整库备份/恢复；租户 HTTP 没有这些权限。
-      database = new SopDatabase({ sopDataRoot: root });
+      database = new WorkflowDatabase({ workflowDataRoot: root });
       const backup = await database.backup("m4-text-files");
       await database.restore(backup);
       const repository = new OrganizationSkillsRepository(database);

@@ -352,9 +352,9 @@ export class SkillRegistryService {
   }
 
   /** Stores a custom package and returns its registry item. */
-  async uploadCustomSkill(input: SkillPackageInput): Promise<SkillRegistryItem | { errors: string[] }> {
+  async uploadCustomSkill(input: SkillPackageInput, localOnly = false): Promise<SkillRegistryItem | { errors: string[] }> {
     return this.withLifecycleLock("custom-upload", "upload", async () => {
-      const result = await this.installer.uploadCustomSkill(input);
+      const result = await this.installer.uploadCustomSkill(input, localOnly);
       if (!result.ok) {
         return { errors: result.errors };
       }
