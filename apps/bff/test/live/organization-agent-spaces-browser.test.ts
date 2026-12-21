@@ -12,7 +12,7 @@ import { WorkflowDatabase } from "../../src/storage/workflow-database.js";
 import { createKeycloakFixture } from "../helpers/keycloak-fixture.js";
 import { createStaticWebFixture } from "../helpers/static-web-fixture.mjs";
 import { builtinNodeRegistry } from "@orbit/workflow-core";
-import { ORGANIZATION_WORKFLOW_APPROVAL_POLICY, type BrowserWorkflowRun } from "@orbit/runtime-contracts";
+import { ORGANIZATION_WORKFLOW_APPROVAL_POLICY, type BrowserIdentitySession, type BrowserWorkflowRun } from "@orbit/runtime-contracts";
 import { cleanupFixture, listenHttp, startAgentProcess, stopAgent } from "../helpers/workflow-http-fixture.js";
 import { createTestDraft } from "../unit/workflows/test-fixtures.js";
 
@@ -54,6 +54,12 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     let bff = await startBff();
     cleanup.push(() => close(bff));
     backend = await listenHttp(bff);
+    const readiness = await fetch(`${baseURL}/api/readyz`, { signal: AbortSignal.timeout(5_000) });
+    expect(readiness.status).toBe(200);
+    expect(await readiness.json()).toEqual({ ok: true, ready: true });
+    const capabilities = await fetch(`${baseURL}/api/auth/config`, { signal: AbortSignal.timeout(5_000) });
+    expect(capabilities.status).toBe(200);
+    expect(await capabilities.json()).toMatchObject({ mode: "saas", workflowAccess: "restricted", organizationSpaceAccess: "restricted" });
     const browser = await chromium.launch({ executablePath: process.env.ORBIT_BROWSER_EXECUTABLE });
     cleanup.push(() => browser.close());
     const open = async (user: string, viewport: { width: number; height: number }) => {
@@ -73,11 +79,15 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
       await page.getByRole("heading", { name: "组织空间", exact: true }).waitFor();
       const response = await page.request.get(`${baseURL}/api/auth/session`);
       expect(response.status()).toBe(200);
-      return { page, subject: (await response.json()).user.subject };
+      const session: BrowserIdentitySession = await response.json();
+      return { page, session, subject: session.user.subject };
     };
     const admin = await open("alice", { width: 1280, height: 820 });
     const member = await open("bob", { width: 390, height: 844 });
     const other = await open("mallory", { width: 900, height: 700 });
+    expect(admin.session).toMatchObject({ tenantId: keycloak.orgs.alpha, roles: ["admin"] });
+    expect(member.session).toMatchObject({ tenantId: keycloak.orgs.alpha, roles: ["approver"] });
+    expect(other.session).toMatchObject({ tenantId: keycloak.orgs.beta, roles: ["admin"] });
     const name = "Alpha 销售空间";
     await admin.page.getByLabel("新空间名称").fill(name);
     const created = admin.page.waitForResponse(response => response.url() === baseURL + path && response.request().method() === "POST");

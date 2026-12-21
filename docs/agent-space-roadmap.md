@@ -139,7 +139,7 @@ pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
 3. 在 `/studio` 上传合成 CSV，发起带审批节点的固定版本 Workflow，重启 BFF 后由第二个账号审批。核对下载内容、来源运行 ID 与产物数量，复用产物再发起一个等待审批的运行。移出绑定后确认审批返回 `409`、运行进入取消状态、产物数量不增加。空间外账号请求相关运行和文件应返回 `404`。
 4. 在独立数据目录做 v27 备份恢复，保留 Agent Runtime 的运行目录，重启 BFF 并复验原审批人可以读取运行、原发起人可以下载且只有一份产物、空间外账号仍被拒绝。记录部署版本、迁移版本、两次运行 ID 与恢复验收结果。
 
-**隔离环境复验。** `pnpm --filter agent-bff test test/unit/storage/workflow-database.test.ts` 验证了 v26 备份离线恢复时升级 v27。`pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces` 使用真实 Keycloak、Chrome 和 Mastra 验证 v27 恢复后产物可下载、可复用、权限仍生效。目标预发布环境待验收。 [迁移测试](../apps/bff/test/unit/storage/workflow-database.test.ts) · [浏览器验收](../apps/bff/test/live/organization-agent-spaces-browser.test.ts)
+**隔离环境复验。** `pnpm --filter agent-bff test test/unit/storage/workflow-database.test.ts` 验证了 v26 备份离线恢复时升级 v27。`pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces` 使用真实 Keycloak、Chrome 和 Mastra 验证 v27 恢复后产物可下载、可复用、权限仍生效。GitHub Actions 的 `Server checks` 提供 Ubuntu `organization-space` 作业，运行 Workflow 和 Agent CSV 两条浏览器链路，使用临时数据库和独立 Keycloak、OpenBao 容器。目标预发布环境待验收。 [迁移测试](../apps/bff/test/unit/storage/workflow-database.test.ts) · [浏览器验收](../apps/bff/test/live/organization-agent-spaces-browser.test.ts)
 
 ## 本地复验入口
 

@@ -43,3 +43,25 @@ jobs:
           docker run --rm --entrypoint /bin/promtool -v "$PWD/ops/monitoring:/etc/orbit:ro" quay.io/prometheus/prometheus:v3.5.0 check config --syntax-only /etc/orbit/workflow-metrics.yml
           docker run --rm --entrypoint /bin/promtool -v "$PWD/ops/monitoring:/etc/orbit:ro" quay.io/prometheus/prometheus:v3.5.0 test rules /etc/orbit/service-alerts.test.yml
           docker run --rm -v "$PWD/ops/monitoring:/etc/orbit:ro" prom/blackbox-exporter:v0.27.0 --config.file=/etc/orbit/blackbox.yml --config.check
+  organization-space:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --filter agent-bff exec playwright install --with-deps chromium
+      - name: Verify Workflow approvals, artifacts and SQLite recovery
+        run: pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
+      - name: Verify organization Agent CSV on Docker
+        run: |
+          docker build --tag orbit-agent-space-csv:ci ops/agent-space
+          export ORBIT_AGENT_SPACE_TEST_IMAGE_ID="$(docker image inspect orbit-agent-space-csv:ci --format '{{.Id}}')"
+          pnpm exec node scripts/run-openbao-smoke.mjs --organization-space-run
