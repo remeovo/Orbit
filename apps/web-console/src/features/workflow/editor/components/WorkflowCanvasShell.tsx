@@ -55,6 +55,7 @@ export function WorkflowCanvasShell({
   );
   const [leftPanel, setLeftPanel] = useState<"layers" | "palette" | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [draftNodeToInspect, setDraftNodeToInspect] = useState<string>();
   const [spaceHeld, setSpaceHeld] = useState(false);
   const flow = useReactFlow();
   const panMode = interactionMode === "pan" || spaceHeld;
@@ -107,6 +108,12 @@ export function WorkflowCanvasShell({
   useEffect(() => {
     if (editor.showJsonPanel) setInspectorOpen(true);
   }, [editor.showJsonPanel]);
+
+  useEffect(() => {
+    if (run.open || !draftNodeToInspect || editor.scopePath.length) return;
+    editor.focusNode(draftNodeToInspect);
+    setDraftNodeToInspect(undefined);
+  }, [run.open, draftNodeToInspect, editor.scopePath.length, editor.focusNode]);
 
   useEffect(() => {
     if (editor.dirtyRevision === 0) return;
@@ -281,6 +288,13 @@ export function WorkflowCanvasShell({
             versions={run.versions}
             history={run.history}
             onSelectHistory={(id) => { void run.selectHistory(id); }}
+            onEditDraftNode={(id) => {
+              if (editor.scopePath.length) editor.navigateToScope([]);
+              editor.setShowJsonPanel(false);
+              setInspectorOpen(true);
+              setDraftNodeToInspect(id);
+              run.close();
+            }}
             message={run.message}
             decisionPending={run.decisionPending}
             onStart={(input) => {
