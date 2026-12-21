@@ -1,3 +1,4 @@
+import { OrganizationAgentSpaceFilesController } from "./organization-agent-space-files.controller.js";
 import { OrganizationSpaceWorkflowsController } from "./organization-space-workflows.controller.js";
 import { OrganizationSpaceWorkflows } from "./organization-space-workflows.service.js";
 import { Module, type DynamicModule } from "@nestjs/common";
@@ -11,7 +12,8 @@ import { ORGANIZATION_SPACE_MEMBERSHIP, OrganizationAgentSpacesService, type Org
 export class OrganizationAgentSpacesModule {
   static register(database: DynamicModule, spaces: DynamicModule, membership: OrganizationSpaceMembership, features: { csv: boolean; workflows: boolean }): DynamicModule {
     return { module: OrganizationAgentSpacesModule, imports: [database, spaces, OrganizationAuthorizationModule.register(database)],
-      controllers: [OrganizationAgentSpacesController, ...(features.csv ? [OrganizationAgentSpaceExecutionController] : []),
+      controllers: [OrganizationAgentSpacesController, ...(features.csv || features.workflows ? [OrganizationAgentSpaceFilesController] : []),
+        ...(features.csv ? [OrganizationAgentSpaceExecutionController] : []),
         ...(features.workflows ? [OrganizationSpaceWorkflowsController] : [])],
       providers: [OrganizationAgentSpacesService, ...(features.workflows ? [OrganizationSpaceWorkflows] : []), { provide: ORGANIZATION_SPACE_MEMBERSHIP, useValue: membership }],
       exports: features.workflows ? [OrganizationSpaceWorkflows] : [] };

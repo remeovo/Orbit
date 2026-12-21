@@ -1,5 +1,5 @@
 import { assertWorkflowInputBudget } from "@orbit/workflow-core";
-import type { WorkbenchCreateInput, WorkbenchMessageInput, WorkbenchSession, WorkbenchResource, WorkbenchWorkspaceInput } from "./workbench.js";
+import { SPACE_WORKFLOW_FILE_LIMIT, SPACE_WORKFLOW_FILES_INPUT, type WorkbenchCreateInput, type WorkbenchMessageInput, type WorkbenchSession, type WorkbenchResource, type WorkbenchWorkspaceInput } from "./workbench.js";
 
 function record(value: unknown, keys: string[]) {
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !keys.includes(key))) throw new Error("主会话输入包含无效字段。");
@@ -32,10 +32,17 @@ export function parseWorkbenchMessage(value: unknown): WorkbenchMessageInput {
   const result = { turnId: workbenchId(input.turnId), revision: workbenchInteger(input.revision), message: text(input.message, 4000) };
   if (input.workflowRun !== undefined) {
     if (input.spaceRun !== undefined) throw new Error("每轮只能选择一种空间任务。");
-    const selection = record(input.workflowRun, ["versionId", "inputs"]);
+    const selection = record(input.workflowRun, ["versionId", "inputs", "fileIds", "outputName"]);
     assertWorkflowInputBudget(selection.inputs);
+    const inputs = selection.inputs as Record<string, unknown> | undefined;
+    const fileIds = selection.fileIds;
+    if (fileIds !== undefined && (!Array.isArray(fileIds) || !fileIds.length || fileIds.length > SPACE_WORKFLOW_FILE_LIMIT
+      || new Set(fileIds).size !== fileIds.length || inputs && Object.hasOwn(inputs, SPACE_WORKFLOW_FILES_INPUT))) {
+      throw new Error("请选择不同的空间文件，并保留 spaceFiles 输入字段。");
+    }
     return { ...result, workflowRun: { versionId: workbenchId(selection.versionId),
-      ...(selection.inputs === undefined ? {} : { inputs: selection.inputs as Record<string, unknown> }) } };
+      ...(inputs === undefined ? {} : { inputs }), ...(Array.isArray(fileIds) ? { fileIds: fileIds.map(workbenchId) } : {}),
+      ...(selection.outputName === undefined ? {} : { outputName: text(selection.outputName, 120) }) } };
   }
   if (input.spaceRun === undefined) return result;
   const selection = record(input.spaceRun, ["versionId", "inputIds"]);

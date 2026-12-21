@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, expect } from "vitest";
 import { decodeServiceTenant, SERVICE_TENANT_HEADER } from "@orbit/service-auth";
+import type { WorkflowRunSnapshot } from "@orbit/workflow-core";
 import type { AgentSpaceExecution } from "@orbit/runtime-contracts";
 import { createBffHttpServer } from "../../src/server.js";
 
@@ -98,6 +99,8 @@ export async function fixture(personalAccess?: "restricted", browser = false, or
   const executions: { caller: string; tenantId: string; command: AgentSpaceExecution }[] = [];
   const credentials: string[] = [];
   const workflowStarts: unknown[] = [];
+  const workflowSnapshots = new Map<string, WorkflowRunSnapshot>();
+  const workflowCancellations: string[] = [];
   const upstream = await listen(createServer(async (req, res) => {
     state.upstreamHits++;
     if (req.method === "POST" && req.url === "/workflow-runs") {
@@ -106,6 +109,23 @@ export async function fixture(personalAccess?: "restricted", browser = false, or
       workflowStarts.push(JSON.parse(Buffer.concat(chunks).toString()));
       // 记录已收到的启动，但不确认结果，验证 BFF 留下原运行 ID。
       res.destroy();
+      return;
+    }
+    const cancel = req.method === "POST" && req.url?.match(/^\/workflow-runs\/([^/]+)\/cancel$/);
+    if (cancel) {
+      const run = workflowSnapshots.get(cancel[1]);
+      if (!run) { res.writeHead(404); res.end(); return; }
+      workflowCancellations.push(run.id);
+      const cancelled = { ...run, status: "cancelled" as const, finishedAt: Date.now() };
+      workflowSnapshots.set(run.id, cancelled);
+      res.writeHead(202, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, run: cancelled }));
+      return;
+    }
+    if (req.method === "GET" && req.url?.startsWith("/workflow-runs/")) {
+      const run = workflowSnapshots.get(req.url.slice("/workflow-runs/".length));
+      res.writeHead(run ? 200 : 404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(run ? { ok: true, run } : { ok: false, error: { code: "WORKFLOW_RUN_NOT_FOUND" } }));
       return;
     }
     if (req.url !== "/agent-space/run") { res.end("upstream"); return; }
@@ -147,7 +167,7 @@ export async function fixture(personalAccess?: "restricted", browser = false, or
       req.pipe(upstream);
     }), port);
   } else await listen(bff, port);
-  return { baseURL, issuer, privateKey, root, sessionStorePath, state, executions, credentials, workflowStarts };
+  return { baseURL, issuer, privateKey, root, sessionStorePath, state, executions, credentials, workflowStarts, workflowSnapshots, workflowCancellations };
 }
 
 function cookieJar() {

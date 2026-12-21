@@ -1,3 +1,4 @@
+import { invalidateSpaceWorkflowData } from "./space-workflow-invalidation.js";
 import { Inject, Injectable } from "@nestjs/common";
 import type { SpaceWorkflowBinding, SpaceWorkflowVersionPage } from "@orbit/runtime-contracts";
 import { OrganizationOperationsService } from "../identity/organization-operations.service.js";
@@ -82,6 +83,7 @@ export class OrganizationSpaceWorkflows {
     return this.operations.mutate({ type: "agent-space", id: spaceId }, "space.workflow.unbind", () => {
       this.storage.database.prepare("delete from agent_space_workflows where issuer=? and tenant_id=? and space_id=? and version_id=?")
         .run(actor.issuer, actor.tenantId, spaceId, versionId);
+      invalidateSpaceWorkflowData(this.storage.database, actor.issuer, spaceId);
       return { versionId };
     }, "space.manage");
   }

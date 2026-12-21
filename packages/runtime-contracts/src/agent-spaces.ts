@@ -15,7 +15,7 @@ export type SpaceWorkflowBinding = AgentSpaceBinding & { workflowId: string };
 /** Owner 可加入的 Workflow 发布版本，按发布时间倒序分页。 */
 export type SpaceWorkflowVersionPage = { items: SpaceWorkflowBinding[]; nextCursor?: string };
 
-export type AgentSpaceFile = { id: string; name: string; size: number; trashed: boolean; runId: string | null };
+export type AgentSpaceFile = { id: string; name: string; size: number; trashed: boolean; runId: string | null; workflowRunId?: string };
 export type AgentSpaceRun = {
   id: string;
   subject: string;

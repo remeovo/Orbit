@@ -1,3 +1,4 @@
+import { SpaceWorkflowData, type SpaceWorkflowDataSelection } from "../agent-spaces/space-workflow-data.js";
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { ORGANIZATION_MODEL_LIMITS, PERSONAL_WORKBENCH_FILE_MODEL, parseWorkbenchCreate, parseWorkbenchMessage, type WorkbenchTurn, type PersonalWorkbenchTextInput, type SpaceWorkflowRunReference } from "@orbit/runtime-contracts";
@@ -26,6 +27,7 @@ export class PersonalWorkbench {
 
   constructor(@Inject(WorkbenchStateService) private readonly state: WorkbenchStateService,
     @Inject(AgentSpaceAccess) private readonly access: AgentSpaceAccess,
+    @Inject(SpaceWorkflowData) private readonly workflowData: SpaceWorkflowData,
     @Inject(AgentSpaceRuns) private readonly runs: AgentSpaceRuns,
     @Inject(OrganizationModelConnectionsService) private readonly models: OrganizationModelConnectionsService,
     @Inject(AgentProxyService) private readonly runtime: AgentProxyService,
@@ -72,10 +74,11 @@ export class PersonalWorkbench {
         throw new WorkbenchError("WORKBENCH_FORBIDDEN", "此工作台未启用空间 Workflow。", 403);
       }
       const binding = this.workflowBindings.requireRunnable(session.workspaceId!, input.workflowRun.versionId);
+      const { inputs, data } = this.workflowData.prepare(session.workspaceId!, input.workflowRun);
       const reference = { ...binding, runId: randomUUID() };
       const accepted = this.state.begin(id, input, reference);
       const key = `${id}:${input.turnId}`;
-      const pending = this.launchWorkflow(this.workflowRuns, accepted.turn, reference, input.workflowRun.inputs)
+      const pending = this.launchWorkflow(this.workflowRuns, accepted.turn, reference, inputs, data)
         .catch(() => console.error("Workbench Workflow launch receipt could not be recorded", { runId: reference.runId }))
         .finally(() => this.active.delete(key));
       this.active.set(key, { pending });
@@ -118,11 +121,11 @@ export class PersonalWorkbench {
     await Promise.allSettled([...this.active.values()].map(value => value.pending));
   }
 
-  private async launchWorkflow(runs: WorkflowRunsService, turn: WorkbenchTurn, reference: SpaceWorkflowRunReference, inputs?: Record<string, unknown>) {
+  private async launchWorkflow(runs: WorkflowRunsService, turn: WorkbenchTurn, reference: SpaceWorkflowRunReference, inputs?: Record<string, unknown>, data?: SpaceWorkflowDataSelection) {
     const { workflowId, versionId, runId } = reference;
     try {
       // 对话备注只留在私有回合；组织运行仅接收显式提交的参数。
-      await runs.start({ workflowId, versionId, mode: "production", inputs }, runId);
+      await runs.start({ workflowId, versionId, mode: "production", inputs }, runId, data);
     } catch (error) {
       const unconfirmed = error instanceof WorkflowRunControlError && error.code === "WORKFLOW_START_UNCONFIRMED";
       this.state.complete(turn.sessionId, turn.id, { error: unconfirmed

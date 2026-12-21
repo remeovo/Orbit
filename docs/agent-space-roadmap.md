@@ -1,6 +1,6 @@
 # Orbit Agent 空间开发路线图
 
-更新于 2026-12-21。当前工作分支为 `codex/organization-agent-spaces`。个人空间已通过本地回归和用户验收。阶段 6 面向目标部署环境。组织空间已有目录、成员管理、固定版本绑定、CSV 协作和从对话运行 Workflow。
+更新于 2026-12-21。当前工作分支为 `codex/organization-agent-spaces`。个人空间已通过本地回归和用户验收。阶段 6 面向目标部署环境。组织空间已有目录、成员管理、固定版本绑定、CSV 协作和从对话运行 Workflow，并支持选用空间 CSV 与回写产物。
 
 ## 产品目标
 
@@ -126,9 +126,15 @@ pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
 - 运行 ID 在向 Runtime 提交前写入会话回合。重新提交原回合只返回原记录。启动待确认时用同一 ID 核对运行。聊天显示提交回执，右侧显示实际状态和输出。对话备注保留在私有历史，只有表单参数进入组织运行。 [运行面板](../apps/web-console/src/features/agent-spaces/SpaceWorkflowRunPanel.tsx)
 - 取消、审批和恢复沿用组织 Workflow 的权限与运行 ID，发起人不能审批自己的运行。空间降权或移除绑定会拒绝新的提交。已受理的运行继续由 Workflow 控制面管理，可以在 BFF 重启后继续审批。 [组织 Workflow 入口](workflow-authenticated-entrypoint.md)
 
-### 下一步 · Workflow 文件输入与产物
+## 组织空间 · Workflow 文件输入与产物
 
-允许运行时显式选择已获准的空间文件，把引用解析和产物回写接入现有运行流程。覆盖跨空间引用、运行中撤权与回收，以及重试和恢复时避免重复写入。
+- 右侧「Workflow」可上传或选中最多两份本空间的 CSV。Owner 和 Editor 可以上传，Owner 和 Runner 可按组织执行权限发起运行。发布版本可以在开始节点声明数组 `spaceFiles`，每项为 `{ id, name, csv }`，顺序与勾选顺序一致。合并后的参数和文件共同遵守现有 Workflow 输入上限。 [空间文件运行](../apps/bff/src/agent-spaces/space-workflow-data.ts)
+- 填写 `.csv` 产物文件名时，成功运行的最终输出需提供字符串 `csv`。产物写回发起时的空间，可在运行详情下载，也可刷新文件列表后作为下一次输入。SQLite v27 记录来源运行，重复提交、并发刷新、审批恢复和后台补收共用同一个产物。 [运行面板](../apps/web-console/src/features/agent-spaces/SpaceWorkflowRunPanel.tsx) · [后台补收](../apps/bff/src/workflow-runs/space-workflow-reconciliation.ts)
+- 带文件或产物的运行需要当前空间读取权限。发起人的空间运行权限被撤销、绑定被移出或输入进入回收站时会封存运行，停止审批和产物写回，由 BFF 尝试取消尚未结束的执行。已写回的产物作为共享空间文件管理。 [撤权逻辑](../apps/bff/src/agent-spaces/space-workflow-invalidation.ts)
+
+### 下一步 · 目标部署环境验收
+
+为组织空间和 Workflow 准备预发布环境，验证真实组织角色映射、Agent Runtime 连接和 SQLite 迁移与备份恢复，再从两个独立会话复验上传、审批、产物下载和撤权。
 
 ## 本地复验入口
 

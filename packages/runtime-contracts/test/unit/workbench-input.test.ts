@@ -11,7 +11,10 @@ it("空间 Workflow 只接受固定版本和有限的显式参数", () => {
   const request = { turnId: "turn", revision: 1, message: "私有备注" };
   const workflowRun = { versionId: "published", inputs: { period: "2026-12" } };
   expect(parseWorkbenchMessage({ ...request, workflowRun })).toEqual({ ...request, workflowRun });
-  for (const selection of [{ ...workflowRun, runId: "forged" }, { ...workflowRun, workflowId: "forged" },
+  const withFiles = { ...workflowRun, fileIds: ["file-2", "file-1"], outputName: "result.csv" };
+  expect(parseWorkbenchMessage({ ...request, workflowRun: withFiles })).toEqual({ ...request, workflowRun: withFiles });
+  for (const selection of [{ ...withFiles, fileIds: ["file-1", "file-1"] }, { ...withFiles, fileIds: ["file-1", "file-2", "file-3"] },
+    { ...withFiles, fileIds: ["../other"] }, { ...withFiles, inputs: { spaceFiles: [] } }, { ...workflowRun, runId: "forged" }, { ...workflowRun, workflowId: "forged" },
     { ...workflowRun, inputs: [] }, { ...workflowRun, inputs: { content: "x".repeat(262_144) } },
     { ...workflowRun, versionId: "../forged" }]) {
     expect(() => parseWorkbenchMessage({ ...request, workflowRun: selection })).toThrow();

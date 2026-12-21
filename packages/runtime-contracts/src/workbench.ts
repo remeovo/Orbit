@@ -13,7 +13,9 @@ export type WorkbenchTask = {
   resources: WorkbenchResource[]; progress?: BuilderRunProgress; createdAt: number; updatedAt: number;
 };
 /** 显式选择固定 Workflow 版本及属于组织运行的输入。 */
-export type SpaceWorkflowRunSelection = { versionId: string; inputs?: Record<string, unknown> };
+export const SPACE_WORKFLOW_FILE_LIMIT = 2;
+export const SPACE_WORKFLOW_FILES_INPUT = "spaceFiles";
+export type SpaceWorkflowRunSelection = { versionId: string; inputs?: Record<string, unknown>; fileIds?: string[]; outputName?: string };
 /** BFF 在提交启动请求前记录的组织 Workflow 身份。 */
 export type SpaceWorkflowRunReference = SpaceWorkflowBinding & { runId: string };
 

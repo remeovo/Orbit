@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { AgentSpaceBinding, AgentSpaceDetail, AgentSpaceRun, WorkbenchSessionView } from "@orbit/runtime-contracts";
+import type { AgentSpaceBinding, AgentSpaceDetail, AgentSpaceRun, BrowserWorkflowRun, WorkbenchSessionView } from "@orbit/runtime-contracts";
 import { expect, it } from "vitest";
 import { fixture, login } from "../helpers/saas-identity-fixture.js";
+import { createTestDraft } from "../unit/workflows/test-fixtures.js";
 
 it("runs an organization's pinned Agent from private conversations, shares reports and invalidates live runs atomically", async () => {
-  const { baseURL, issuer, state, executions } = await fixture(undefined, false, "restricted", true);
+  const { baseURL, issuer, state, executions, workflowStarts, workflowSnapshots } = await fixture(undefined, false, "restricted", true);
   async function as(subject: string, organizationRoles: Record<string, string[]>) {
     state.subject = subject;
     state.organizationRoles = organizationRoles;
@@ -109,6 +110,17 @@ it("runs an organization's pinned Agent from private conversations, shares repor
   await held(async () => { await grant("runner", "viewer"); await grant("runner", "runner"); }, "SPACE_PERMISSION_DENIED");
   await held(async () => { await data(await admin(`${space}/agents/${v1.versionId}`, "DELETE", {})); await bind(); }, "SPACE_AGENT_REMOVED");
   await held(async (chat, input) => { await data(await runner(`${sessions}/${chat.id}/turns/${input.turnId}/cancel`, "POST", {})); }, "SPACE_RUN_CANCELLED", "cancelled");
+  const workflow = createTestDraft("file-recycle");
+  await data(await admin("/workflows", "POST", { draft: workflow }), 201);
+  const { id: versionId } = await data<{ id: string }>(await admin(`/workflows/${workflow.id}/publish`, "POST", { expectedRevision: 0 }), 201);
+  await data(await admin(`${space}/workflows`, "POST", { versionId }));
+  const workflowChat = await create(runner);
+  const workflowInput = { turnId: randomUUID(), revision: workflowChat.revision, message: "使用本期表",
+    workflowRun: { versionId, fileIds: [file.id], outputName: "recycled.csv" } };
+  const accepted = await data<{ turn: { workflowRun: { runId: string } } }>(await runner(`${sessions}/${workflowChat.id}/messages`, "POST", workflowInput), 202);
+  const workflowRunId = accepted.turn.workflowRun.runId;
+  await expect.poll(() => workflowStarts.length).toBe(1);
+
   const deletion = await create(runner), deleteInput = makeInput(deletion, [file.id], "移除本期表");
   await data(await send(runner, deletion, deleteInput), 202);
   await expect.poll(() => row(deleteInput)).toMatchObject({ status: "waiting", deleteId: file.id });
@@ -118,8 +130,18 @@ it("runs an organization's pinned Agent from private conversations, shares repor
     status: "succeeded", sessionId: null, turnId: null,
   });
   expect((await runner(`${space}/files/${file.id}`)).status).toBe(404);
+  const fresh = await create(runner);
+  expect((await runner(`${sessions}/${fresh.id}/messages`, "POST", { ...workflowInput, turnId: randomUUID(), revision: fresh.revision })).status).toBe(404);
   await data(await admin(`${space}/files/${file.id}/restore`, "POST", {}));
   expect((await runner(`${space}/files/${file.id}`)).status).toBe(200);
+  const workflowRunPath = `/workflow-runs/${workflowRunId}`;
+  const resume = await admin(`${workflowRunPath}/resume`, "POST", { interruptId: "pending", idempotencyKey: randomUUID(), action: "approve" });
+  expect(resume.status).toBe(409);
+  expect(await resume.json()).toMatchObject({ error: { code: "SPACE_WORKFLOW_DATA_REVOKED" } });
+  workflowSnapshots.set(workflowRunId, { id: workflowRunId, workflowId: workflow.id, versionId, status: "succeeded", mode: "production",
+    createdAt: Date.now(), finishedAt: Date.now(), inputs: {}, nodeRuns: {}, output: { csv: "region,sales\nEast,10\n" } });
+  expect(await data<BrowserWorkflowRun>(await admin(workflowRunPath))).toMatchObject({ spaceWorkflow: { invalidated: true } });
+  expect((await detail()).files.map(file => file.name)).not.toContain("recycled.csv");
 
   const before = executions.length;
   const switched = await create(runner), switching = makeInput(switched);

@@ -1,3 +1,4 @@
+import { migrateSpaceWorkflowData } from "./migrations/space-workflow-data.js";
 import { isLegacyAgentSpaceDatabase, migrateWorkspaceIntegration, workspaceIntegrationVersion } from "./migrations/workspace-integration.js";
 import { resolveWorkflowDataRoot } from "../config.js";
 import { migrateOrganizationModelConnections } from "./migrations/organization-model-connections.js";
@@ -25,7 +26,7 @@ export type WorkflowDatabaseOptions = {
   requireTenantContext?: boolean;
 };
 
-const latestMigrationVersion = 26;
+const latestMigrationVersion = 27;
 
 function readPragmaValue(row: unknown, key: string): string {
   if (!row || typeof row !== "object") return "";
@@ -150,7 +151,8 @@ export class WorkflowDatabase implements OnModuleDestroy {
         "select issuer,space_id,version_id,name,version from agent_space_agents limit 0",
         "select issuer,tenant_id,space_id,version_id from agent_space_workflows limit 0",
         "select issuer,space_id,id,subject,version_id,inputs,request_hash,status,output_id,delete_id,error,created_at,session_id,turn_id,requires_runner from agent_space_runs limit 0",
-        "select issuer,space_id,id,name,csv,trashed,run_id,changed_by from agent_space_files limit 0",
+        "select issuer,space_id,id,name,csv,trashed,run_id,changed_by,workflow_run_id from agent_space_files limit 0",
+        "select issuer,tenant_id,run_id,space_id,version_id,subject,input_ids,output_name,output_id,artifact_error,next_check_at,reconciled,requires_runner,invalidated from agent_space_workflow_data limit 0",
       ];
       for (const sql of requiredSchema) candidate.database.prepare(sql).all();
       if (candidate.database.prepare("PRAGMA foreign_key_check").all().length > 0) throw new WorkflowStorageError("备份包含不完整的外键引用。");
@@ -556,6 +558,7 @@ export class WorkflowDatabase implements OnModuleDestroy {
         );`);
       database.prepare("insert into schema_migrations values (?,?)").run(26, Date.now());
     }).immediate();
+    if (current.version < 27) migrateSpaceWorkflowData(database);
     const after = database.prepare("select coalesce(max(version), 0) as version from schema_migrations").get() as { version: number };
     if (after.version !== latestMigrationVersion) throw new WorkflowStorageError(`不支持的 Workflow 数据库迁移版本：${after.version}。`);
   }

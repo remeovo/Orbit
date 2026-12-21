@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { OrganizationAgentSpace, SpaceWorkflowBinding, SpaceWorkflowVersionPage, WorkbenchSessionView } from "@orbit/runtime-contracts";
+import type { AgentSpaceFile, BrowserWorkflowRun, OrganizationAgentSpace, SpaceWorkflowBinding, SpaceWorkflowVersionPage, WorkbenchSessionView } from "@orbit/runtime-contracts";
 import { expect, it } from "vitest";
 import { fixture, login } from "../helpers/saas-identity-fixture.js";
 import { createTestDraft } from "../unit/workflows/test-fixtures.js";
@@ -99,3 +99,99 @@ it("binds only published versions in the current organization and launches a pin
   expect(new Set([...page.items, ...remaining.items].map(item => item.versionId)).size).toBe(32);
   expect(remaining.nextCursor).toBeUndefined();
 });
+
+
+it("keeps referenced files and derived outputs inside the authorized space and writes one artifact", async () => {
+  const { baseURL, issuer, state, workflowStarts, workflowSnapshots, workflowCancellations } = await fixture(undefined, false, "restricted", true);
+  async function as(subject: string, roles: string[], tenantId = "org-a") {
+    state.subject = subject;
+    state.organization = { team: { id: tenantId } };
+    state.organizationRoles = { [tenantId]: roles };
+    const { jar, callback } = await login(baseURL, issuer);
+    expect(callback.status).toBe(302);
+    return (path: string, method = "GET", input?: unknown) => fetch(`${baseURL}/api${path}`, {
+      method, headers: { Cookie: jar.header(), Origin: baseURL, "Content-Type": "application/json" },
+      body: input === undefined ? undefined : JSON.stringify(input),
+    });
+  }
+  async function data<T>(response: Response, status = 200): Promise<T> {
+    expect(response.status, await response.clone().text()).toBe(status);
+    return (await response.json()).data;
+  }
+  const owner = await as("owner", ["admin"]);
+  const runner = await as("runner", ["operator"]);
+  const approver = await as("approver", ["approver"]);
+  const outsider = await as("outsider", ["approver"]);
+  const foreign = await as("foreign", ["admin"], "org-b");
+  const root = "/organization-agent-spaces";
+  const makeSpace = (name: string) => owner(root, "POST", { name }).then(response => data<OrganizationAgentSpace>(response, 201));
+  const spaceId = (await makeSpace("销售")).id;
+  const space = `${root}/${spaceId}`;
+  const other = `${root}/${(await makeSpace("仓库")).id}`;
+  const grant = (subject: string, role: "runner" | "viewer" | null) => owner(`${space}/members`, "POST", { subject, role }).then(response => data(response));
+  await grant("runner", "runner");
+  await grant("approver", "viewer");
+  const upload = (path: string) => owner(`${path}/files`, "POST", { name: "sales.csv", csv: "name,total\nEast,30\n" })
+    .then(response => data<AgentSpaceFile>(response));
+  const file = await upload(space), otherFile = await upload(other);
+  const draft = createTestDraft("file-workflow");
+  await data(await owner("/workflows", "POST", { draft }), 201);
+  const { id: versionId } = await data<{ id: string }>(await owner(`/workflows/${draft.id}/publish`, "POST", { expectedRevision: 0 }), 201);
+  await data(await owner(`${space}/workflows`, "POST", { versionId }));
+  const sessions = "/organization-workbench/sessions";
+  async function chat() {
+    const session = await data<WorkbenchSessionView>(await runner(sessions, "POST", { modelId: "space-csv", workspaceId: spaceId }), 201);
+    return { message: "运行销售工作流", turnId: randomUUID(), revision: session.revision, url: `${sessions}/${session.id}` };
+  }
+  const first = await chat();
+  const { url, ...message } = first;
+  const input = { ...message, workflowRun: { versionId, fileIds: [file.id], outputName: "report.csv", inputs: { period: 1 } } };
+  expect((await runner(`${url}/messages`, "POST", { ...input, workflowRun: { ...input.workflowRun, fileIds: [otherFile.id] } })).status).toBe(404);
+  expect((await runner(`${url}/messages`, "POST", { ...input, workflowRun: { ...input.workflowRun, inputs: { spaceFiles: [] } } })).status).toBe(400);
+  expect(workflowStarts).toEqual([]);
+  type Receipt = { turn: { workflowRun: { runId: string } }; replayed: boolean };
+  const { turn } = await data<Receipt>(await runner(`${url}/messages`, "POST", input), 202);
+  const id = turn.workflowRun.runId;
+  await expect.poll(() => workflowStarts.length).toBe(1);
+  expect(workflowStarts[0]).toMatchObject({ run_id: id, inputs: { period: 1, spaceFiles: [{ id: file.id, name: "sales.csv", csv: "name,total\nEast,30\n" }] } });
+  expect(await data(await runner(`${url}/messages`, "POST", input), 202)).toMatchObject({ replayed: true, turn: { workflowRun: turn.workflowRun } });
+  const snapshot = { id, workflowId: draft.id, versionId, mode: "production", status: "succeeded", createdAt: Date.now(), finishedAt: Date.now(), inputs: {}, nodeRuns: {}, output: { csv: "name,total\nEast,30\n" } } as const;
+  workflowSnapshots.set(id, snapshot);
+  expect((await outsider(`/workflow-runs/${id}`)).status).toBe(404);
+  expect((await outsider(`/workflow-runs/${id}/events`)).status).toBe(404);
+  expect((await outsider(`/workflow-runs/${id}/resume`, "POST", { interruptId: "int", action: "approve", idempotencyKey: "once" })).status).toBe(404);
+  expect((await foreign(`/workflow-runs/${id}`)).status).toBe(404);
+  expect(await data(await outsider(`/workflow-runs?workflowId=${draft.id}&limit=10`))).toEqual({ items: [] });
+  // 用户尚未打开运行详情，调度器也应把终态产物写回空间。
+  await expect.poll(async () => (await data<AgentSpaceFile[]>(await owner(`${space}/files`))).find(item => item.workflowRunId === id),
+    { timeout: 10_000, interval: 250 }).toMatchObject({ name: "report.csv" });
+  const results = await Promise.all([runner, approver, owner].map(actor => actor(`/workflow-runs/${id}`).then(response => data<BrowserWorkflowRun>(response))));
+  const artifact = results[0].spaceWorkflow?.artifact;
+  expect(artifact).toMatchObject({ name: "report.csv", id: expect.any(String) });
+  expect(results.map(run => run.spaceWorkflow?.artifact)).toEqual([artifact, artifact, artifact]);
+  expect(await (await runner(`${space}/files/${artifact!.id}`)).text()).toBe(snapshot.output.csv);
+  expect((await outsider(`${space}/files/${artifact!.id}`)).status).toBe(404);
+
+  const second = await chat();
+  const { url: next, ...nextMessage } = second;
+  const nextInput = { ...nextMessage, workflowRun: { ...input.workflowRun, outputName: "blocked.csv" } };
+  const blocked = (await data<Receipt>(await runner(`${next}/messages`, "POST", nextInput), 202)).turn.workflowRun.runId;
+  await expect.poll(() => workflowStarts.length).toBe(2);
+  await grant("runner", "viewer");
+  await grant("runner", "runner");
+  workflowSnapshots.set(blocked, { ...snapshot, id: blocked });
+  const invalidated = await data<BrowserWorkflowRun>(await owner(`/workflow-runs/${blocked}`));
+  expect(invalidated).toMatchObject({ status: "succeeded", spaceWorkflow: { invalidated: true }, inputs: {}, nodeRuns: {} });
+  expect(invalidated.output).toBeUndefined();
+  const third = await chat();
+  const { url: cancelURL, ...cancelMessage } = third;
+  const cancelled = (await data<Receipt>(await runner(`${cancelURL}/messages`, "POST", { ...cancelMessage, workflowRun: { versionId, fileIds: [file.id] } }), 202)).turn.workflowRun.runId;
+  await expect.poll(() => workflowStarts.length).toBe(3);
+  workflowSnapshots.set(cancelled, { ...snapshot, id: cancelled, status: "waiting", finishedAt: undefined, output: undefined });
+  await data(await owner(`${space}/workflows/${versionId}`, "DELETE"));
+  await data(await owner(`${space}/workflows`, "POST", { versionId }));
+  await expect.poll(() => workflowCancellations, { timeout: 8_000 }).toEqual([cancelled]);
+  expect(await data(await owner(`/workflow-runs/${cancelled}`))).toMatchObject({ status: "cancelled", spaceWorkflow: { invalidated: true } });
+  const files = await data<AgentSpaceFile[]>(await owner(`${space}/files`));
+  expect(files.map(item => item.name).sort()).toEqual(["report.csv", "sales.csv"]);
+}, 30_000);

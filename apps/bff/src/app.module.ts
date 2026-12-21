@@ -41,7 +41,7 @@ export class AppModule {
     const skills = SkillsModule.register(options, store);
     const organizationSkills = OrganizationSkillsModule.register(database, options.organizationSkillsEnabled === true);
     const workflows = WorkflowsModule.register(options, database, versions);
-    const runs = WorkflowRunsModule.register({ runtime, database, versions, workflows });
+    const runs = WorkflowRunsModule.register({ runtime, database, versions, workflows, reconcileSpaceRuns: options.organizationSpaceWorkflowsEnabled });
     const agents = AgentsModule.register({ store, database, versions, skills, runs, runtime });
     const spaces = AgentSpacesModule.register(database, versions, runtime);
     const organizationSpaces = options.requireTenantContext && options.organizationSpaceMembership

@@ -1,3 +1,4 @@
+import { invalidateSpaceWorkflowData } from "./space-workflow-invalidation.js";
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import type { OrganizationAgentSpace, OrganizationAgentSpaceDetail } from "@orbit/runtime-contracts";
@@ -56,6 +57,7 @@ export class OrganizationAgentSpacesService {
       () => {
         writeSpaceMember(this.storage.database, issuer, id, subject, role);
         invalidateUnauthorizedSpaceRuns(this.storage.database, issuer, id);
+        invalidateSpaceWorkflowData(this.storage.database, issuer, id);
       }, "space.manage");
     return { subject, role };
   }

@@ -189,8 +189,8 @@ export class AgentProxyService {
   }
 
   /** 向 Agent runtime 传播取消请求。 */
-  async cancelWorkflowRun(runId: string): Promise<ProxyResult> {
-    return this.proxyJson({ method: "POST", pathname: `/workflow-runs/${encodeURIComponent(runId)}/cancel` });
+  async cancelWorkflowRun(runId: string, signal?: AbortSignal): Promise<ProxyResult> {
+    return this.proxyJson({ method: "POST", pathname: `/workflow-runs/${encodeURIComponent(runId)}/cancel`, signal });
   }
 
   /** 将绑定具体 run 的 interrupt 决定转发到 Agent Runtime。 */

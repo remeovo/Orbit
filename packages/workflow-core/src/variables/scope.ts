@@ -72,7 +72,13 @@ export function getAvailableVariables(draft: WorkflowDraft, targetNodeId: string
 
 /** 验证变量引用是否在目标节点作用域内。 */
 export function isVariableRefAvailable(draft: WorkflowDraft, targetNodeId: string, ref: VariableRef, catalog: VariableScopeCatalog = {}): boolean {
-  return getAvailableVariables(draft, targetNodeId, catalog).some((variable) => stableSerialize(variable.ref) === stableSerialize(ref));
+  const variables = getAvailableVariables(draft, targetNodeId, catalog);
+  if (ref.scope === "workflow-input" && ref.path?.length) {
+    return ref.path.every(key => key.length > 0 && !["__proto__", "prototype", "constructor"].includes(key))
+      && variables.some(variable => variable.ref.scope === "workflow-input" && variable.ref.inputId === ref.inputId
+        && (variable.dataType === "object" || variable.dataType === "array"));
+  }
+  return variables.some(variable => stableSerialize(variable.ref) === stableSerialize(ref));
 }
 
 function getSubgraphVariables(

@@ -96,7 +96,7 @@ export class AgentSpaceRuns implements OnModuleInit, OnModuleDestroy {
     if (!version?.modelId) throw new AgentSpaceError(404, "SPACE_AGENT_NOT_FOUND", "Agent 发布版本不可用。");
     const files = inputIds.map(id => {
       const file = this.files.read(space, id);
-      return { id, csv: file.csv.toString("utf8"), generated: file.runId !== null };
+      return { id, csv: file.csv.toString("utf8"), generated: file.runId !== null || file.workflowRunId !== null };
     });
     db.transaction(() => {
       const active = db.prepare("select issuer,space_id from agent_space_runs where status='running' limit 10").all() as { issuer: string; space_id: string }[];

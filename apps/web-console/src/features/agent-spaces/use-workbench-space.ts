@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { browserOrganizationContext, type AgentSpaceBinding, type AgentSpaceDetail, type AgentSpaceFile, type BrowserIdentitySession } from "@orbit/runtime-contracts";
 import { ApiRequestError, jsonRequest, requestJson } from "../../api/client";
 import { getErrorMessage } from "../../lib/errors/error-factory";
+import { readSpaceCsv } from "./read-space-csv";
 
 type Selection = { versionId?: string; inputIds: string[] };
 
@@ -92,10 +93,7 @@ export function useWorkbenchSpace(workspaceId: string | undefined, sessionId: st
       return current ? { ...previous, [key]: { ...current, inputIds: [] } } : previous;
     }),
     upload: (file: File) => mutate(async () => {
-      if (!/\.csv$/i.test(file.name)) throw new Error("表格任务目前支持 .csv 文件。请选择 CSV，或先将表格另存为 CSV。");
-      let csv: string;
-      try { csv = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); }
-      catch { throw new Error("无法读取文件。请将表格保存为 UTF-8 CSV 后重试。"); }
+      const csv = await readSpaceCsv(file);
       const { data } = await requestJson<{ data: AgentSpaceFile }>(`${path}/files`, jsonRequest("POST", { name: file.name, csv }), identity);
       // 自动带入第一份表，后续表由用户明确加入，以保留输入顺序。
       if (detail?.role === "owner") updateSelection(current => current.inputIds.length ? current : { ...current, inputIds: [data.id] });
