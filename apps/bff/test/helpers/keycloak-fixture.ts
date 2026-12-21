@@ -4,8 +4,10 @@ import { cookieJar } from "./workflow-http-fixture.js";
 
 /** 只接收本轮 Docker runner 生成的 loopback 配置，创建专用 realm，不操作现有组织。 */
 export async function createKeycloakFixture(configPath: string, bffURL: string) {
-  const config = JSON.parse(await readFile(configPath, "utf8")) as { baseURL: string; admin: string; password: string; keyPath: string; certPath: string };
+  const config = JSON.parse(await readFile(configPath, "utf8")) as { baseURL: string; admin: string; password: string; keyPath: string; certPath: string; backchannelHost?: "127.0.0.1" | "host.docker.internal" };
   if (new URL(config.baseURL).hostname !== "127.0.0.1") throw new Error("Keycloak fixture requires loopback");
+  const backchannelURL = new URL("/auth/backchannel-logout", bffURL);
+  backchannelURL.hostname = config.backchannelHost ?? "host.docker.internal";
   const realm = `orbit-m1-${randomUUID()}`;
   const clientID = "orbit-web";
   const clientSecret = randomUUID();
@@ -53,7 +55,7 @@ export async function createKeycloakFixture(configPath: string, bffURL: string) 
     }] });
     const client = await api(`${prefix}/clients`, "POST", { clientId: clientID, secret: clientSecret, protocol: "openid-connect", publicClient: false,
       standardFlowEnabled: true, directAccessGrantsEnabled: false, redirectUris: [`${bffURL}/auth/callback`],
-      attributes: { "pkce.code.challenge.method": "S256", "backchannel.logout.url": `${bffURL.replace("127.0.0.1", "host.docker.internal")}/auth/backchannel-logout`, "backchannel.logout.session.required": "true" },
+      attributes: { "pkce.code.challenge.method": "S256", "backchannel.logout.url": backchannelURL.href, "backchannel.logout.session.required": "true" },
     });
     const clientId = client.headers.get("location")!.split("/").at(-1)!;
     await api(`${prefix}/clients/${clientId}/optional-client-scopes/${organization.id}`, "PUT");
