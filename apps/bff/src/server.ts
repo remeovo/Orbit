@@ -67,6 +67,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
     } else {
       app.use("/api/agent-builder", localBuilderBoundary);
       app.use("/api/local-agent-spaces", localBuilderBoundary);
+      app.use("/api/agent-spaces", localBuilderBoundary);
       app.use("/api/workbench", localBuilderBoundary);
 
       app.use((_req: unknown, res: { setHeader(name: string, value: string): void }, next: () => void) => {

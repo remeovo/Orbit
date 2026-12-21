@@ -40,23 +40,11 @@
   background: var(--chat-bg);
 }
 
-.orbit-public-space {
-  position: absolute;
-  inset: 0 0 0 auto;
-  z-index: 10;
-  display: flex;
-  width: min(100%, 18rem);
-  min-height: 0;
-  flex-direction: column;
-  border-inline-start: 1px solid var(--border-subtle);
-  background: var(--sidebar-bg);
-  box-shadow: var(--shadow-panel);
+.orbit-chat-prompt-file-task [data-slot="prompt-send"] button:not(:disabled)[type="submit"] {
+  background: var(--accent);
+  color: var(--control-ink);
 }
 
-@container workspace (min-width: 43rem) {
-  .orbit-public-space {
-    position: static;
-    flex: 0 0 17rem;
-    box-shadow: none;
-  }
+.orbit-chat-prompt-file-task [data-slot="prompt-send"] button:not(:disabled)[type="submit"]:hover {
+  background: var(--accent-strong);
 }

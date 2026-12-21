@@ -1,3 +1,4 @@
+import { localWorkspaceScope } from "./agent-space-catalog.js";
 import { Injectable, Inject } from "@nestjs/common";
 import type { AgentSpaceRole } from "@orbit/runtime-contracts";
 import { WorkflowDatabase } from "../storage/workflow-database.js";
@@ -23,6 +24,7 @@ export class AgentSpaceAccess {
   constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase) {}
 
   actor() {
+    if (!this.storage.isTenantScoped) return { issuer: localWorkspaceScope[0], subject: localWorkspaceScope[1], tenantId: "" };
     const actor = requireTenantContext();
     if (actor.tenantId !== personalTenantId(actor.issuer, actor.subject)) {
       throw new AgentSpaceError(403, "PERSONAL_SCOPE_REQUIRED", "请选择个人工作台。");

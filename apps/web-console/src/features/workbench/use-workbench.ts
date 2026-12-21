@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { AgentBuilderCatalog, WorkbenchMessageInput, WorkbenchSession, WorkbenchAttachment } from "@orbit/runtime-contracts";
+import type { AgentBuilderCatalog, AgentSpaceRunSelection, WorkbenchMessageInput, WorkbenchSession, WorkbenchAttachment } from "@orbit/runtime-contracts";
 import { agentBuilderApi } from "../../api/agent-builder";
 import { workbenchApi as api } from "../../api/workbench";
 import { getErrorMessage } from "../../lib/errors/error-factory";
@@ -13,7 +13,7 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>, wor
   const [sessions, setSessions] = useState<WorkbenchSession[]>([]);
   const [nextCursor, setNextCursor] = useState<string>();
   const [catalog, setCatalog] = useState<AgentBuilderCatalog>({ models: [], skills: [] });
-  const [modelId, setModelId] = useState("");
+  const modelId = state.session?.modelId || catalog.defaultModel || catalog.models[0]?.reference;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [posting, setPosting] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -77,7 +77,7 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>, wor
     if (busy || locked.current || designDirty) throw new Error("请等待当前操作完成并保存方案。");
     if (state.loading || id && state.session?.id !== id) throw new Error("会话仍在读取，请稍后再添加附件。");
     if (id && state.session?.id === id) return id;
-    if (!modelId) throw new Error("请先选择主助手模型，再添加附件。");
+    if (!modelId) throw new Error("请先在「模型配置」中添加模型，再上传附件。");
     locked.current = true; setPosting(true);
     try {
       const created = await state.create({ modelId, title: "Skill 附件", workspaceId });
@@ -88,24 +88,24 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>, wor
       return created.id;
     } finally { locked.current = false; if (mounted.current) setPosting(false); }
   }
-  async function send(message = draft) {
+  async function send(message = draft, spaceRun?: AgentSpaceRunSelection, onCreated?: (sessionId: string) => void) {
     if (!message.trim() || designDirty || busy || locked.current || (id && state.session?.id !== id) || state.loading || state.session?.lifecycle !== undefined && state.session.lifecycle !== "active") return false;
-    const selected = state.session?.modelId || modelId;
-    if (!selected) { setError("请先选择主助手模型；没有可用模型时前往设置添加。"); return false; }
+    if (!modelId) { setError("请先在「模型配置」中添加可用模型。"); return false; }
     locked.current = true; setPosting(true); setError(""); setNotice("");
     const epoch = generation.current;
     let target = state.session;
     try {
       if (!target) {
-        target = await state.create({ modelId: selected, title: message.trim().slice(0, 60), workspaceId });
+        target = await state.create({ modelId, title: message.trim().slice(0, 60), workspaceId });
         if (!target || !mounted.current || epoch !== generation.current) return false;
         setId(target.id); remember(target.id);
         const created = target;
+        onCreated?.(created.id);
         setSessions(previous => [created, ...previous.filter(item => item.id !== created.id)]);
-        setDrafts(previous => ({ ...previous, [key]: "", [target!.id]: message }));
+        setDrafts(previous => ({ ...previous, [key]: "", [created.id]: message }));
       }
       const previousRequest = retryable.current;
-      const input = previousRequest?.sessionId === target.id && previousRequest.input.message === message.trim() ? previousRequest.input : { turnId: crypto.randomUUID(), revision: target.revision, message: message.trim() };
+      const input = previousRequest?.sessionId === target.id && previousRequest.input.message === message.trim() && JSON.stringify(previousRequest.input.spaceRun) === JSON.stringify(spaceRun) ? previousRequest.input : { turnId: crypto.randomUUID(), revision: target.revision, message: message.trim(), ...(spaceRun && { spaceRun }) };
       const request = { sessionId: target.id, input }; pending.current = request;
       await api.send(target.id, input);
       if (!mounted.current || epoch !== generation.current) return false;
@@ -157,11 +157,10 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>, wor
   }
   function reset() {
     if (busy || designDirty || locked.current) return;
-    if (state.session?.modelId) setModelId(state.session.modelId);
     select();
   }
   async function stop() { await state.stop(); await reconcile(); }
   async function refresh() { await Promise.all([loadCatalog(), refreshSessions(), id && !state.session ? state.select(id) : reconcile()]); }
-  return { ...state, session: state.session?.id === id ? state.session : undefined, id, sessions, nextCursor, refreshSessions, catalog, modelId: state.session?.modelId ?? modelId, setModelId, draft, setDraft, attachToDraft,
+  return { ...state, session: state.session?.id === id ? state.session : undefined, id, sessions, nextCursor, refreshSessions, modelId, draft, setDraft, attachToDraft,
     posting, uncertain, busy, designDirty, setDesignDirty, error: error || state.error, notice, textareaRef, ensureSession, send, stop, refresh, select, move, remove, reset, switchingLocked: busy || designDirty };
 }

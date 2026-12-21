@@ -30,6 +30,9 @@ export class AgentSpacesController {
   @Post(":id/members") member(@Param("id") id: string, @Body() body: Record<string, unknown>, @Res() res: Response) {
     return respond(res, () => this.spaces.member(id, body ?? {}));
   }
+  @Get(":id/available-versions") available(@Param("id") id: string, @Res() res: Response) {
+    return respond(res, () => this.spaces.availableVersions(id));
+  }
   @Post(":id/agents") bind(@Param("id") id: string, @Body() body: Record<string, unknown>, @Res() res: Response) {
     return respond(res, () => this.spaces.bind(id, body ?? {}));
   }
@@ -50,7 +53,7 @@ export class AgentSpacesController {
     return respond(res, () => this.files.setTrashed(this.access.require(id, "manage"), fileId, false));
   }
   @Post(":id/runs") start(@Param("id") id: string, @Body() body: Record<string, unknown>, @Res() res: Response) {
-    return respond(res, () => this.runs.start(id, body ?? {}));
+    return respond(res, () => this.runs.startPersonal(id, body ?? {}));
   }
   @Post(":id/runs/:runId/decision") decide(@Param("id") id: string, @Param("runId") runId: string,
     @Body() body: Record<string, unknown>, @Res() res: Response) {

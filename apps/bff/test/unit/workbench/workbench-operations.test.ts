@@ -12,6 +12,7 @@ it("工具绑定活动回合与服务身份，真实创建只执行一次，参�
     const { token } = qa.grants.open(session.id, "first");
     const call = { operationId: "create", tool: "create_agent", arguments: { name: "译者", systemPrompt: "翻译中文", modelId: "qa" } };
     for (const [grant, identity] of [[undefined, auth], [token, "Bearer wrong"], ["forged", auth]]) await expect(qa.operations.call(grant, identity, call)).rejects.toMatchObject({ status: 403 });
+    await expect(qa.operations.call(token, auth, { operationId: "space", tool: "run_space_csv", arguments: {} })).rejects.toMatchObject({ status: 403 });
     const first = await qa.operations.call(token, auth, call), replay = await qa.operations.call(token, auth, call);
     expect(first).toEqual(replay); expect(first.status).toBe("succeeded");
     expect(await qa.agents.listAgents()).toHaveLength(1);

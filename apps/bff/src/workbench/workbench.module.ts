@@ -1,4 +1,5 @@
-import { WORKBENCH_AGENT_TOOLS, WORKBENCH_DESIGN_TASK_TOOLS, WORKBENCH_MODEL_TOOLS, WORKBENCH_SKILL_TOOLS, WORKBENCH_WORKFLOW_TOOLS } from "@orbit/runtime-contracts";
+import { WorkbenchSpaceTools } from "./workbench-space-tools.service.js";
+import { WORKBENCH_AGENT_TOOLS, WORKBENCH_DESIGN_TASK_TOOLS, WORKBENCH_MODEL_TOOLS, WORKBENCH_SKILL_TOOLS, WORKBENCH_SPACE_TOOLS, WORKBENCH_WORKFLOW_TOOLS } from "@orbit/runtime-contracts";
 import { WorkbenchModelTools } from "./workbench-model-tools.service.js";
 import { WorkbenchToolRegistry } from "./workbench-tool-registry.js";
 import { WorkbenchAttachments } from "./workbench-attachments.service.js";
@@ -20,8 +21,9 @@ import { WorkbenchStateService } from "./workbench-state.service.js";
 import { WorkbenchRepository } from "./workbench.repository.js";
 
 /** 组装已启用模块，工具处理器由 Nest 显式注入。 */
-export function createWorkbenchToolRegistry(agent: WorkbenchAgentTools, tasks: WorkbenchTaskTools, workflow: WorkbenchWorkflowTools, skills: WorkbenchSkillTools, models: WorkbenchModelTools) {
+export function createWorkbenchToolRegistry(agent: WorkbenchAgentTools, tasks: WorkbenchTaskTools, workflow: WorkbenchWorkflowTools, skills: WorkbenchSkillTools, models: WorkbenchModelTools, spaces: WorkbenchSpaceTools) {
   return new WorkbenchToolRegistry([
+    { definitions: WORKBENCH_SPACE_TOOLS, execute: (call, context) => spaces.execute(call, context) },
     { definitions: WORKBENCH_SKILL_TOOLS, execute: (call, { scope }) => skills.execute(call, scope) },
     { definitions: WORKBENCH_MODEL_TOOLS, execute: (call, { scope }) => models.execute(call, scope.controller.signal) },
     { definitions: WORKBENCH_DESIGN_TASK_TOOLS, execute: (call, { reservedId, scope }) => tasks.execute(call, reservedId, scope) },
@@ -33,19 +35,19 @@ export function createWorkbenchToolRegistry(agent: WorkbenchAgentTools, tasks: W
 /** 主会话和各领域工具的装配边界。 */
 @Module({})
 export class WorkbenchModule {
-  static register(database: DynamicModule, runtime: DynamicModule, agents: DynamicModule, runs: DynamicModule, builder: DynamicModule, workflows: DynamicModule, skills: DynamicModule, store: DynamicModule, auth: AgentServiceAuthOptions): DynamicModule {
+  static register(database: DynamicModule, runtime: DynamicModule, agents: DynamicModule, runs: DynamicModule, builder: DynamicModule, workflows: DynamicModule, skills: DynamicModule, store: DynamicModule, spaces: DynamicModule, auth: AgentServiceAuthOptions): DynamicModule {
     return {
       module: WorkbenchModule,
-      imports: [database, runtime, agents, runs, builder, workflows, skills, store],
+      imports: [database, runtime, agents, runs, builder, workflows, skills, store, spaces],
       controllers: [WorkbenchController, WorkbenchInternalController, WorkbenchAttachmentsController],
       providers: [
         WorkbenchService, WorkbenchStateService, WorkbenchRepository, WorkbenchExecution, WorkbenchOperations,
         WorkbenchAgentTools, WorkbenchModelTools, WorkbenchTaskTools, WorkbenchWorkflowTools, WorkbenchDesignRunner,
-        WorkbenchAttachments, WorkbenchSkillTools,
+        WorkbenchAttachments, WorkbenchSkillTools, WorkbenchSpaceTools,
         { provide: WorkbenchGrants, useValue: new WorkbenchGrants(resolveAgentServiceToken(auth)) },
         {
           provide: WorkbenchToolRegistry,
-          inject: [WorkbenchAgentTools, WorkbenchTaskTools, WorkbenchWorkflowTools, WorkbenchSkillTools, WorkbenchModelTools],
+          inject: [WorkbenchAgentTools, WorkbenchTaskTools, WorkbenchWorkflowTools, WorkbenchSkillTools, WorkbenchModelTools, WorkbenchSpaceTools],
           useFactory: createWorkbenchToolRegistry,
         },
       ],

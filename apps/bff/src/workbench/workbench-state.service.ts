@@ -91,7 +91,7 @@ export class WorkbenchStateService implements OnModuleInit {
       const count = this.repository.turnCount(id);
       if (count >= 500) throw new WorkbenchError("WORKBENCH_LIMIT", "主会话已达到 500 个回合，请开始新会话。", 429);
       const turn: WorkbenchTurn = { id: input.turnId, sessionId: id, ordinal: count + 1, baseRevision: input.revision, requestFingerprint: fingerprint,
-        message: input.message, modelId: session.modelId, status: "running", startedAt: Date.now() };
+        message: input.message, ...(input.spaceRun && { spaceRun: input.spaceRun }), modelId: session.modelId, status: "running", startedAt: Date.now() };
       this.repository.saveTurn(turn); this.repository.append(id, { type: "turn.updated", turn }); this.touch(session);
       return { turn, replayed: false };
     });

@@ -44,6 +44,8 @@ export type AgentBuilderSession = {
 };
 /** 提供给主 Agent 的只读目录，不包含密钥或可调用的宿主工具。 */
 export type AgentBuilderCatalog = {
+  /** Runtime 配置的默认模型引用。 */
+  defaultModel?: string;
   agents?: BuilderAgentReference[];
   workflowNodes?: Array<{ type: string; label: string; configSchema: unknown; defaultConfig: unknown; ports: unknown }>;
   models: Array<{ reference: string; name: string; capabilities?: ModelCapabilities }>;

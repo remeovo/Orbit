@@ -51,6 +51,11 @@ export const WORKBENCH_AGENT_TOOLS = {
   get_run: { description: "查询本主会话已产生的 run，返回实际状态与输出，不猜测测试结果。", effect: "read", schema: object({ runId: text }, ["runId"]) },
 } as const;
 
+/** 显式选择 CSV 后由本地主会话装配的工具。 */
+export const WORKBENCH_SPACE_TOOLS = {
+  run_space_csv: { description: "执行用户在当前回合已选定的 CSV 任务。", effect: "write", schema: object({}) },
+} as const;
+
 /** 已定义的工具目录。每一轮实际可调用的范围由 BFF 注册表确定。 */
 export const WORKBENCH_TOOLS = {
   ...WORKBENCH_SKILL_TOOLS,
@@ -58,6 +63,7 @@ export const WORKBENCH_TOOLS = {
   ...WORKBENCH_DESIGN_TASK_TOOLS,
   ...WORKBENCH_WORKFLOW_TOOLS,
   ...WORKBENCH_AGENT_TOOLS,
+  ...WORKBENCH_SPACE_TOOLS,
 } as const;
 
 /** 主助手工具在共享目录中的稳定身份。 */

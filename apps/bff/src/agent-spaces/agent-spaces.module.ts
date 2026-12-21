@@ -12,6 +12,7 @@ export class AgentSpacesModule {
     return {
       module: AgentSpacesModule, imports: [database, versions, runtime],
       controllers: [AgentSpacesController],
+      exports: [AgentSpaceRuns],
       providers: [AgentSpaceAccess, AgentSpaceFiles, AgentSpaceRuns, AgentSpacesService],
     };
   }

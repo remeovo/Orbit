@@ -26,9 +26,15 @@ export function parseWorkbenchCreate(value: unknown): WorkbenchCreateInput {
 }
 /** 请求 ID 与修订在幂等核对之前保持原语义；只规范化消息首尾空白。 */
 export function parseWorkbenchMessage(value: unknown): WorkbenchMessageInput {
-  const input = record(value, ["turnId", "revision", "message"]);
+  const input = record(value, ["turnId", "revision", "message", "spaceRun"]);
   if (typeof input.revision !== "number") throw new Error("revision 必须为整数。");
-  return { turnId: workbenchId(input.turnId), revision: workbenchInteger(input.revision), message: text(input.message, 4000) };
+  const result = { turnId: workbenchId(input.turnId), revision: workbenchInteger(input.revision), message: text(input.message, 4000) };
+  if (input.spaceRun === undefined) return result;
+  const selection = record(input.spaceRun, ["versionId", "inputIds"]);
+  if (!Array.isArray(selection.inputIds) || selection.inputIds.length < 1 || selection.inputIds.length > 2) throw new Error("请选择一份或两份 CSV。");
+  const inputIds = selection.inputIds.map(id => text(id, 64));
+  if (new Set(inputIds).size !== inputIds.length) throw new Error("请选择不同的 CSV。");
+  return { ...result, message: text(input.message, 500), spaceRun: { versionId: text(selection.versionId, 64), inputIds } };
 }
 /** 一次最多读取 50 个会话、完整回合或事件，默认不包含已删除会话。 */
 export function parseWorkbenchPage(value: unknown = {}) {

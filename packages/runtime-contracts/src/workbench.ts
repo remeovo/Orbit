@@ -1,3 +1,4 @@
+import type { AgentSpaceRunSelection } from "./agent-spaces.js";
 import type { BuilderDesignMemory, BuilderContextSnapshot } from "./agent-builder-memory.js";
 import type { BuilderRunProgress } from "./agent-builder-run.js";
 
@@ -14,7 +15,7 @@ export type WorkbenchTask = {
 /** 主回合保留原请求和真实终态，失败记录也可回放；模型预算复用现有共享统计。 */
 export type WorkbenchTurn = {
   id: string; sessionId: string; ordinal: number; baseRevision: number; requestFingerprint: string;
-  message: string; modelId: string; status: "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+  message: string; spaceRun?: AgentSpaceRunSelection; modelId: string; status: "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
   contextSnapshot?: BuilderContextSnapshot;
   startedAt: number; finishedAt?: number; reply?: string; partialReply?: string; error?: { code: string; message: string }; progress?: BuilderRunProgress;
 };
@@ -45,7 +46,7 @@ export type WorkbenchEvent = { sessionId: string; sequence: number; at: number }
   | { type: "operation.updated"; operation: WorkbenchOperation }
 );
 /** 请求显式携带客户端稳定回合 ID 和当前修订，重复请求不重新执行。 */
-export type WorkbenchMessageInput = { turnId: string; revision: number; message: string };
+export type WorkbenchMessageInput = { turnId: string; revision: number; message: string; spaceRun?: AgentSpaceRunSelection };
 /** 创建主会话不调用模型，模型是否可运行仍由 Runtime 执行前检查。 */
 export type WorkbenchCreateInput = { modelId: string; title: string; workspaceId?: string | null };
 /** 移动会话时检查当前修订，传 null 移回最近。 */

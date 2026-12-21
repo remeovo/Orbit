@@ -10,6 +10,8 @@ export type AgentSpaceRun = {
   id: string;
   subject: string;
   versionId: string;
+  sessionId?: string | null;
+  turnId?: string | null;
   inputIds: string[];
   status: "running" | "succeeded" | "failed" | "waiting";
   outputId: string | null;
@@ -23,6 +25,9 @@ export type AgentSpaceDetail = AgentSpace & {
   files: AgentSpaceFile[];
   runs: AgentSpaceRun[];
 };
+
+/** 用户明确授权给一轮主会话的固定版本及输入顺序。 */
+export type AgentSpaceRunSelection = { versionId: string; inputIds: string[] };
 
 /** 服务间传输的是获准的文件内容与固定 Agent 配置。 */
 export type AgentSpaceExecution = {

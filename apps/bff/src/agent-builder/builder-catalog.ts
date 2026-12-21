@@ -12,6 +12,7 @@ export async function loadBuilderCatalog(skills: Pick<SkillRegistryService, "lis
   if (proxy && (!result?.ok || result.status >= 400)) throw new AgentBuilderError("BUILDER_UNAVAILABLE", "无法读取模型目录。", 502);
   const models = result?.body as ModelConnectionCatalog | undefined;
   return {
+    ...(models?.defaultModel ? { defaultModel: models.defaultModel } : {}),
     ...(versions ? { agents: versions.list().slice(-100).map(version => ({ agentProfileId: version.agentProfileId, agentVersionId: version.id, name: version.name, description: version.description, version: version.version, contentHash: version.contentHash, outputSchema: version.outputSchema })) } : {}),
     workflowNodes: ["start", "end", "agent", "condition", "parallel", "merge", "variable", "template"].map(type => {
       if (!builtinNodeRegistry.has(type)) throw new Error("节点注册表缺失。");

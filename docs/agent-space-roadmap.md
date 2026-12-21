@@ -1,6 +1,6 @@
 # Orbit Agent 空间开发路线图
 
-更新于 2026-12-10。当前工作分支为 `codex/agent-space`。阶段 1 至 3 已通过本地验证。下一步接通空间内的文件和运行入口。
+更新于 2026-12-21。当前工作分支为 `codex/agent-space`。阶段 1 至 4 已通过本地验收。下一步是阶段 5，在个人账号入口联调主对话与空间权限。
 
 ## 产品目标
 
@@ -27,7 +27,7 @@ flowchart LR
 | 1. 个人空间与 CSV 执行基础 | 已通过本地隔离环境验收 | 无组织账号可登录、自配模型、发布可绑定的 Agent。验证成员 RBAC、跨空间隔离、CSV 汇总和环比、报表复用、删除审批与恢复。提交 `2a1413d2`、`b509271c`。 |
 | 2. 工作区目录与对话归属 | 已通过本地验收 | 在 BeUI 中创建目录、发起空间对话、从「最近」移入。验证刷新恢复、同空间与跨空间草稿和消息隔离、流式生成及停止后的切换。 |
 | 3. 接入统一主会话 | 已通过本地验证 | 主会话支持可选的空间归属。目录、历史、归属操作统一读取主会话。验证旧数据与 SQLite 升级。 |
-| 4. 接通空间资料与单次运行 | 下一步 | 在空间内上传或选用 CSV，通过 Orbit 发起一次业务 Agent 运行，显示可追踪的状态与可下载的报表，并在另一条空间对话复用。 |
+| 4. 接通空间资料与单次运行 | 已通过本地验收 | 在空间内上传或选用 CSV，通过 Orbit 发起一次业务 Agent 运行，显示可追踪的状态与可下载的报表，并在另一条空间对话复用。 |
 | 5. 个人协作与综合验收 | 待联调 | 验证个人身份、成员角色、撤权、删除与恢复、重复请求、取消与重启，以及本地到个人账号入口的完整链路。 |
 | 6. 目标环境与后续能力 | 对外前验收，扩展另排 | 在目标 Linux 验证 `runsc` 和真实模型供应商。组织空间和 Workflow 在个人空间闭环后推进。 |
 
@@ -42,10 +42,10 @@ flowchart LR
 ## 阶段 4 · 从对话运行 CSV 并保存报表
 
 - 对话旁提供空间资料和产物入口，显示文件名、来源运行和下载操作。用户可以上传 CSV 或选择历史报表作为本轮输入。所有输入引用由 BFF 按空间和当前角色校验。
-- 使用主工作台现有工具注册入口接入空间操作。复用已有 CSV 执行服务，调用空间已启用且具备本次权限的一个固定 Agent 版本。保持运行记录可关联会话、输入、执行版本和输出。 [空间运行服务](../apps/bff/src/agent-spaces/agent-space-runs.ts) · [CSV 沙箱](../apps/agent-cli/src/services/agent-space/csv-sandbox.ts)
+- 聊天始终在左，Agent 空间在右。可在标题栏收起或展开 Agent 空间，也可拖动面板左边缘调整宽度。上传的第一份文件会带入对话，也可点历史报表加入本轮。选择已发布的 Agent 后，在对话输入框描述任务并点击「运行任务」。BFF 从当前会话读取空间，使用主工作台工具回执记录运行。执行沿用该版本配置的模型和已有 CSV 沙箱。运行记录关联会话、回合、输入、执行版本和输出。 [空间运行服务](../apps/bff/src/agent-spaces/agent-space-runs.ts) · [CSV 沙箱](../apps/agent-cli/src/services/agent-space/csv-sandbox.ts)
 - 在对话里显示实际返回的运行状态、审批和产物链接。运行成功时由 BFF 提交产物和结果。既有相同请求 ID 重试规则、写回前权限复查和回收站恢复继续纳入验收。
 
-**验收。** 在「销售运营」对话上传本周销售表，向 Orbit 发起汇总，下载报表并核对内容。另开同目录对话，选用上一轮产物计算环比。检查运行记录里的输入与产物。验证坏 CSV 会失败且保留原件，空间之外的文件引用被拒绝。
+**本地验证。** Chrome 使用真实 BFF、Mastra 和 Docker `runc`。从「销售运营」目录打开两条对话，第一条上传并汇总销售 CSV，下载确认 `East,30`。第二条选择上一轮报表作为上期 CSV，下载确认 `East,33,30,10.00`。用本地模型协议测试服务验证跨空间文件拒绝、坏 CSV 原件保留、重复请求幂等、删除审批与恢复、停止时中断模型且没有产物。 [端到端测试](../apps/agent-cli/test/smoke/workspace-conversation-csv.test.ts)
 
 ## 阶段 5 · 个人协作与状态验收
 
@@ -60,7 +60,7 @@ flowchart LR
 
 ## 本地复验入口
 
-状态复测使用真实 Chrome 或 Ego、实际本机 BFF 与 Mastra Runtime、本地模型协议测试服务。已验证同空间和跨空间草稿、消息及选中项隔离，生成期间锁定切换，停止提示局限在当前对话。个人协作与 CSV 在原版个人空间分别验收，从统一主会话运行 CSV 和复用产物安排在阶段 4，个人账号入口在阶段 5 验证。
+状态复测使用真实 Chrome 或 Ego、实际本机 BFF 与 Mastra Runtime、本地模型协议测试服务。已验证同空间和跨空间草稿、消息及选中项隔离，生成期间锁定切换，停止提示局限在当前对话。本地统一主会话已验证 CSV 运行和产物复用，个人账号入口的统一主会话在阶段 5 联调。
 
 ```bash
 pnpm build
@@ -69,7 +69,15 @@ pnpm --filter agent-bff test test/smoke/server.test.ts test/smoke/agent-space-me
 pnpm --filter agent-runtime test test/unit/service-api test/smoke/nest-host-compatibility.test.ts
 ```
 
-Chrome smoke 需在构建后设置 `ORBIT_BROWSER_EXECUTABLE` 为本机 Chrome 可执行文件的路径，运行上述 BFF 测试。
+浏览器用例需在构建后将 `ORBIT_BROWSER_EXECUTABLE` 设为本机 Chrome 可执行文件的路径。阶段 4 的浏览器与 Docker 用例可以单独运行。
+
+```bash
+docker build -t orbit-agent-space-csv:dev ops/agent-space
+ORBIT_AGENT_SPACE_TEST_IMAGE_ID=$(docker image inspect orbit-agent-space-csv:dev --format '{{.Id}}') \
+  pnpm --filter agent-runtime test test/smoke/workspace-conversation-csv.test.ts test/smoke/agent-space-sandbox.test.ts
+```
+
+手动体验时，本地 BFF 和 Agent 使用相同的 `AGENT_SERVICE_TOKEN`。Agent 设置 `ORBIT_AGENT_SPACE_IMAGE_ID` 为上述镜像 ID，本地用 `ORBIT_AGENT_SPACE_OCI_RUNTIME=runc`。在 Agent 配置页用已配置模型保存并发布版本，再从工作区目录新建对话，在右侧 Agent 空间上传或选择文件。
 
 ## 原版个人空间验收记录
 

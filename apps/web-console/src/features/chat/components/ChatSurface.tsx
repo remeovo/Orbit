@@ -1,7 +1,7 @@
 import type { AgentSpace } from "@orbit/runtime-contracts";
 import { ChatWorkspaceMenu } from "../../agent-spaces/ChatWorkspaceMenu";
 import type { ReactNode, RefObject } from "react";
-import { Bot, PanelRight, Settings2, Workflow } from "lucide-react";
+import { Bot, Settings2, Workflow } from "lucide-react";
 import { AgentActivity } from "../../../components/beui/components/agents/agent-activity";
 import { ThinkingShimmer } from "../../../components/beui/components/agents/loading-states/thinking-shimmer";
 import { Message, MessageContent, MessageGroup, MessageScroller } from "../../../components/beui/components/agents/message";
@@ -24,13 +24,16 @@ const actions = [
 export function ChatSurface({
   agents, selectedAgentId, onConfig, sending, onStop, notice, activeSession, activeSessionId, draft, isBusy,
   loading, error, textareaRef, onDraftChange, onSend, onTask, onBootstrap,
-  workspaceName, workspaces, draftWorkspaceId, onWorkspaceChange, publicSpace, onTogglePublicSpace, title, headerActions, beforeMessages, afterMessages, inputExtras,
+  workspaceName, workspaces, draftWorkspaceId, onWorkspaceChange, spacePanel, title, headerActions, beforeMessages, afterMessages, inputExtras, sendLabel, submitDisabled, promptPlaceholder, showPromptActions = true,
 }: {
   agents: AgentProfile[];
   selectedAgentId: string;
   onConfig: (agent: AgentProfile) => void;
-  publicSpace?: ReactNode;
-  onTogglePublicSpace?: () => void;
+  spacePanel?: ReactNode;
+  sendLabel?: string;
+  submitDisabled?: boolean;
+  promptPlaceholder?: string;
+  showPromptActions?: boolean;
   title?: string;
   headerActions?: ReactNode;
   beforeMessages?: ReactNode;
@@ -79,14 +82,11 @@ export function ChatSurface({
           {headerActions}
           {configurableAgent ? <Button variant="ghost" size="icon" aria-label="Agent 配置" title="Agent 配置"
             onClick={() => onConfig(configurableAgent)}><Settings2 size={16} aria-hidden="true" /></Button> : null}
-          {onTogglePublicSpace ? <Button variant="ghost" size="icon" aria-label="公共空间" title="公共空间"
-            aria-expanded={Boolean(publicSpace)} aria-controls={publicSpace ? "orbit-public-space" : undefined} onClick={onTogglePublicSpace}>
-            <PanelRight size={16} aria-hidden="true" />
-          </Button> : null}
+
         </div>
       </header>
       <div className="relative flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <MessageScroller
             key={activeSessionId ?? "new"}
             label="会话消息"
@@ -145,28 +145,30 @@ export function ChatSurface({
             {error ? <ErrorNotice message={error} onRetry={onBootstrap} /> : null}
             {inputExtras}
             <PromptInput
-              className="orbit-chat-prompt"
+              className={sendLabel ? "orbit-chat-prompt orbit-chat-prompt-file-task" : "orbit-chat-prompt"}
               inputRef={textareaRef}
               value={draft}
               onValueChange={onDraftChange}
               onSubmit={() => onSend(selectedAgent)}
-              actions={actions}
+              actions={showPromptActions ? actions : undefined}
               onAction={action => {
                 if (action === "agent" || action === "builder") onTask(action, draft);
               }}
               aria-label="消息"
-              placeholder="随心输入"
+              placeholder={promptPlaceholder ?? "随心输入"}
+              submitDisabled={submitDisabled}
+              showSendLabel={Boolean(sendLabel)}
               disabled={!sending && (loading || isBusy)}
               readOnly={sending}
               loading={sending}
               onStop={onStop}
               minRows={3}
               maxRows={4}
-              labels={{ addToPrompt: "更多操作", send: "发送", stop: "停止生成" }}
+              labels={{ addToPrompt: "更多操作", send: sendLabel ?? "发送", stop: "停止生成" }}
             />
           </div>
         </div>
-        {publicSpace}
+        {spacePanel}
       </div>
     </section>
   );

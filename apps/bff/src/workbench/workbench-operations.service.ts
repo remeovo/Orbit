@@ -24,21 +24,27 @@ export class WorkbenchOperations implements OnModuleInit {
     for (const operation of this.repository.unfinishedOperations()) this.state.recordOperation({ ...operation, status: "reconciliation_required", updatedAt: Date.now(), error: { code: "WORKBENCH_RECONCILIATION_REQUIRED", message: "服务中断，操作结果待核对；不会自动重做。" } });
   }
   /** 记录活动产品请求，停机时先等待已经开始的副作用与日志，再关闭数据库。 */
-  call(token: string | undefined, authorization: string | undefined, value: unknown) {
-    const pending = this.execute(token, authorization, value);
+  async call(token: string | undefined, authorization: string | undefined, value: unknown) {
+    const pending = this.execute(this.grants.require(token, authorization), value);
     this.pending.add(pending);
     void pending.then(() => this.pending.delete(pending), () => this.pending.delete(pending));
     return pending;
   }
   async drain() { await Promise.allSettled(this.pending); }
-  private async execute(token: string | undefined, authorization: string | undefined, value: unknown) {
-    const scope = this.grants.require(token, authorization);
+  /** 只由显式选择 CSV 的主回合发起。操作 ID 在当前会话内按回合固定。 */
+  runSelectedSpace(scope: WorkbenchGrant) {
+    const operationId = `space-${createHash("sha256").update(scope.turnId).digest("hex")}`;
+    return this.execute(scope, { operationId, tool: "run_space_csv", arguments: {} }, true);
+  }
+  private async execute(scope: WorkbenchGrant, value: unknown, allowSpaceRun = false) {
     let call;
     try { call = parseWorkbenchToolCall(value); } catch { throw new WorkbenchError("WORKBENCH_INPUT_INVALID", "产品调用不在允许目录或参数无效。"); }
+    if (call.tool === "run_space_csv" && !allowSpaceRun) throw new WorkbenchError("WORKBENCH_FORBIDDEN", "请从主对话提交文件授权。", 403);
     const handler = this.tools.get(call.tool);
     if (!handler) throw new WorkbenchError("WORKBENCH_INPUT_INVALID", "当前未注册此产品工具。");
     this.active(scope);
-    const fingerprint = createHash("sha256").update(stableSerialize({ tool: call.tool, arguments: call.arguments })).digest("hex");
+    const turnScope = call.tool === "run_space_csv" ? scope.turnId : undefined;
+    const fingerprint = createHash("sha256").update(stableSerialize({ tool: call.tool, arguments: call.arguments, ...(turnScope && { turnScope }) })).digest("hex");
     const existing = this.repository.operations(scope.sessionId).find(operation => operation.id === call.operationId);
     if (existing) {
       if (existing.turnId !== scope.turnId || existing.requestFingerprint !== fingerprint) throw new WorkbenchError("WORKBENCH_CONFLICT", "重复操作 ID 携带不同目标或参数。", 409);

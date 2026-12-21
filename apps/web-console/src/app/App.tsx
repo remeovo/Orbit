@@ -1,5 +1,4 @@
 import { readChatNavigation, saveChatNavigation } from "../features/chat/lib/chat-navigation-storage";
-import { PublicSpacePanel } from "../features/agent-spaces/PublicSpacePanel";
 import { useSpaceNavigation } from "../features/agent-spaces/use-space-navigation";
 import { useWorkbench } from "../features/workbench/use-workbench";
 import { AgentEditor, type AgentEditorProps } from "../features/agents/components/AgentEditor";
@@ -58,7 +57,6 @@ export function App() {
   useEffect(() => { saveChatNavigation("mode", chatMode); }, [chatMode]);
   const [chatAgentId, setChatAgentId] = useState("");
   const [configTarget, setConfigTarget] = useState<"manual" | { agentId: string } | null>(null);
-  const [publicSpaceOpen, setPublicSpaceOpen] = useState(false);
   const [agentRequest, setAgentRequest] = useState<string>();
   const [workflowRequest, setWorkflowRequest] = useState<string>();
   const [topQuery, setTopQuery] = useState("");
@@ -153,7 +151,6 @@ export function App() {
     if (chatLocked) return;
     setBuilderMode(mode => mode === "closed" ? mode : "parked");
     setConfigTarget(null);
-    setPublicSpaceOpen(false);
     if (id.startsWith("workbench:")) {
       workbench.select(id.slice("workbench:".length));
       setChatMode("workbench");
@@ -167,14 +164,7 @@ export function App() {
   const chatWorkspace = {
     workspaceName: directory.spaces.find(space => space.id === activeWorkspaceId)?.name,
     workspaces: directory.spaces, draftWorkspaceId, onWorkspaceChange: setDraftWorkspaceId,
-    onTogglePublicSpace: () => setPublicSpaceOpen(open => !open),
-    publicSpace: publicSpaceOpen ? <PublicSpacePanel
-      conversations={directory.ready ? conversations.filter(item => !Object.hasOwn(directory.assignments, item.id)) : undefined}
-      error={directory.error} onRetry={() => void directory.load()}
-      activeId={sidebarActiveId} locked={chatLocked}
-      onClose={() => setPublicSpaceOpen(false)}
-      onNewChat={() => { newWorkspaceChat(); setPublicSpaceOpen(false); }}
-      onOpenChat={openConversation} /> : undefined,
+
   };
 
   const {
@@ -385,7 +375,7 @@ export function App() {
               <ErrorNotice message={error} onRetry={() => void bootstrap()} />
             ) : null}
             <div className="h-full min-h-0" hidden={view !== "chat" || chatMode !== "workbench" || builderMode === "active"}>
-              <Suspense fallback={<p role="status">正在加载主助手…</p>}><WorkbenchView {...chatWorkspace} workbench={workbench} active={view === "chat" && chatMode === "workbench" && builderMode !== "active"}
+              <Suspense fallback={<p role="status">正在加载主助手…</p>}><WorkbenchView {...chatWorkspace} workspaceId={activeWorkspaceId} workbench={workbench} active={view === "chat" && chatMode === "workbench" && builderMode !== "active"}
                 onAgent={id => { const agent = agents.find(agent => agent.id === id); if (agent) openChatConfig(agent); else void refreshAgentsSafely(); }}
                 onSkill={id => { setRequestedSkillId(id); navigate("skills"); }} onOpenWorkflow={id => { setRequestedWorkflowId(id); navigate("builder"); }} onModels={() => openSettings("models")} /></Suspense>
             </div>

@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import type { WorkbenchSessionView } from "@orbit/runtime-contracts";
 import { useWorkbench } from "./use-workbench";
+import { agentBuilderApi } from "../../api/agent-builder";
 import { workbenchApi as api } from "../../api/workbench";
 const runtime = vi.hoisted(() => ({ values: [] as unknown[], refs: [] as Array<{ current: unknown }>, cursor: 0, refCursor: 0, effects: [] as Array<() => void | (() => void)>, view: undefined as WorkbenchSessionView | undefined }));
 const session: WorkbenchSessionView = { id: "s", type: "workbench", title: "主任务", modelId: "qa", revision: 0, lifecycle: "active", createdAt: 1, updatedAt: 1, turns: [], tasks: [], resources: [], operations: [], history: { totalTurns: 0 }, lastSequence: 1 };
@@ -19,6 +20,7 @@ function render(onChanged = async () => {}) { runtime.cursor = 0; runtime.refCur
 beforeEach(() => {
   vi.resetAllMocks(); runtime.values = []; runtime.refs = []; runtime.view = session; storage.clear(); storage.set("orbit:workbench-session", "s"); cleanup = undefined;
   vi.stubGlobal("sessionStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) });
+  vi.mocked(agentBuilderApi.catalog).mockResolvedValue({ models: [{ reference: "qa", name: "QA" }], skills: [] });
   vi.mocked(api.list).mockResolvedValue({ items: [] }); state.create.mockResolvedValue(session); state.reload.mockResolvedValue(undefined);
 });
 afterEach(() => { cleanup?.(); vi.unstubAllGlobals(); });
@@ -42,21 +44,38 @@ it("无法确认提交状态时锁住再次发送，明确不存在后保留输�
 });
 it("恢复会话还未读到内容时不能新建替代会话；方案脏状态阻止切换", async () => {
   storage.set("orbit:workbench-session", "stored"); runtime.view = undefined;
-  render().setModelId("qa"); await expect(render().ensureSession()).rejects.toThrow("会话仍在读取"); render().setDraft("创建"); await render().send(); expect(api.send).not.toHaveBeenCalled(); expect(state.create).not.toHaveBeenCalled();
+  await render().refresh(); await expect(render().ensureSession()).rejects.toThrow("会话仍在读取"); render().setDraft("创建"); await render().send(); expect(api.send).not.toHaveBeenCalled(); expect(state.create).not.toHaveBeenCalled();
   runtime.view = session; render().setDesignDirty(true); render().select("other");
   expect(render().id).toBe("stored"); expect(render().error).toContain("手工修改");
 });
 it("新会话无模型不会隐式选用模型；切换回会话保留各自输入", async () => {
   runtime.view = undefined; storage.clear();
-  render().setDraft("设计一个助手"); await render().send(); expect(state.create).not.toHaveBeenCalled(); expect(render().error).toContain("选择主助手模型");
+  vi.mocked(agentBuilderApi.catalog).mockResolvedValue({ models: [], skills: [] });
+  await render().refresh();
+  render().setDraft("设计一个助手"); await render().send(); expect(state.create).not.toHaveBeenCalled(); expect(render().error).toContain("模型配置");
   runtime.view = session; render().select("s"); render().setDraft("会话A输入"); render().select("other"); runtime.view = { ...session, id: "other" };
   expect(render().draft).toBe(""); render().setDraft("会话B输入"); runtime.view = session; render().select("s");
   expect(render().draft).toBe("会话A输入");
 });
 
+it("创建主会话时自动使用 Runtime 默认模型，已有会话不受默认模型变化影响", async () => {
+  runtime.view = undefined; storage.clear();
+  vi.mocked(agentBuilderApi.catalog).mockResolvedValue({ defaultModel: "preferred", models: [{ reference: "qa", name: "QA" }, { reference: "preferred", name: "默认" }], skills: [] });
+  await render().refresh();
+  render().setDraft("你好");
+  await render().send();
+  expect(state.create).toHaveBeenCalledOnce();
+  expect(state.create).toHaveBeenCalledWith({ modelId: "preferred", title: "你好" });
+  runtime.view = session;
+  render().setDraft("继续");
+  await render().send();
+  expect(state.create).toHaveBeenCalledOnce();
+  expect(api.send).toHaveBeenLastCalledWith("s", expect.objectContaining({ message: "继续" }));
+});
+
 it("附件先创建独立主会话且不发送模型请求，保留输入；有未保存方案时禁止发送或创建附件会话", async () => {
   runtime.view = undefined; storage.clear();
-  render().setModelId("qa"); render().setDraft("上传后再设计");
+  await render().refresh(); render().setDraft("上传后再设计");
   expect(await render().ensureSession()).toBe("s");
   expect(state.create).toHaveBeenCalledWith({ modelId: "qa", title: "Skill 附件" }); expect(api.send).not.toHaveBeenCalled();
   expect(render().draft).toBe("上传后再设计");
@@ -65,7 +84,7 @@ it("附件先创建独立主会话且不发送模型请求，保留输入；有�
   expect(await render().send()).toBe(false); expect(api.send).not.toHaveBeenCalled();
 });
 it("新会话附件回调按实际归属追加引用，上传期间新输入和其他会话输入不会被覆盖", async () => {
-  runtime.view = undefined; storage.clear(); render().setModelId("qa"); render().setDraft("上传前输入");
+  runtime.view = undefined; storage.clear(); await render().refresh(); render().setDraft("上传前输入");
   const original = render(); await original.ensureSession();
   render().setDraft("上传中补充的输入");
   original.attachToDraft({ id: "attachment", sessionId: "s", name: "skill.json" } as never);

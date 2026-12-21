@@ -1,5 +1,5 @@
 import { AGENT_SPACE_CSV_BYTES, type AgentSpaceExecutionResult } from "@orbit/runtime-contracts";
-import { PERSONAL_TENANT_PREFIX, requireServiceTenant } from "@orbit/service-auth";
+import { PERSONAL_TENANT_PREFIX, currentServiceTenant } from "@orbit/service-auth";
 import type { OrganizationTextGenerator } from "../../mastra/models/organization-model-resolver.js";
 import { CsvSandbox } from "./csv-sandbox.js";
 
@@ -12,12 +12,14 @@ function record(value: unknown): Record<string, unknown> {
 
 /** 模型仅接收用户任务和匿名列信息，并输出固定操作的参数。 */
 export class AgentSpaceExecutionService {
-  constructor(private readonly models: OrganizationTextGenerator, private readonly sandbox: CsvSandbox) {}
+  constructor(private readonly models: OrganizationTextGenerator | undefined, private readonly sandbox: CsvSandbox, private readonly localModels?: OrganizationTextGenerator) {}
 
   recover() { return this.sandbox.recover(); }
 
   async run(value: unknown, signal: AbortSignal): Promise<AgentSpaceExecutionResult> {
-    if (!requireServiceTenant().tenantId.startsWith(PERSONAL_TENANT_PREFIX)) throw new Error("SPACE_INPUT_INVALID");
+    const tenant = currentServiceTenant();
+    const models = tenant?.tenantId.startsWith(PERSONAL_TENANT_PREFIX) ? this.models : !tenant ? this.localModels : undefined;
+    if (!models) throw new Error("SPACE_INPUT_INVALID");
     const input = record(value);
     const { runId, reference, task, instructions } = input;
     if (typeof runId !== "string" || !idPattern.test(runId) || typeof reference !== "string" || typeof task !== "string"
@@ -37,7 +39,7 @@ export class AgentSpaceExecutionService {
     }
     const columns = JSON.stringify(headers);
     if (Buffer.byteLength(columns) > 2500) throw new Error("SPACE_CSV_COLUMNS_LIMIT");
-    const { text } = await this.models.generateText({ reference, runId, nodeId: "agent-space", signal, onDelta() {},
+    const { text } = await models.generateText({ reference, runId, nodeId: "agent-space", signal, onDelta() {},
       instructions: "Return one JSON object. For one file use {\"operation\":\"sum\",\"group\":column,\"measure\":column}. "
         + "For two files use {\"operation\":\"compare\",\"group\":column,\"measure\":column,\"previousGroup\":column,\"previousMeasure\":column}. "
         + "The first file is current. Only if explicitly requested by the user, propose deletion with {\"operation\":\"delete\",\"index\":0} (zero-based input index). "

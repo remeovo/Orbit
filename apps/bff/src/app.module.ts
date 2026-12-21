@@ -39,6 +39,7 @@ export class AppModule {
     const workflows = WorkflowsModule.register(options, database, versions);
     const runs = WorkflowRunsModule.register({ runtime, database, versions, workflows });
     const agents = AgentsModule.register({ store, database, versions, skills, runs, runtime });
+    const spaces = AgentSpacesModule.register(database, versions, runtime);
     const builder = AgentBuilderModule.register([store, agents, skills, runtime, workflows, runs]);
     return {
       module: AppModule,
@@ -48,7 +49,7 @@ export class AppModule {
         ModelsModule.register(runtime),
         ...(options.requireTenantContext ? [OrganizationModelConnectionsModule.register(database, options.modelCredentials)] : []),
         ...(options.requireTenantContext ? [OrganizationSessionsModule.register({ database, versions, runtime, store, skills: organizationSkills, cleanupEnabled: options.organizationChatEnabled })] : []),
-        ...(options.personalAccessEnabled ? [AgentSpacesModule.register(database, versions, runtime)] : []),
+        ...(!options.requireTenantContext || options.personalAccessEnabled ? [spaces] : []),
         ...(!options.requireTenantContext ? [LocalSpaceConversationsModule.register(database, runtime)] : []),
         WorkspaceModule.register(store),
         SessionsModule.register(runtime),
@@ -57,7 +58,7 @@ export class AppModule {
         runs,
         agents,
         builder,
-        ...(!options.requireTenantContext ? [WorkbenchModule.register(database, runtime, agents, runs, builder, workflows, skills, store, options)] : []),
+        ...(!options.requireTenantContext ? [WorkbenchModule.register(database, runtime, agents, runs, builder, workflows, skills, store, spaces, options)] : []),
       ],
     };
   }
