@@ -97,8 +97,17 @@ export async function fixture(personalAccess?: "restricted", browser = false, or
   issuer = await listen(provider);
   const executions: { caller: string; tenantId: string; command: AgentSpaceExecution }[] = [];
   const credentials: string[] = [];
+  const workflowStarts: unknown[] = [];
   const upstream = await listen(createServer(async (req, res) => {
     state.upstreamHits++;
+    if (req.method === "POST" && req.url === "/workflow-runs") {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      workflowStarts.push(JSON.parse(Buffer.concat(chunks).toString()));
+      // 记录已收到的启动，但不确认结果，验证 BFF 留下原运行 ID。
+      res.destroy();
+      return;
+    }
     if (req.url !== "/agent-space/run") { res.end("upstream"); return; }
     const caller = decodeServiceTenant(String(req.headers[SERVICE_TENANT_HEADER]));
     const chunks: Buffer[] = [];
@@ -138,7 +147,7 @@ export async function fixture(personalAccess?: "restricted", browser = false, or
       req.pipe(upstream);
     }), port);
   } else await listen(bff, port);
-  return { baseURL, issuer, privateKey, root, sessionStorePath, state, executions, credentials };
+  return { baseURL, issuer, privateKey, root, sessionStorePath, state, executions, credentials, workflowStarts };
 }
 
 function cookieJar() {

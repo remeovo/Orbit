@@ -31,14 +31,16 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
   const identityConfig = resolveIdentityConfig(options);
   if (identityConfig.mode === "saas") resolveAgentServiceToken(options);
   const saas = identityConfig.mode === "saas" ? createIdentityHttp(identityConfig) : undefined;
-  const organizationRunEnabled = identityConfig.mode === "saas" && identityConfig.organizationSpaceAccess === "restricted" && identityConfig.modelAccess === "restricted";
+  const organizationCsvEnabled = identityConfig.mode === "saas" && identityConfig.organizationSpaceAccess === "restricted" && identityConfig.modelAccess === "restricted";
+  const organizationWorkflowsEnabled = identityConfig.mode === "saas" && identityConfig.organizationSpaceAccess === "restricted" && identityConfig.workflowAccess === "restricted";
+  const organizationWorkbenchEnabled = organizationCsvEnabled || organizationWorkflowsEnabled;
   const traffic = saas ? createTenantHttpLimits() : undefined;
   try {
     const app = await NestFactory.create<NestExpressApplication>(AppModule.register({ ...options, requireTenantContext: !!saas,
       personalAccessEnabled: identityConfig.mode === "saas" && identityConfig.personalAccess === "restricted",
       organizationSpaceMembership: saas && identityConfig.mode === "saas" && identityConfig.organizationSpaceAccess === "restricted"
         ? saas.store.hasActiveOrganizationMember.bind(saas.store) : undefined,
-      organizationWorkbenchSession: saas && organizationRunEnabled ? () => {
+      organizationWorkbenchSession: saas && organizationWorkbenchEnabled ? () => {
         const snapshot = saas.store.currentRequestSession();
         if (!snapshot) return undefined;
         return () => {
@@ -46,7 +48,8 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
           catch { return false; }
         };
       } : undefined,
-      organizationSpaceWorkflowsEnabled: identityConfig.mode === "saas" && identityConfig.workflowAccess === "restricted",
+      organizationSpaceCsvEnabled: organizationCsvEnabled,
+      organizationSpaceWorkflowsEnabled: organizationWorkflowsEnabled,
       organizationSkillsEnabled: identityConfig.mode === "saas" && identityConfig.skillAccess === "restricted",
       organizationChatEnabled: identityConfig.mode === "saas" && identityConfig.chatAccess === "restricted" }), { logger: ["error"] });
     // 公开最小能力，让 Web 在装配业务模块前决定登录与受限入口；不泄露 IdP 配置。
@@ -69,7 +72,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
       const config: BrowserIdentityConfiguration = { mode: identityConfig.mode,
         workflowAccess: identityConfig.mode === "saas" ? identityConfig.workflowAccess : "disabled",
         ...(identityConfig.mode === "saas" && identityConfig.personalAccess === "restricted" ? { personalAccess: "restricted" as const } : {}),
-        ...(organizationRunEnabled ? { organizationSpaceRunAccess: "restricted" as const } : {}),
+        ...(organizationCsvEnabled ? { organizationSpaceRunAccess: "restricted" as const } : {}),
         ...(identityConfig.mode === "saas" && identityConfig.chatAccess === "restricted" ? { chatAccess: "restricted" as const } : {}),
         ...(identityConfig.mode === "saas" && identityConfig.organizationSpaceAccess === "restricted" ? { organizationSpaceAccess: "restricted" as const } : {}),
         ...(identityConfig.mode === "saas" && identityConfig.skillAccess === "restricted" ? { skillAccess: "restricted" as const } : {}) };
@@ -106,7 +109,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
       void (async () => {
         // 已接收的主回合和工具副作用先收敛，再让 Nest 关闭共享存储。
         if (!saas) { await app.get(WorkbenchExecution).onModuleDestroy(); await app.get(WorkbenchOperations).drain(); }
-        if (organizationRunEnabled || identityConfig.mode === "saas" && identityConfig.personalAccess === "restricted") await app.get(PersonalWorkbench).shutdown();
+        if (organizationWorkbenchEnabled || identityConfig.mode === "saas" && identityConfig.personalAccess === "restricted") await app.get(PersonalWorkbench).shutdown();
         await app.close();
       })().catch((error: unknown) => console.error("BFF shutdown failed", error)).finally(() => { saas?.store.close(); traffic?.close(); });
     });

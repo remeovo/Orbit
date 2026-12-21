@@ -1,3 +1,4 @@
+import { assertWorkflowInputBudget } from "@orbit/workflow-core";
 import type { WorkbenchCreateInput, WorkbenchMessageInput, WorkbenchSession, WorkbenchResource, WorkbenchWorkspaceInput } from "./workbench.js";
 
 function record(value: unknown, keys: string[]) {
@@ -26,9 +27,16 @@ export function parseWorkbenchCreate(value: unknown): WorkbenchCreateInput {
 }
 /** 请求 ID 与修订在幂等核对之前保持原语义；只规范化消息首尾空白。 */
 export function parseWorkbenchMessage(value: unknown): WorkbenchMessageInput {
-  const input = record(value, ["turnId", "revision", "message", "spaceRun"]);
+  const input = record(value, ["turnId", "revision", "message", "spaceRun", "workflowRun"]);
   if (typeof input.revision !== "number") throw new Error("revision 必须为整数。");
   const result = { turnId: workbenchId(input.turnId), revision: workbenchInteger(input.revision), message: text(input.message, 4000) };
+  if (input.workflowRun !== undefined) {
+    if (input.spaceRun !== undefined) throw new Error("每轮只能选择一种空间任务。");
+    const selection = record(input.workflowRun, ["versionId", "inputs"]);
+    assertWorkflowInputBudget(selection.inputs);
+    return { ...result, workflowRun: { versionId: workbenchId(selection.versionId),
+      ...(selection.inputs === undefined ? {} : { inputs: selection.inputs as Record<string, unknown> }) } };
+  }
   if (input.spaceRun === undefined) return result;
   const selection = record(input.spaceRun, ["versionId", "inputIds"]);
   if (!Array.isArray(selection.inputIds) || selection.inputIds.length < 1 || selection.inputIds.length > 2) throw new Error("请选择一份或两份 CSV。");

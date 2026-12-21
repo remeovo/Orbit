@@ -97,8 +97,8 @@ export class WorkflowRunsService {
     @Inject(OrganizationModelConnectionsRepository) private readonly modelConnections = new OrganizationModelConnectionsRepository(storage),
   ) {}
 
-  /** 按草稿或发布版本启动运行；客户端不能直接提交生产快照。 */
-  async start(input: StartWorkflowRunInput): Promise<WorkflowRunSnapshot> {
+  /** 按草稿或发布版本启动运行。调用方只能通过服务端参数预留运行 ID。 */
+  async start(input: StartWorkflowRunInput, reservedRunId?: string): Promise<WorkflowRunSnapshot> {
     this.operations.require("workflow.run");
     assertWorkflowJsonBudget(input, WORKFLOW_PAYLOAD_LIMITS.commandBytes);
     assertWorkflowInputBudget(input?.inputs);
@@ -119,7 +119,7 @@ export class WorkflowRunsService {
       models: this.modelConnections, workflowVersion: (workflowId, versionId) => this.workflows.getVersion(workflowId, versionId),
       agentVersions: this.agentVersions, requireUse: () => { this.operations.require("model.use"); },
     });
-    return this.launch(workflow, input, this.agentDependencies(workflow.nodes));
+    return this.launch(workflow, input, this.agentDependencies(workflow.nodes), reservedRunId);
   }
 
   /** 只允许服务端组装的 Agent 测试快照进入普通草稿执行路径。 */
@@ -131,9 +131,9 @@ export class WorkflowRunsService {
     return this.launch(workflow, { workflowId: workflow.id, mode: "draft", inputs }, [version]);
   }
 
-  private async launch(workflow: WorkflowDraft | WorkflowVersion, input: StartWorkflowRunInput, agentDependencies: AgentVersion[]) {
+  private async launch(workflow: WorkflowDraft | WorkflowVersion, input: StartWorkflowRunInput, agentDependencies: AgentVersion[], reservedRunId?: string) {
     const workflowId = "workflowId" in workflow ? workflow.workflowId : workflow.id;
-    const runId = this.storage.isTenantScoped ? randomUUID() : undefined;
+    const runId = this.storage.isTenantScoped ? reservedRunId ?? randomUUID() : undefined;
     return this.operations.perform("workflow.run", { type: "workflow", id: workflowId }, async (actor) => {
       const workflowDependencies = this.workflowDependencies(workflow.nodes);
       const command = {

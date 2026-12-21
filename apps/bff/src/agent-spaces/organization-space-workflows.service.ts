@@ -25,6 +25,18 @@ export class OrganizationSpaceWorkflows {
       .all(actor.issuer, actor.tenantId, spaceId) as SpaceWorkflowBinding[];
   }
 
+  /** 启动时同时校验空间运行角色、组织执行权限和当前绑定。 */
+  requireRunnable(spaceId: string, versionId: string): SpaceWorkflowBinding {
+    const { actor } = this.access.require(spaceId, "run", true);
+    this.operations.require("workflow.run");
+    const binding = this.storage.database.prepare(`select ${fields} from agent_space_workflows b join workflow_versions v
+      on v.issuer=b.issuer and v.tenant_id=b.tenant_id and v.id=b.version_id
+      where b.issuer=? and b.tenant_id=? and b.space_id=? and b.version_id=?`)
+      .get(actor.issuer, actor.tenantId, spaceId, versionId) as SpaceWorkflowBinding | undefined;
+    if (!binding) throw new AgentSpaceError(404, "SPACE_WORKFLOW_NOT_FOUND", "此 Workflow 发布版本尚未加入当前空间。");
+    return binding;
+  }
+
   available(spaceId: string, cursor: unknown): SpaceWorkflowVersionPage {
     const { actor } = this.access.require(spaceId, "manage", true);
     this.operations.require("workflow.read");

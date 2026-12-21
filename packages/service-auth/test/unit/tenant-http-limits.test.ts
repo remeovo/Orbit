@@ -58,9 +58,9 @@ describe("可信组织 HTTP 配额", () => {
     expect(await rejected.json()).toMatchObject({ error: { code: "TENANT_STREAM_LIMIT" } });
   });
 
-  it("并发启动请求按组织共享额度，换成员不能绕过，其他 issuer 独立且控制/读请求保留额度", async () => {
+  it("Workflow 和空间对话共用组织启动额度，其他 issuer 独立且控制/读请求保留额度", async () => {
     const base = await fixture();
-    const responses = await Promise.all(Array.from({ length: 25 }, (_, index) => fetch(`${base}/workflow-runs`, {
+    const responses = await Promise.all(Array.from({ length: 25 }, (_, index) => fetch(`${base}${index % 2 ? "/api/organization-workbench/sessions/session/messages" : "/workflow-runs"}`, {
       method: "POST", headers: { "x-test-user": `member-${index}`, "x-forwarded-for": `10.0.0.${index}` },
     })));
     expect(responses.filter((response) => response.status === 200)).toHaveLength(TENANT_HTTP_LIMITS.executionRequests);

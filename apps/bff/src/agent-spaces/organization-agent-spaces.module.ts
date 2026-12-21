@@ -13,6 +13,7 @@ export class OrganizationAgentSpacesModule {
     return { module: OrganizationAgentSpacesModule, imports: [database, spaces, OrganizationAuthorizationModule.register(database)],
       controllers: [OrganizationAgentSpacesController, ...(features.csv ? [OrganizationAgentSpaceExecutionController] : []),
         ...(features.workflows ? [OrganizationSpaceWorkflowsController] : [])],
-      providers: [OrganizationAgentSpacesService, ...(features.workflows ? [OrganizationSpaceWorkflows] : []), { provide: ORGANIZATION_SPACE_MEMBERSHIP, useValue: membership }] };
+      providers: [OrganizationAgentSpacesService, ...(features.workflows ? [OrganizationSpaceWorkflows] : []), { provide: ORGANIZATION_SPACE_MEMBERSHIP, useValue: membership }],
+      exports: features.workflows ? [OrganizationSpaceWorkflows] : [] };
   }
 }

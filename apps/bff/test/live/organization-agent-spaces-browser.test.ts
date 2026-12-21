@@ -9,14 +9,16 @@ import { createTestHttpsProxy } from "../../../../scripts/test-https-proxy.mjs";
 import { createBffHttpServer } from "../../src/server.js";
 import { createKeycloakFixture } from "../helpers/keycloak-fixture.js";
 import { createStaticWebFixture } from "../helpers/static-web-fixture.mjs";
-import { cleanupFixture, listenHttp } from "../helpers/workflow-http-fixture.js";
+import { builtinNodeRegistry } from "@orbit/workflow-core";
+import { ORGANIZATION_WORKFLOW_APPROVAL_POLICY, type BrowserWorkflowRun } from "@orbit/runtime-contracts";
+import { cleanupFixture, listenHttp, startAgentProcess, stopAgent } from "../helpers/workflow-http-fixture.js";
 import { createTestDraft } from "../unit/workflows/test-fixtures.js";
 
 const configPath = process.env.ORBIT_KEYCLOAK_FIXTURE_PATH;
 const path = "/api/organization-agent-spaces";
 const close = (server: Server) => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); });
 
-it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== "1")("真实 Keycloak 和 Chrome：组织空间创建、Workflow 绑定、切换与两级撤权", async () => {
+it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== "1")("真实 Keycloak 和 Chrome：组织空间 Workflow 绑定、运行、恢复和撤权", async () => {
   const cleanup: Array<() => Promise<unknown>> = [];
   try {
     const root = await mkdtemp(join(tmpdir(), "orbit-org-spaces-browser-"));
@@ -34,14 +36,19 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     cleanup.push(keycloak.close);
     await keycloak.setRoles("alice", ["admin"]);
     await keycloak.addMembership("alice", "beta", ["viewer"]);
-    await keycloak.setRoles("bob", ["viewer"]);
-    const bff = await createBffHttpServer({
-      agentBaseUrl: "http://127.0.0.1:1", agentServiceToken: randomUUID().replaceAll("-", ""), filePath: join(root, "business.json"),
+    await keycloak.setRoles("bob", ["approver"]);
+    const token = randomUUID().replaceAll("-", "");
+    const agent = await startAgentProcess(root, token);
+    cleanup.push(() => stopAgent(agent.child));
+    const sessionSecret = randomUUID().replaceAll("-", "").repeat(2);
+    const startBff = () => createBffHttpServer({
+      agentBaseUrl: agent.baseURL, agentServiceToken: token, filePath: join(root, "business.json"),
       workflowDataRoot: join(root, "workflows"), skillDataRoot: join(root, "skills"),
       identity: { mode: "saas", baseURL, issuerBaseURL: keycloak.issuer, jwksURL: `${keycloak.issuer}/protocol/openid-connect/certs`,
-        clientID: keycloak.clientID, clientSecret: keycloak.clientSecret, sessionSecret: randomUUID().replaceAll("-", "").repeat(2),
+        clientID: keycloak.clientID, clientSecret: keycloak.clientSecret, sessionSecret,
         sessionStorePath: join(root, "sessions.sqlite"), organizationSpaceAccess: "restricted", workflowAccess: "restricted" },
     });
+    let bff = await startBff();
     cleanup.push(() => close(bff));
     backend = await listenHttp(bff);
     const browser = await chromium.launch({ executablePath: process.env.ORBIT_BROWSER_EXECUTABLE });
@@ -86,6 +93,14 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     await memberRow.getByText(/编辑者/).waitFor();
 
     const draft = { ...createTestDraft("monthly-sales"), name: "销售月报" };
+    const approval = builtinNodeRegistry.get("human-approval")!;
+    const config = { ...approval.createDefaultConfig(), policyId: ORGANIZATION_WORKFLOW_APPROVAL_POLICY };
+    draft.nodes.splice(1, 0, { kind: "builtin", id: "approval", type: "human-approval", version: approval.version,
+      label: "审批销售月报", position: { x: 0, y: 80 }, config, ports: approval.createPorts(config) });
+    draft.edges = [
+      { id: "request", source: { nodeId: "start", portId: "out" }, target: { nodeId: "approval", portId: "in" } },
+      { id: "finish", source: { nodeId: "approval", portId: "approved" }, target: { nodeId: "end", portId: "in" } },
+    ];
     const workflowURL = `${baseURL}/api/workflows`;
     const setup = (url: string, data: object) => admin.page.request.post(url, { data, headers: { Origin: baseURL } });
     const saved = await setup(workflowURL, { draft });
@@ -104,6 +119,63 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     const memberWorkflows = member.page.getByRole("region", { name: "空间 Workflow" });
     await memberWorkflows.getByText("销售月报 · v1", { exact: true }).waitFor();
     expect(await memberWorkflows.getByRole("button", { name: "加入 Workflow", exact: true }).count()).toBe(0);
+    await admin.page.getByRole("button", { name: "在空间中新建对话", exact: true }).click();
+    const rail = admin.page.getByRole("complementary", { name, exact: true });
+    await rail.waitFor();
+    await admin.page.setViewportSize({ width: 390, height: 844 });
+    const chatColumn = (await admin.page.getByRole("region", { name: "会话消息" }).boundingBox())!;
+    const railColumn = (await rail.boundingBox())!;
+    expect(railColumn.x).toBeGreaterThanOrEqual(chatColumn.x + chatColumn.width);
+    await admin.page.getByRole("button", { name: "收起 Agent 空间", exact: true }).click();
+    expect(await rail.isVisible()).toBe(false);
+    await admin.page.getByRole("button", { name: "展开 Agent 空间", exact: true }).click();
+    const launch = async () => {
+      await rail.getByRole("button", { name: "运行 Workflow 版本", exact: true }).click();
+      await admin.page.getByRole("option", { name: "销售月报 · v1", exact: true }).click();
+      await rail.getByRole("textbox", { name: "空间 Workflow 输入 JSON" }).fill('{"month":"2026-12"}');
+      const [response] = await Promise.all([
+        admin.page.waitForResponse(reply => /\/api\/organization-workbench\/sessions\/[^/]+\/messages$/.test(reply.url()) && reply.request().method() === "POST"),
+        rail.getByRole("button", { name: "运行 Workflow", exact: true }).click(),
+      ]);
+      expect(response.status(), await response.text()).toBe(202);
+      return { turn: (await response.json()).data.turn, messageURL: response.url(), input: response.request().postDataJSON() };
+    };
+    const first = await launch();
+    expect(first.turn.workflowRun).toMatchObject({ workflowId: draft.id, version: 1 });
+    const runURL = (runId: string) => `${baseURL}/api/workflow-runs/${runId}`;
+    const runId = first.turn.workflowRun.runId as string;
+    const runDetail = rail.getByRole("region", { name: "运行详情" });
+    await runDetail.getByText("等待审批", { exact: true }).waitFor();
+    expect((await member.page.request.get(first.messageURL.replace(/\/messages$/, ""))).status()).toBe(404);
+    expect((await other.page.request.get(runURL(runId))).status()).toBe(404);
+    const waiting: BrowserWorkflowRun = (await (await member.page.request.get(runURL(runId))).json()).data;
+    expect(waiting).toMatchObject({ versionId: first.turn.workflowRun.versionId, initiatedBy: admin.subject, inputs: { month: "2026-12" } });
+    const interrupt = waiting.waiting?.waiting;
+    if (interrupt?.kind !== "approval") throw new Error("Expected the space Workflow to wait for approval");
+    const decision = { interruptId: interrupt.interruptId, idempotencyKey: randomUUID(), action: "approve", data: {} };
+    expect((await setup(`${runURL(runId)}/resume`, decision)).status()).toBe(403);
+
+    await close(bff);
+    bff = await startBff();
+    backend = await listenHttp(bff);
+    await admin.page.reload();
+    await runDetail.getByText("等待审批", { exact: true }).waitFor();
+    const replay = await setup(first.messageURL, first.input);
+    expect(replay.status()).toBe(202);
+    expect((await replay.json()).data).toMatchObject({ replayed: true, turn: { workflowRun: { runId } } });
+    const approved = await member.page.request.post(`${runURL(runId)}/resume`, { data: decision, headers: { Origin: baseURL } });
+    expect(approved.status(), await approved.text()).toBe(200);
+    await runDetail.getByText("已完成", { exact: true }).waitFor();
+
+    const second = await launch();
+    const secondId = second.turn.workflowRun.runId as string;
+    expect(secondId).not.toBe(runId);
+    await runDetail.getByText("等待审批", { exact: true }).waitFor();
+    await runDetail.getByRole("button", { name: "取消运行", exact: true }).click();
+    await runDetail.getByText("已取消", { exact: true }).waitFor();
+    await admin.page.setViewportSize({ width: 1280, height: 820 });
+    await admin.page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "组织空间", exact: true }).click();
+    await bound.waitFor();
     const [removed] = await Promise.all([
       admin.page.waitForResponse(response => response.url().startsWith(`${spaceURL}/workflows/`) && response.request().method() === "DELETE"),
       bound.getByRole("button", { name: "移出 销售月报 · v1", exact: true }).click(),

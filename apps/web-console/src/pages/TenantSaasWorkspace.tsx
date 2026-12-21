@@ -12,8 +12,9 @@ export function TenantSaasWorkspace({ config, session, onSessionInvalid }: { con
   const workflow = config.workflowAccess === "restricted";
   const skills = config.skillAccess === "restricted";
   const spaces = config.organizationSpaceAccess === "restricted" && session.permissions.includes("space.read");
-  const spaceRuns = spaces && config.organizationSpaceRunAccess === "restricted";
-  const agents = skills || (spaceRuns && config.chatAccess === "restricted" && session.permissions.includes("agent.read"));
+  const csv = spaces && config.organizationSpaceRunAccess === "restricted";
+  const spaceRuns = spaces && (csv || workflow);
+  const agents = skills || (csv && config.chatAccess === "restricted" && session.permissions.includes("agent.read"));
   const [initialSpace, setInitialSpace] = useState<string>();
   const activePageKey = `orbit:organization-page:${JSON.stringify([session.issuer, session.tenantId, session.user.subject])}`;
   const [page, setPage] = useState<"workflow" | "skills" | "agents" | "spaces" | "conversations">(() => {
@@ -34,7 +35,7 @@ export function TenantSaasWorkspace({ config, session, onSessionInvalid }: { con
       {skills ? <Button variant="ghost" size="sm" aria-current={page === "skills" ? "page" : undefined} onClick={() => setPage("skills")}>技能管理</Button> : null}
       {agents ? <Button variant="ghost" size="sm" aria-current={page === "agents" ? "page" : undefined} onClick={() => setPage("agents")}>Agent 配置</Button> : null}
     </nav> : null}
-    {spaceRuns && page === "conversations" ? <PersonalWorkbenchView {...props} initialSpace={initialSpace} />
+    {spaceRuns && page === "conversations" ? <PersonalWorkbenchView {...props} initialSpace={initialSpace} csvEnabled={csv} workflowEnabled={workflow} />
       : spaces && (page === "spaces" || !workflow && !skills) ? <OrganizationAgentSpacesPage {...props} workflowEnabled={workflow} onChat={spaceRuns ? id => {
         setInitialSpace(id); setPage("conversations");
       } : undefined} />

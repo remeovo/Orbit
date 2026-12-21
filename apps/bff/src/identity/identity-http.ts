@@ -46,8 +46,8 @@ function organizationSpaceRoute(route: string, csv: boolean, workflows: boolean)
   if (workflows && (/^GET \/api\/organization-agent-spaces\/[^/%]+\/(?:workflows|available-workflow-versions)$/.test(route)
     || /^POST \/api\/organization-agent-spaces\/[^/%]+\/workflows$/.test(route)
     || /^DELETE \/api\/organization-agent-spaces\/[^/%]+\/workflows\/[^/%]+$/.test(route))) return true;
-  return csv && (workbenchRoute(route, "organization")
-    || /^GET \/api\/organization-agent-spaces\/[^/%]+\/(?:workbench|available-versions|files\/[^/%]+)$/.test(route)
+  if ((csv || workflows) && workbenchRoute(route, "organization")) return true;
+  return csv && (/^GET \/api\/organization-agent-spaces\/[^/%]+\/(?:workbench|available-versions|files\/[^/%]+)$/.test(route)
     || /^POST \/api\/organization-agent-spaces\/[^/%]+\/(?:agents|files|files\/[^/%]+\/restore|runs\/[^/%]+\/decision)$/.test(route)
     || /^DELETE \/api\/organization-agent-spaces\/[^/%]+\/agents\/[^/%]+$/.test(route));
 }

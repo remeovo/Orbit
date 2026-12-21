@@ -2,7 +2,7 @@ import { Inject, Injectable, type OnModuleInit } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import {
   parseWorkbenchCreate, parseWorkbenchMessage, parseWorkbenchPage, parseWorkbenchResource, workbenchId, parseWorkbenchLifecycle, parseWorkbenchWorkspace,
-  type WorkbenchRuntimeEvent, type WorkbenchSession, type WorkbenchSessionView, type WorkbenchTurn, type WorkbenchTask, type WorkbenchResource, type WorkbenchOperation,
+  type SpaceWorkflowRunReference, type WorkbenchRuntimeEvent, type WorkbenchSession, type WorkbenchSessionView, type WorkbenchTurn, type WorkbenchTask, type WorkbenchResource, type WorkbenchOperation,
 } from "@orbit/runtime-contracts";
 import { workbenchHistory, validateWorkbenchContext } from "./workbench-context.js";
 import { WorkbenchRepository } from "./workbench.repository.js";
@@ -75,7 +75,7 @@ export class WorkbenchStateService implements OnModuleInit {
     return { items, lastSequence, ...(last < lastSequence ? { nextAfter: last } : {}) };
   }
   /** 以稳定请求身份接收回合；重复内容只读取原结果。 */
-  begin(id: string, value: unknown) {
+  begin(id: string, value: unknown, workflowRun?: SpaceWorkflowRunReference) {
     const input = this.parse(() => parseWorkbenchMessage(value));
     return this.repository.transaction(() => {
       const session = this.repository.session(id);
@@ -86,12 +86,15 @@ export class WorkbenchStateService implements OnModuleInit {
         if (previous.requestFingerprint !== fingerprint) throw new WorkbenchError("WORKBENCH_CONFLICT", "重复回合 ID 携带不同内容。", 409);
         return { turn: previous, replayed: true };
       }
+      if (input.workflowRun?.versionId !== workflowRun?.versionId) {
+        throw new WorkbenchError("WORKBENCH_INPUT_INVALID", "此入口不支持从空间运行 Workflow。");
+      }
       this.editable(session); this.revision(session, input.revision);
       if (this.repository.turns(id, 1)[0]?.status === "running") throw new WorkbenchError("WORKBENCH_BUSY", "主会话已有运行中的回合。", 409);
       const count = this.repository.turnCount(id);
       if (count >= 500) throw new WorkbenchError("WORKBENCH_LIMIT", "主会话已达到 500 个回合，请开始新会话。", 429);
       const turn: WorkbenchTurn = { id: input.turnId, sessionId: id, ordinal: count + 1, baseRevision: input.revision, requestFingerprint: fingerprint,
-        message: input.message, ...(input.spaceRun && { spaceRun: input.spaceRun }), modelId: session.modelId, status: "running", startedAt: Date.now() };
+        message: input.message, ...(input.spaceRun && { spaceRun: input.spaceRun }), ...(workflowRun && { workflowRun }), modelId: session.modelId, status: "running", startedAt: Date.now() };
       this.repository.saveTurn(turn); this.repository.append(id, { type: "turn.updated", turn }); this.touch(session);
       return { turn, replayed: false };
     });
