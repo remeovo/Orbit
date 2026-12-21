@@ -7,6 +7,7 @@ export interface BrowserIdentityConfiguration {
   /** 仅公开是否装配说明型技能页面，不包含内部连接配置。 */
   skillAccess?: "disabled" | "restricted";
   personalAccess?: "restricted";
+  organizationSpaceAccess?: "restricted";
 }
 
 /** BFF 从可信会话派生的身份快照；权限只用于界面呈现，服务端每次重新授权。 */

@@ -40,7 +40,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-export async function fixture(personalAccess?: "restricted", browser = false) {
+export async function fixture(personalAccess?: "restricted", browser = false, organizationSpaceAccess?: "restricted") {
   const root = await mkdtemp(join(tmpdir(), "orbit-saas-identity-")); roots.push(root);
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const { privateKey: wrongPrivateKey } = await generateKeyPair("RS256");
@@ -116,7 +116,7 @@ export async function fixture(personalAccess?: "restricted", browser = false) {
     agentBaseUrl: upstream, agentServiceToken: "test-service-token-0123456789abcdef",
     filePath: join(root, "business.json"), skillDataRoot: join(root, "skills"), workflowDataRoot: join(root, "sops"),
     modelCredentials: { async verify() {}, async createPersonal(_reference, apiKey) { credentials.push(apiKey); } },
-    identity: { mode: "saas", baseURL, issuerBaseURL: issuer, jwksURL: `${issuer}/jwks`, clientID: "orbit-web", clientSecret: "client-secret", sessionSecret: "a1".repeat(32), sessionStorePath, personalAccess },
+    identity: { mode: "saas", baseURL, issuerBaseURL: issuer, jwksURL: `${issuer}/jwks`, clientID: "orbit-web", clientSecret: "client-secret", sessionSecret: "a1".repeat(32), sessionStorePath, personalAccess, organizationSpaceAccess },
   });
   if (browser) {
     const { createStaticWebFixture } = await import("./static-web-fixture.mjs");

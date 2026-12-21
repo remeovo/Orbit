@@ -1,9 +1,13 @@
-/** 个人空间成员权限。Owner 由空间归属决定。 */
+/** 空间成员权限。Owner 可管理空间成员。 */
 export type AgentSpaceRole = "owner" | "viewer" | "editor" | "runner";
 
 /** 当前成员可见的空间和邀请身份。 */
 export type AgentSpace = { id: string; name: string; role: AgentSpaceRole };
 export type AgentSpaceMember = { subject: string; role: Exclude<AgentSpaceRole, "owner"> };
+/** 组织空间归属当前组织，创建者独立于当前访问角色。 */
+export type OrganizationAgentSpace = AgentSpace & { organizationId: string; createdBy: string };
+export type OrganizationAgentSpaceDetail = OrganizationAgentSpace & { members: AgentSpaceMember[] };
+
 export type AgentSpaceBinding = { versionId: string; name: string; version: number };
 export type AgentSpaceFile = { id: string; name: string; size: number; trashed: boolean; runId: string | null };
 export type AgentSpaceRun = {

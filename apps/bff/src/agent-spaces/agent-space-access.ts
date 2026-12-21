@@ -38,7 +38,7 @@ export class AgentSpaceAccess {
       select s.id, s.owner, s.name, case when s.owner = ? then 'owner' else m.role end as role
       from agent_spaces s left join agent_space_members m
         on m.issuer = s.issuer and m.space_id = s.id and m.subject = ?
-      where s.issuer = ? and s.id = ? and (s.owner = ? or m.subject is not null)
+      where s.issuer = ? and s.id = ? and s.organization_id is null and (s.owner = ? or m.subject is not null)
     `).get(actor.subject, actor.subject, actor.issuer, id, actor.subject) as
       { id: string; owner: string; name: string; role: AgentSpaceRole } | undefined;
     if (!row) throw new AgentSpaceError(404, "SPACE_NOT_FOUND", "空间不存在。");

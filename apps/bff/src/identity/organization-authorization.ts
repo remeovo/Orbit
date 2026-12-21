@@ -8,16 +8,16 @@ import type { OrganizationRole } from "./organization-roles.js";
 export const ORGANIZATION_PERMISSIONS = [
   "workflow.read", "workflow.edit", "workflow.publish", "workflow.run", "workflow.cancel", "workflow.approve", "organization.members.manage", "model.read", "model.manage", "model.use",
   "session.read", "session.create", "session.manage", "session.send", "agent.read", "agent.edit", "agent.publish",
-  "skill.read", "skill.edit", "skill.publish", "skill.use",
+  "skill.read", "skill.edit", "skill.publish", "skill.use", "space.read", "space.manage",
 ] as const;
 export type OrganizationPermission = typeof ORGANIZATION_PERMISSIONS[number];
 
 const rolePermissions: Record<OrganizationRole, readonly OrganizationPermission[]> = {
-  viewer: ["workflow.read", "session.read", "agent.read", "skill.read"],
-  editor: ["workflow.read", "workflow.edit", "workflow.run", "model.read", "model.use", "session.read", "session.create", "session.manage", "session.send", "agent.read", "agent.edit", "skill.read", "skill.edit", "skill.use"],
-  publisher: ["workflow.read", "workflow.publish", "session.read", "agent.read", "agent.publish", "skill.read", "skill.publish", "skill.use"],
-  operator: ["workflow.read", "workflow.run", "workflow.cancel", "model.read", "model.use", "session.read", "session.create", "session.manage", "session.send", "agent.read", "agent.edit", "skill.read", "skill.edit", "skill.use"],
-  approver: ["workflow.read", "workflow.approve", "session.read", "agent.read", "skill.read"],
+  viewer: ["workflow.read", "session.read", "agent.read", "skill.read", "space.read"],
+  editor: ["workflow.read", "workflow.edit", "workflow.run", "model.read", "model.use", "session.read", "session.create", "session.manage", "session.send", "agent.read", "agent.edit", "skill.read", "skill.edit", "skill.use", "space.read"],
+  publisher: ["workflow.read", "workflow.publish", "session.read", "agent.read", "agent.publish", "skill.read", "skill.publish", "skill.use", "space.read"],
+  operator: ["workflow.read", "workflow.run", "workflow.cancel", "model.read", "model.use", "session.read", "session.create", "session.manage", "session.send", "agent.read", "agent.edit", "skill.read", "skill.edit", "skill.use", "space.read"],
+  approver: ["workflow.read", "workflow.approve", "session.read", "agent.read", "skill.read", "space.read"],
   admin: ORGANIZATION_PERMISSIONS,
 };
 

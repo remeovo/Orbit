@@ -19,6 +19,7 @@ export interface IdentityOptions {
     chatAccess?: "disabled" | "restricted";
     skillAccess?: "disabled" | "restricted";
     personalAccess?: "disabled" | "restricted";
+    organizationSpaceAccess?: "disabled" | "restricted";
   };
   filePath?: string;
 }
@@ -38,6 +39,7 @@ export type IdentityConfig = { mode: "local" } | {
   chatAccess: "disabled" | "restricted";
   skillAccess: "disabled" | "restricted";
   personalAccess: "disabled" | "restricted";
+  organizationSpaceAccess: "disabled" | "restricted";
 };
 
 /** 在创建数据库和目录前解析配置；配置错误不包含原值，避免泄漏秘密。 */
@@ -73,8 +75,12 @@ export function resolveIdentityConfig(options: IdentityOptions = {}, env: NodeJS
   if (skillAccess === "restricted" && chatAccess !== "restricted") throw new Error("Skill access requires restricted chat access");
   const personalAccess = explicit?.personalAccess ?? env.BFF_SAAS_PERSONAL_ACCESS ?? "disabled";
   if (personalAccess !== "disabled" && personalAccess !== "restricted") throw new Error("BFF_SAAS_PERSONAL_ACCESS must be disabled or restricted");
+  const organizationSpaceAccess = explicit?.organizationSpaceAccess ?? env.BFF_SAAS_ORGANIZATION_SPACE_ACCESS ?? "disabled";
+  if (organizationSpaceAccess !== "disabled" && organizationSpaceAccess !== "restricted") {
+    throw new Error("BFF_SAAS_ORGANIZATION_SPACE_ACCESS must be disabled or restricted");
+  }
   return {
-    mode, baseURL, issuerBaseURL, jwksURL, clientID, clientSecret, sessionSecret, workflowAccess, modelAccess, chatAccess, skillAccess, personalAccess,
+    organizationSpaceAccess, mode, baseURL, issuerBaseURL, jwksURL, clientID, clientSecret, sessionSecret, workflowAccess, modelAccess, chatAccess, skillAccess, personalAccess,
     sessionStorePath: explicit?.sessionStorePath ?? env.BFF_SESSION_STORE_PATH ?? join(options.filePath ? dirname(options.filePath) : join(process.cwd(), ".data"), ".sessions", "bff-sessions.sqlite"),
   };
 }

@@ -1,6 +1,6 @@
 # Orbit Agent 空间开发路线图
 
-更新于 2026-12-21。当前工作分支为 `codex/agent-space`。阶段 1 至 4 已通过本地验收。阶段 5 已接入个人账号入口，并通过隔离环境回归和用户验收。阶段 6 面向目标部署环境。
+更新于 2026-12-21。当前工作分支为 `codex/agent-space`。阶段 1 至 4 已通过本地验收。阶段 5 已接入个人账号入口，并通过隔离环境回归和用户验收。阶段 6 面向目标部署环境。组织空间已实现目录和成员管理，运行能力分阶段接入。
 
 ## 产品目标
 
@@ -79,6 +79,20 @@ pnpm exec node scripts/run-openbao-smoke.mjs --space-run --browser
 ### 目标服务验收
 
 在预发布 `/studio` 使用目标 IdP 的个人测试账号登录。通过「模型连接」配置预发布供应商凭据，通过「Agent 配置」发布固定版本。用两份合成 CSV 在个人空间验证上期汇总 `East,30`，再在另一条对话带入上期报表并验证环比 `East,33,30,10.00`。核对目标 OpenBao 的凭据读写与供应商调用记录，记录部署版本、镜像 ID、Docker 运行时、运行结果和失败回收结果。
+
+## 组织空间 · 归属和成员权限
+
+- 组织管理员从组织工作台创建空间、分配角色和移除成员。空间归属从当前已验证的组织读取，SQLite v24 分开记录组织归属与创建人。组织管理员可以管理同组织内其他管理员创建的空间。其他用户需要组织业务角色和显式空间授权，空间详情按当前组织及当前授权读取。 [组织空间服务](../apps/bff/src/agent-spaces/organization-agent-spaces.service.ts)
+- 添加或修改空间角色时，对方需要有仍有效的 Orbit 登录会话及当前组织的已验签角色。管理员可以随时移除空间授权。移除立即影响后续 API 请求，包括已打开空间的旧会话。IdP 的组织成员变更沿用签名后通道注销与已有会话到期。 [组织角色与撤权](organization-authorization.md)
+- 使用 `BFF_SAAS_ORGANIZATION_SPACE_ACCESS=restricted` 在隔离的 SaaS 部署启用目录和成员管理，默认关闭。组织 Agent、文件执行和 Workflow 绑定留待后续阶段。
+
+```bash
+pnpm build
+pnpm --filter agent-bff test test/smoke/organization-agent-spaces.test.ts test/unit/workbench/personal-workbench-storage.test.ts
+pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
+```
+
+真实 Keycloak 浏览器用例可通过 `ORBIT_BROWSER_EXECUTABLE` 指定 Chrome，或使用 Playwright 已安装的 Chromium。用例覆盖管理员创建、成员降权、切换组织、空间成员移除和 IdP 后通道注销。 [浏览器回归](../apps/bff/test/live/organization-agent-spaces-browser.test.ts)
 
 ## 本地复验入口
 

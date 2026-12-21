@@ -1,13 +1,13 @@
 import { invalidateUnauthorizedSpaceRuns } from "./agent-space-run-invalidation.js";
 import { Inject, Injectable } from "@nestjs/common";
-import type { AgentSpace, AgentSpaceBinding, AgentSpaceMember } from "@orbit/runtime-contracts";
+import type { AgentSpace, AgentSpaceBinding } from "@orbit/runtime-contracts";
 import { runWithTenant } from "../identity/tenant-context.js";
 import { personalTenantId } from "../identity/organization-claims.js";
 import { AGENT_VERSION_REPOSITORY, type AgentVersionRepository } from "../agents/agent-version.repository.js";
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { AgentSpaceAccess, AgentSpaceError } from "./agent-space-access.js";
 import { spaceText } from "./agent-space-input.js";
-import { createAgentSpace } from "./agent-space-catalog.js";
+import { createAgentSpace, listSpaceMembers, writeSpaceMember } from "./agent-space-catalog.js";
 import { AgentSpaceFiles } from "./agent-space-files.js";
 import { AgentSpaceRuns } from "./agent-space-runs.js";
 
@@ -23,8 +23,8 @@ export class AgentSpacesService {
   list() {
     const { issuer, subject } = this.access.actor();
     return this.storage.database.prepare(
-      "select id,name,'owner' as role from agent_spaces where issuer=? and owner=? union all " +
-      "select s.id,s.name,m.role from agent_space_members m join agent_spaces s on s.issuer=m.issuer and s.id=m.space_id where m.issuer=? and m.subject=? order by name,id",
+      "select id,name,'owner' as role from agent_spaces where issuer=? and owner=? and organization_id is null union all " +
+      "select s.id,s.name,m.role from agent_space_members m join agent_spaces s on s.issuer=m.issuer and s.id=m.space_id where m.issuer=? and m.subject=? and s.organization_id is null order by name,id",
     ).all(issuer, subject, issuer, subject) as AgentSpace[];
   }
 
@@ -37,7 +37,7 @@ export class AgentSpacesService {
     const { actor, owner: _owner, ...space } = this.access.require(id, "read");
     const db = this.storage.database;
     const members = space.role === "owner"
-      ? db.prepare("select subject,role from agent_space_members where issuer=? and space_id=? order by subject").all(actor.issuer, id) as AgentSpaceMember[]
+      ? listSpaceMembers(db, actor.issuer, id)
       : [];
     const agents = db.prepare("select version_id as versionId,name,version from agent_space_agents where issuer=? and space_id=? order by name,version")
       .all(actor.issuer, id) as AgentSpaceBinding[];
@@ -54,13 +54,7 @@ export class AgentSpacesService {
     }
     const db = this.storage.database;
     db.transaction(() => {
-      if (role === null) db.prepare("delete from agent_space_members where issuer=? and space_id=? and subject=?").run(actor.issuer, id, subject);
-      else {
-        const count = db.prepare("select count(*) from agent_space_members where issuer=? and space_id=? and subject<>?").pluck().get(actor.issuer, id, subject) as number;
-        if (count >= 20) throw new AgentSpaceError(429, "SPACE_MEMBER_LIMIT", "空间成员已达 20 人。");
-        db.prepare("insert into agent_space_members values (?,?,?,?) on conflict (issuer,space_id,subject) do update set role=excluded.role")
-          .run(actor.issuer, id, subject, role);
-      }
+      writeSpaceMember(db, actor.issuer, id, subject, role);
       invalidateUnauthorizedSpaceRuns(db, actor.issuer, id);
     }).immediate();
     return { subject, role };

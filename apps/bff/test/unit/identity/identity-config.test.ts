@@ -7,6 +7,13 @@ const env = {
 };
 
 describe("identity configuration", () => {
+  it("组织空间管理默认关闭，可独立于 Workflow 开启", () => {
+    expect(resolveIdentityConfig({}, env)).toMatchObject({ organizationSpaceAccess: "disabled" });
+    expect(resolveIdentityConfig({}, { ...env, BFF_SAAS_ORGANIZATION_SPACE_ACCESS: "restricted" }))
+      .toMatchObject({ organizationSpaceAccess: "restricted", workflowAccess: "disabled" });
+    expect(() => resolveIdentityConfig({}, { ...env, BFF_SAAS_ORGANIZATION_SPACE_ACCESS: "all" })).toThrow("BFF_SAAS_ORGANIZATION_SPACE_ACCESS");
+  });
+
   it("说明型技能默认关闭，必须依赖受限聊天且不能通过未知配置打开", () => {
     expect(resolveIdentityConfig({}, env)).toMatchObject({ skillAccess: "disabled" });
     expect(() => resolveIdentityConfig({}, { ...env, BFF_SAAS_SKILL_ACCESS: "all" })).toThrow("BFF_SAAS_SKILL_ACCESS");

@@ -15,7 +15,7 @@ export class LocalSpaceConversations {
   list(): AgentSpaceNavigation {
     const db = this.storage.database;
     return {
-      spaces: db.prepare("select id,name,'owner' as role from agent_spaces where issuer=? and owner=? order by name,id")
+      spaces: db.prepare("select id,name,'owner' as role from agent_spaces where issuer=? and owner=? and organization_id is null order by name,id")
         .all(...localWorkspaceScope) as AgentSpace[],
       conversations: db.prepare("select session_id as sessionId,space_id as workspaceId from agent_space_conversations where issuer=? and subject=?")
         .all(...localWorkspaceScope) as AgentSpaceNavigation["conversations"],

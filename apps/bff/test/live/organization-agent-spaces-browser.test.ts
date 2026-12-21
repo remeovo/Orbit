@@ -1,0 +1,116 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright";
+import { expect, it } from "vitest";
+import { createTestHttpsProxy } from "../../../../scripts/test-https-proxy.mjs";
+import { createBffHttpServer } from "../../src/server.js";
+import { createKeycloakFixture } from "../helpers/keycloak-fixture.js";
+import { createStaticWebFixture } from "../helpers/static-web-fixture.mjs";
+import { cleanupFixture, listenHttp } from "../helpers/workflow-http-fixture.js";
+
+const configPath = process.env.ORBIT_KEYCLOAK_FIXTURE_PATH;
+const path = "/api/organization-agent-spaces";
+const close = (server: Server) => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); });
+
+it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== "1")("真实 Keycloak 和 Chrome：组织空间创建、切换与两级撤权", async () => {
+  const cleanup: Array<() => Promise<unknown>> = [];
+  try {
+    const root = await mkdtemp(join(tmpdir(), "orbit-org-spaces-browser-"));
+    cleanup.push(() => rm(root, { recursive: true, force: true }));
+    const tls = JSON.parse(await readFile(configPath!, "utf8"));
+    const web = createStaticWebFixture();
+    cleanup.push(() => close(web));
+    const webURL = await listenHttp(web);
+    let backend: string | undefined;
+    const proxy = await createTestHttpsProxy(tls.keyPath, tls.certPath, (requestPath: string) =>
+      /^\/(studio(?:\?|$)|assets\/)/.test(requestPath) ? webURL : backend);
+    cleanup.push(() => close(proxy));
+    const baseURL = (await listenHttp(proxy)).replace("http:", "https:");
+    const keycloak = await createKeycloakFixture(configPath!, baseURL);
+    cleanup.push(keycloak.close);
+    await keycloak.setRoles("alice", ["admin"]);
+    await keycloak.addMembership("alice", "beta", ["viewer"]);
+    await keycloak.setRoles("bob", ["viewer"]);
+    const bff = await createBffHttpServer({
+      agentBaseUrl: "http://127.0.0.1:1", agentServiceToken: randomUUID().replaceAll("-", ""), filePath: join(root, "business.json"),
+      workflowDataRoot: join(root, "workflows"), skillDataRoot: join(root, "skills"),
+      identity: { mode: "saas", baseURL, issuerBaseURL: keycloak.issuer, jwksURL: `${keycloak.issuer}/protocol/openid-connect/certs`,
+        clientID: keycloak.clientID, clientSecret: keycloak.clientSecret, sessionSecret: randomUUID().replaceAll("-", "").repeat(2),
+        sessionStorePath: join(root, "sessions.sqlite"), organizationSpaceAccess: "restricted" },
+    });
+    cleanup.push(() => close(bff));
+    backend = await listenHttp(bff);
+    const browser = await chromium.launch({ executablePath: process.env.ORBIT_BROWSER_EXECUTABLE });
+    cleanup.push(() => browser.close());
+    const open = async (user: string, viewport: { width: number; height: number }) => {
+      const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport });
+      page.setDefaultTimeout(12_000);
+      await page.goto(`${baseURL}/studio`);
+      await page.getByRole("link", { name: "登录", exact: true }).click();
+      const credentials = keycloak.browserCredentials(user);
+      const username = page.locator('input[name="username"]');
+      const password = page.locator('input[name="password"]');
+      const submit = page.locator('button[type="submit"], input[type="submit"]').first();
+      await username.fill(credentials.username);
+      if (!(await password.isVisible())) await submit.click();
+      await password.fill(credentials.password);
+      await submit.click();
+      await page.getByRole("heading", { name: "组织空间", exact: true }).waitFor();
+      const response = await page.request.get(`${baseURL}/api/auth/session`);
+      expect(response.status()).toBe(200);
+      return { page, subject: (await response.json()).user.subject };
+    };
+    const admin = await open("alice", { width: 1280, height: 820 });
+    const member = await open("bob", { width: 390, height: 844 });
+    const other = await open("mallory", { width: 900, height: 700 });
+    const name = "Alpha 销售空间";
+    await admin.page.getByLabel("新空间名称").fill(name);
+    const created = admin.page.waitForResponse(response => response.url() === baseURL + path && response.request().method() === "POST");
+    await admin.page.getByRole("button", { name: "创建空间", exact: true }).click();
+    const createdResponse = await created;
+    expect(createdResponse.status()).toBe(201);
+    const spaceURL = `${baseURL}${path}/${(await createdResponse.json()).data.id}`;
+    await admin.page.getByRole("heading", { name, exact: true }).waitFor();
+    expect((await other.page.request.get(spaceURL)).status()).toBe(404);
+    expect(await member.page.getByRole("button", { name: "创建空间" }).count()).toBe(0);
+    expect((await member.page.request.get(spaceURL)).status()).toBe(404);
+    await admin.page.getByLabel("成员账号 ID").fill(member.subject);
+    await admin.page.getByLabel("空间角色").selectOption("editor");
+    await admin.page.getByRole("button", { name: "保存成员权限" }).click();
+    const memberRow = admin.page.getByRole("listitem").filter({ hasText: member.subject });
+    await memberRow.getByText(/编辑者/).waitFor();
+    await member.page.getByRole("button", { name: "刷新空间" }).click();
+    await member.page.getByText("你的空间角色为编辑者。", { exact: true }).waitFor();
+    await memberRow.getByRole("button", { name: "编辑权限" }).click();
+    await admin.page.getByLabel("空间角色").selectOption("viewer");
+    await admin.page.getByRole("button", { name: "保存成员权限" }).click();
+    await memberRow.getByText(/查看者/).waitFor();
+    await member.page.getByRole("button", { name: "刷新详情" }).click();
+    await member.page.getByText("你的空间角色为查看者。", { exact: true }).waitFor();
+
+    await admin.page.getByRole("button", { name: "当前组织", exact: true }).click();
+    await admin.page.getByRole("option", { name: "beta", exact: true }).click();
+    await admin.page.getByRole("heading", { name: "暂无可访问的组织空间" }).waitFor();
+    expect((await admin.page.request.get(spaceURL)).status()).toBe(404);
+    await admin.page.getByRole("button", { name: "当前组织", exact: true }).click();
+    await admin.page.getByRole("option", { name: "alpha", exact: true }).click();
+    await memberRow.getByRole("button", { name: "移除" }).click();
+    await memberRow.waitFor({ state: "hidden" });
+    await member.page.getByRole("button", { name: "刷新详情" }).click();
+    await member.page.getByRole("heading", { name: "暂无可访问的组织空间" }).waitFor();
+    expect((await member.page.request.get(spaceURL)).status()).toBe(404);
+
+    await admin.page.getByLabel("成员账号 ID").fill(member.subject);
+    await admin.page.getByRole("button", { name: "保存成员权限" }).click();
+    await memberRow.waitFor();
+    expect((await member.page.request.get(spaceURL)).status()).toBe(200);
+    await keycloak.removeMembership("bob");
+    await keycloak.logout("bob");
+    await expect.poll(async () => (await member.page.request.get(spaceURL)).status(), { timeout: 12_000 }).toBe(401);
+    await member.page.reload();
+    await member.page.getByRole("heading", { name: "登录 Orbit" }).waitFor();
+  } finally { await cleanupFixture(cleanup); }
+}, 100_000);
