@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { browserOrganizationContext, type AgentSpaceBinding, type AgentSpaceDetail, type AgentSpaceFile, type BrowserIdentitySession } from "@orbit/runtime-contracts";
 import { ApiRequestError, jsonRequest, requestJson } from "../../api/client";
 import { getErrorMessage } from "../../lib/errors/error-factory";
+import { readSpaceCsv } from "./read-space-csv";
 
 type Selection = { versionId?: string; inputIds: string[] };
 
 /** Loads the current space and keeps explicit file authorization scoped to each draft or conversation. */
 export function useWorkbenchSpace(workspaceId: string | undefined, sessionId: string | undefined, running: boolean, identity?: BrowserIdentitySession) {
-  const path = workspaceId ? `/api/agent-spaces/${encodeURIComponent(workspaceId)}` : "";
+  const organization = identity && identity.scope !== "personal";
+  const root = organization ? "/api/organization-agent-spaces" : "/api/agent-spaces";
+  const path = workspaceId ? `${root}/${encodeURIComponent(workspaceId)}` : "";
   const scope = `${path}:${sessionId ?? "draft"}`;
   const [loaded, setLoaded] = useState<{ path: string; detail: AgentSpaceDetail }>();
   const [versions, setVersions] = useState<{ path: string; items: AgentSpaceBinding[] }>();
@@ -29,7 +32,7 @@ export function useWorkbenchSpace(workspaceId: string | undefined, sessionId: st
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const { data } = await requestJson<{ data: AgentSpaceDetail }>(path, { signal: controller.signal }, identity);
+        const { data } = await requestJson<{ data: AgentSpaceDetail }>(organization ? `${path}/workbench` : path, { signal: controller.signal }, identity);
         if (controller.signal.aborted) return;
         setLoaded({ path, detail: data });
         if (running || data.runs.some(run => run.status === "running")) timer = setTimeout(() => void load(), 750);
@@ -90,10 +93,7 @@ export function useWorkbenchSpace(workspaceId: string | undefined, sessionId: st
       return current ? { ...previous, [key]: { ...current, inputIds: [] } } : previous;
     }),
     upload: (file: File) => mutate(async () => {
-      if (!/\.csv$/i.test(file.name)) throw new Error("表格任务目前支持 .csv 文件。请选择 CSV，或先将表格另存为 CSV。");
-      let csv: string;
-      try { csv = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); }
-      catch { throw new Error("无法读取文件。请将表格保存为 UTF-8 CSV 后重试。"); }
+      const csv = await readSpaceCsv(file);
       const { data } = await requestJson<{ data: AgentSpaceFile }>(`${path}/files`, jsonRequest("POST", { name: file.name, csv }), identity);
       // 自动带入第一份表，后续表由用户明确加入，以保留输入顺序。
       if (detail?.role === "owner") updateSelection(current => current.inputIds.length ? current : { ...current, inputIds: [data.id] });
@@ -101,6 +101,10 @@ export function useWorkbenchSpace(workspaceId: string | undefined, sessionId: st
     addVersion: (versionId: string) => mutate(async () => {
       await requestJson(`${path}/agents`, jsonRequest("POST", { versionId }), identity);
       updateSelection(current => ({ ...current, versionId }));
+    }),
+    removeVersion: (id: string) => mutate(async () => {
+      await requestJson(`${path}/agents/${encodeURIComponent(id)}`, jsonRequest("DELETE", {}), identity);
+      updateSelection(current => current.versionId === id ? { ...current, versionId: undefined } : current);
     }),
     decide: (runId: string, approved: boolean) => mutate(() => requestJson(`${path}/runs/${runId}/decision`, jsonRequest("POST", { approved }), identity)),
     restore: (fileId: string) => mutate(() => requestJson(`${path}/files/${fileId}/restore`, jsonRequest("POST", {}), identity)),

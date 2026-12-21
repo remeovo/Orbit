@@ -191,7 +191,10 @@ async function verifySpaceRun(
   const run = async (task: string, inputIds: string[], status: AgentSpaceRun["status"]) => {
     const command = { versionId, task, inputIds, requestId: randomUUID() };
     expect(await data<AgentSpaceRun>(await owner(path + "/runs", "POST", command))).toMatchObject({ status: "running" });
-    await expect.poll(async () => (await detail()).runs.find(item => item.id === command.requestId)?.status, { timeout: 15_000 }).not.toBe("running");
+    // 一次执行可能包含两个容器和一次模型请求，按浏览器的量级轮询。
+    await expect.poll(async () => (await detail()).runs.find(item => item.id === command.requestId)?.status, {
+      timeout: 35_000, interval: 500,
+    }).not.toBe("running");
     const result = await data<AgentSpaceRun>(await owner(path + "/runs", "POST", command));
     expect(result.status, result.error ?? task).toBe(status);
     expect(result).toMatchObject({ id: command.requestId, inputIds });
@@ -229,7 +232,7 @@ async function verifySpaceRun(
   provider.state.hold = true;
   try {
     expect(await data<AgentSpaceRun>(await owner(path + "/runs", "POST", interrupted))).toMatchObject({ status: "running" });
-    await expect.poll(() => provider.requests.length, { timeout: 5_000 }).toBe(requestCount + 1);
+    await expect.poll(() => provider.requests.length, { timeout: 15_000 }).toBe(requestCount + 1);
     await restartBff();
     await expect.poll(() => provider.state.interruptedResponses, { timeout: 3_000 }).toBe(interruptedResponses + 1);
   } finally { provider.state.hold = false; }

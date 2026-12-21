@@ -19,7 +19,7 @@ function requestGroup(req: Request) {
   if (req.method === "POST" && /\/(?:organization-sessions|organization-chat)\/[^/]+\/runs\/[^/]+\/cancel$/.test(path)) return "control";
   if (req.method === "POST" && /\/(?:organization-sessions|organization-chat)\/[^/]+\/(?:messages|compact)$/.test(path)) return "execution";
   if (req.method === "POST" && /\/workflow-runs\/[^/]+\/(?:cancel|resume)$/.test(path)) return "control";
-  if (req.method === "POST" && /\/workflow-runs\/?$/.test(path)) return "execution";
+  if (req.method === "POST" && /\/(?:workflow-runs|organization-workbench\/sessions\/[^/]+\/messages)$/.test(path)) return "execution";
   return req.method === "GET" || req.method === "HEAD" ? "read" : "write";
 }
 

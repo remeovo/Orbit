@@ -1,6 +1,9 @@
+import type { OrganizationWorkbenchSession } from "./workbench/personal-workbench.service.js";
 import { PersonalWorkbenchModule } from "./workbench/personal-workbench.module.js";
 import { LocalSpaceConversationsModule } from "./agent-spaces/local-space-conversations.module.js";
 import { AgentSpacesModule } from "./agent-spaces/agent-spaces.module.js";
+import { OrganizationAgentSpacesModule } from "./agent-spaces/organization-agent-spaces.module.js";
+import type { OrganizationSpaceMembership } from "./agent-spaces/organization-agent-spaces.service.js";
 import { WorkbenchModule } from "./workbench/workbench.module.js";
 import { AgentBuilderModule } from "./agent-builder/agent-builder.module.js";
 import { Module } from "@nestjs/common";
@@ -25,7 +28,7 @@ import { OrganizationSkillsModule } from "./skills/organization-skills.module.js
 import { OrganizationSessionsModule } from "./sessions/organization-sessions.module.js";
 
 /** BFF 进程启动配置，各领域仅接收自己需要的配置和共享资源。 */
-export type AppModuleOptions = AgentProxyOptions & LocalStoreOptions & SkillRegistryOptions & WorkflowsModuleOptions & { personalAccessEnabled?: boolean; modelCredentials?: OrganizationModelCredentials; organizationChatEnabled?: boolean; organizationSkillsEnabled?: boolean };
+export type AppModuleOptions = AgentProxyOptions & LocalStoreOptions & SkillRegistryOptions & WorkflowsModuleOptions & { personalAccessEnabled?: boolean; modelCredentials?: OrganizationModelCredentials; organizationChatEnabled?: boolean; organizationSkillsEnabled?: boolean; organizationSpaceMembership?: OrganizationSpaceMembership; organizationSpaceCsvEnabled?: boolean; organizationSpaceWorkflowsEnabled?: boolean; organizationWorkbenchSession?: OrganizationWorkbenchSession };
 
 /** 只装配业务模块和共享资源，不注册业务 controller 或 service。 */
 @Module({})
@@ -38,9 +41,13 @@ export class AppModule {
     const skills = SkillsModule.register(options, store);
     const organizationSkills = OrganizationSkillsModule.register(database, options.organizationSkillsEnabled === true);
     const workflows = WorkflowsModule.register(options, database, versions);
-    const runs = WorkflowRunsModule.register({ runtime, database, versions, workflows });
+    const runs = WorkflowRunsModule.register({ runtime, database, versions, workflows, reconcileSpaceRuns: options.organizationSpaceWorkflowsEnabled });
     const agents = AgentsModule.register({ store, database, versions, skills, runs, runtime });
     const spaces = AgentSpacesModule.register(database, versions, runtime);
+    const organizationSpaces = options.requireTenantContext && options.organizationSpaceMembership
+      ? OrganizationAgentSpacesModule.register(database, spaces, options.organizationSpaceMembership,
+        { csv: Boolean(options.organizationSpaceCsvEnabled), workflows: Boolean(options.organizationSpaceWorkflowsEnabled) })
+      : undefined;
     const models = OrganizationModelConnectionsModule.register(database, options.modelCredentials);
     const builder = AgentBuilderModule.register([store, agents, skills, runtime, workflows, runs]);
     return {
@@ -51,7 +58,8 @@ export class AppModule {
         ModelsModule.register(runtime),
         ...(options.requireTenantContext ? [models] : []),
         ...(options.requireTenantContext ? [OrganizationSessionsModule.register({ database, versions, runtime, store, skills: organizationSkills, cleanupEnabled: options.organizationChatEnabled })] : []),
-        ...(!options.requireTenantContext || options.personalAccessEnabled ? [spaces] : []),
+        ...(!options.requireTenantContext || options.personalAccessEnabled || options.organizationSpaceMembership ? [spaces] : []),
+        ...(organizationSpaces ? [organizationSpaces] : []),
         ...(!options.requireTenantContext ? [LocalSpaceConversationsModule.register(database, runtime)] : []),
         WorkspaceModule.register(store),
         SessionsModule.register(runtime),
@@ -60,7 +68,10 @@ export class AppModule {
         runs,
         agents,
         builder,
-        ...(options.requireTenantContext && options.personalAccessEnabled ? [PersonalWorkbenchModule.register(database, spaces, models, runtime)] : []),
+        ...(options.requireTenantContext && (options.personalAccessEnabled || options.organizationWorkbenchSession)
+          ? [PersonalWorkbenchModule.register({ database, spaces, models, runtime, capture: options.organizationWorkbenchSession,
+            organizationCsv: Boolean(options.organizationSpaceCsvEnabled),
+            ...(organizationSpaces && options.organizationSpaceWorkflowsEnabled ? { workflows: [organizationSpaces, runs] } : {}) })] : []),
         ...(!options.requireTenantContext ? [WorkbenchModule.register(database, runtime, agents, runs, builder, workflows, skills, store, spaces, options)] : []),
       ],
     };

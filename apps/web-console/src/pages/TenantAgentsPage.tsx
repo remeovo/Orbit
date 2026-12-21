@@ -29,7 +29,7 @@ function PublishedBindings({ value, session, onSessionInvalid, refresh }: { valu
 }
 
 /** Agent 管理沿用组织权限；发布者读取已有绑定，不请求无权限的模型目录。 */
-export function TenantAgentsPage({ session, onSessionInvalid }: { session: BrowserIdentitySession; onSessionInvalid: () => void }) {
+export function TenantAgentsPage({ session, onSessionInvalid, skillsEnabled }: { session: BrowserIdentitySession; onSessionInvalid: () => void; skillsEnabled?: boolean }) {
   const { run, busy, error } = useTenantTask(onSessionInvalid);
   const [items, setItems] = useState<OrganizationAgentProfile[]>([]);
   const [selected, setSelected] = useState("");
@@ -55,7 +55,7 @@ export function TenantAgentsPage({ session, onSessionInvalid }: { session: Brows
     {items.map(item => <Button variant="ghost" size="sm" key={item.id} disabled={busy} aria-pressed={item.id === selected} onClick={() => { reads.current++; setSelected(item.id); }}>{item.name}<span className="tenant-skill-row">草稿修订 {item.revision} · {item.skills.length} 个技能</span></Button>)}
     {!items.length ? <p>当前组织暂无 Agent。</p> : null}</aside>
     <div>{error ? <p className="tenant-error" role="alert">{error}</p> : null}
-      {canEdit && session.permissions.includes("model.read") ? <TenantAgentEditor key={`${selected}:${value?.revision ?? 0}`} value={value} session={session} onSessionInvalid={onSessionInvalid} onSave={save} disabled={busy} />
+      {canEdit && session.permissions.includes("model.read") ? <TenantAgentEditor key={`${selected}:${value?.revision ?? 0}`} value={value} session={session} onSessionInvalid={onSessionInvalid} onSave={save} disabled={busy} skillsEnabled={skillsEnabled} />
         : value ? <section className="tenant-card"><h2>{value.name}</h2><pre>{value.systemPrompt}</pre><h3>当前草稿技能</h3>{value.skills.map(binding => <p key={binding.skillId}>{binding.skillId} · {binding.version}<br /><code>{binding.packageSha256}</code></p>)}</section> : null}
       {value && session.permissions.includes("agent.publish") ? <section className="tenant-card"><p>发布当前草稿修订 {value.revision}，固定模型和技能绑定。</p><Button variant="primary" size="sm" className="tenant-primary" disabled={busy} onClick={() => void run(async signal => {
         try { await organizationAgentApi(session, signal).publish(value); if (!signal.aborted) setRefresh(current => current + 1); }

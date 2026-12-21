@@ -1,3 +1,5 @@
+import { currentOrganizationAccess } from "../identity/organization-authorization.js";
+import { requireTenantContext } from "../identity/tenant-context.js";
 import type { BrowserWorkflowRunSummary } from "@orbit/runtime-contracts";
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { applyWorkflowRuntimeEventToSnapshot, type WorkflowRuntimeEvent, type WorkflowDraft } from "@orbit/workflow-core";
@@ -39,6 +41,12 @@ type NodeRunRow = {
 function parseObject(value: string | null): Record<string, unknown> | undefined {
   return value ? JSON.parse(value) as Record<string, unknown> : undefined;
 }
+
+// 公开的组织历史保留普通运行，带文件的运行只向所属空间的成员及 Owner 展示。
+const visibleInOrganization = `not exists (select 1 from agent_space_workflow_data d
+  where d.issuer=workflow_runs.issuer and d.tenant_id=workflow_runs.tenant_id and d.run_id=workflow_runs.id
+    and not (@canReadSpace and (@canManageSpace or exists (select 1 from agent_space_members m
+      where m.issuer=d.issuer and m.space_id=d.space_id and m.subject=@viewer))))`;
 
 const DEFAULT_TERMINAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 
@@ -187,9 +195,9 @@ export class SqliteWorkflowRunsRepository implements WorkflowRunsRepository {
     this.cleanupExpired();
     return this.storage.database.prepare(`select id, workflow_id as workflowId, mode, status,
       created_at as createdAt, initiated_by as initiatedBy from workflow_runs
-      where issuer = ? and tenant_id = ? and workflow_id = ?
+      where issuer = @issuer and tenant_id = @tenantId and workflow_id = @workflowId and ${visibleInOrganization}
       order by case when status in ('succeeded', 'failed', 'cancelled') then 1 else 0 end,
-      created_at desc, rowid desc limit ?`).all(issuer, tenantId, workflowId, limit) as BrowserWorkflowRunSummary[];
+      created_at desc, rowid desc limit @limit`).all({ issuer, tenantId, workflowId, limit, ...this.spaceViewer() }) as BrowserWorkflowRunSummary[];
   }
 
   listActivityAfter(workflowId: string, limit: number, after?: WorkflowRunActivityPosition) {
@@ -199,13 +207,20 @@ export class SqliteWorkflowRunsRepository implements WorkflowRunsRepository {
       with activity as (
         select id, workflow_id as workflowId, mode, status, created_at as createdAt, initiated_by as initiatedBy,
           case when status in ('succeeded', 'failed', 'cancelled') then 1 else 0 end as terminal
-        from workflow_runs where issuer = @issuer and tenant_id = @tenantId and workflow_id = @workflowId
+        from workflow_runs where issuer = @issuer and tenant_id = @tenantId and workflow_id = @workflowId and ${visibleInOrganization}
       )
       select * from activity
       where @terminal is null or terminal > @terminal or (terminal = @terminal and (createdAt, id) < (@createdAt, @id))
       order by terminal, createdAt desc, id desc limit @limit
-    `).all({ issuer, tenantId, workflowId, limit, terminal: after?.terminal ?? null, createdAt: after?.createdAt ?? null, id: after?.id ?? null });
+    `).all({ issuer, tenantId, workflowId, limit, ...this.spaceViewer(), terminal: after?.terminal ?? null, createdAt: after?.createdAt ?? null, id: after?.id ?? null });
     return rows as (BrowserWorkflowRunSummary & { terminal: 0 | 1 })[];
+  }
+
+  private spaceViewer() {
+    const permissions = currentOrganizationAccess()?.permissions;
+    return { viewer: this.storage.isTenantScoped ? requireTenantContext().subject : "",
+      canReadSpace: Number(permissions?.includes("space.read") ?? false),
+      canManageSpace: Number(permissions?.includes("space.manage") ?? false) };
   }
 
   saveEvent(event: WorkflowRuntimeEvent): boolean {

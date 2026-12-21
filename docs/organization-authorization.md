@@ -74,11 +74,13 @@
 | `workflow.cancel` 取消组织内运行 | — | — | — | ✓ | — | ✓ |
 | `workflow.approve` 审批组织内运行 | — | — | — | — | ✓ | ✓ |
 | `organization.members.manage` 成员管理策略预留 | — | — | — | — | — | ✓ |
+| `space.read` 查看获准访问的组织空间 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `space.manage` 创建组织空间与管理空间成员 | — | — | — | — | — | ✓ |
 | `model.read` 查看组织连接配置 | — | ✓ | — | ✓ | — | ✓ |
 | `model.manage` 创建、更新、停用和恢复组织连接 | — | — | — | — | — | ✓ |
 | `model.use` 解析组织连接固定修订配置 | — | ✓ | — | ✓ | — | ✓ |
 
-发布与编辑、审批与运行分别授权。例如需要编辑和发布时，组合 `editor + publisher`。成员管理权限目前只是策略契约，Orbit 没有已开放的成员管理 API，组织授权仍由 IdP 管理。
+发布与编辑、审批与运行分别授权。例如需要编辑和发布时，组合 `editor + publisher`。`organization.members.manage` 仍是组织成员管理的预留策略，组织授权由 IdP 管理。`space.manage` 仅管理本组织内的空间授权。普通用户仍需显式空间角色，组织管理员可管理本组织的所有空间。
 
 模型权限在领域 service 内独立检查；启动包含模型的工作流要求 model.use，发布者仅可审核合法固定引用。模型控制面需独立开关，公共请求仍受 OIDC、同源与组织边界保护；执行端每次调用重查连接并预留额度。凭据正文不由上述目录权限返回，OpenBao ACL 独立控制。详见 [组织模型连接与 OpenBao](organization-model-connections.md)。
 

@@ -1,6 +1,5 @@
 import { Module, type DynamicModule } from "@nestjs/common";
-import { AgentSpaceAccess } from "./agent-space-access.js";
-import { AgentSpaceFiles } from "./agent-space-files.js";
+import { AgentSpaceStorageModule } from "./agent-space-storage.module.js";
 import { AgentSpaceRuns } from "./agent-space-runs.js";
 import { AgentSpacesController } from "./agent-spaces.controller.js";
 import { AgentSpacesService } from "./agent-spaces.service.js";
@@ -10,10 +9,10 @@ import { AgentSpacesService } from "./agent-spaces.service.js";
 export class AgentSpacesModule {
   static register(database: DynamicModule, versions: DynamicModule, runtime: DynamicModule): DynamicModule {
     return {
-      module: AgentSpacesModule, imports: [database, versions, runtime],
+      module: AgentSpacesModule, imports: [database, versions, runtime, AgentSpaceStorageModule.register(database)],
       controllers: [AgentSpacesController],
-      exports: [AgentSpaceRuns, AgentSpaceAccess],
-      providers: [AgentSpaceAccess, AgentSpaceFiles, AgentSpaceRuns, AgentSpacesService],
+      exports: [AgentSpaceStorageModule, AgentSpaceRuns, AgentSpacesService],
+      providers: [AgentSpaceRuns, AgentSpacesService],
     };
   }
 }

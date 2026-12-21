@@ -8,9 +8,12 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const exec = promisify(execFile);
 const spaceRun = process.argv.includes("--space-run");
+const organizationRun = process.argv.includes("--organization-space-run");
+const personal = spaceRun || process.argv.includes("--personal");
 const browser = process.argv.includes("--browser");
-if (browser && !spaceRun) throw new Error("--browser requires --space-run");
-if (spaceRun && !process.env.ORBIT_AGENT_SPACE_TEST_IMAGE_ID) throw new Error("--space-run requires ORBIT_AGENT_SPACE_TEST_IMAGE_ID");
+if (personal && organizationRun) throw new Error("Choose either personal or organization space mode");
+if (browser && !spaceRun && !organizationRun) throw new Error("--browser requires a space run mode");
+if ((spaceRun || organizationRun) && !process.env.ORBIT_AGENT_SPACE_TEST_IMAGE_ID) throw new Error("Space run requires ORBIT_AGENT_SPACE_TEST_IMAGE_ID");
 const root = await mkdtemp(join(tmpdir(), "orbit-openbao-smoke-"));
 const name = `orbit-openbao-${randomBytes(6).toString("hex")}`;
 const token = randomBytes(32).toString("hex");
@@ -33,8 +36,7 @@ try {
   }
   const configPath = join(root, "fixture.json");
   await writeFile(configPath, JSON.stringify({ baseURL, token }), { mode: 0o600 });
-  const personal = spaceRun || process.argv.includes("--personal");
-  if (!personal) {
+  if (!personal && !organizationRun) {
     const result = await exec("pnpm", ["--filter", "agent-bff", "test", "test/live/openbao-model-connections.test.ts", "--maxWorkers=1", "--minWorkers=1"], {
       env: { ...process.env, NODE_ENV: "test", ORBIT_OPENBAO_FIXTURE_PATH: configPath }, timeout: 120_000, maxBuffer: 2_097_152,
     });
@@ -43,6 +45,11 @@ try {
   if (personal) {
     const result = await exec("node", ["scripts/run-keycloak-smoke.mjs", "--personal", ...(browser ? ["--browser"] : [])], {
       env: { ...process.env, ORBIT_OPENBAO_FIXTURE_PATH: configPath, ORBIT_AGENT_SPACE_LIVE: spaceRun ? "1" : "" }, timeout: 300_000, maxBuffer: 2_097_152,
+    });
+    process.stdout.write(result.stdout); process.stderr.write(result.stderr);
+  } else if (organizationRun) {
+    const result = await exec("node", ["scripts/run-keycloak-smoke.mjs", "--organization-space-run"], {
+      env: { ...process.env, ORBIT_OPENBAO_FIXTURE_PATH: configPath }, timeout: 300_000, maxBuffer: 2_097_152,
     });
     process.stdout.write(result.stdout); process.stderr.write(result.stderr);
   } else if (process.argv.includes("--identity") || process.argv.includes("--chat") || process.argv.includes("--skills")) {

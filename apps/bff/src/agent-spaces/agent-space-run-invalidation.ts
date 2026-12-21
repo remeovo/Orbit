@@ -7,7 +7,8 @@ export function invalidateUnauthorizedSpaceRuns(db: Database.Database, issuer: s
       select r.id, case
       when not exists (select 1 from agent_spaces s left join agent_space_members m
         on m.issuer=s.issuer and m.space_id=s.id and m.subject=r.subject
-        where s.issuer=r.issuer and s.id=r.space_id and (s.owner=r.subject or m.role='runner')) then 'SPACE_PERMISSION_DENIED'
+        where s.issuer=r.issuer and s.id=r.space_id and
+          (m.role='runner' or (s.organization_id is null and s.owner=r.subject) or (s.organization_id is not null and r.requires_runner=0))) then 'SPACE_PERMISSION_DENIED'
       when not exists (select 1 from agent_space_agents a where a.issuer=r.issuer and a.space_id=r.space_id and a.version_id=r.version_id) then 'SPACE_AGENT_REMOVED'
       when exists (select 1 from json_each(r.inputs) i left join agent_space_files f
         on f.issuer=r.issuer and f.space_id=r.space_id and f.id=i.value where f.id is null or f.trashed=1) then 'SPACE_FILE_NOT_FOUND'

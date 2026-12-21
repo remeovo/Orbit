@@ -8,7 +8,7 @@ export type WorkflowSecretProvider = {
 function getPath(value: unknown, path: string[] | undefined): unknown {
   let current = value;
   for (const key of path ?? []) {
-    if (!current || typeof current !== "object") return undefined;
+    if (!current || typeof current !== "object" || !Object.hasOwn(current, key)) return undefined;
     current = (current as Record<string, unknown>)[key];
   }
   return current;

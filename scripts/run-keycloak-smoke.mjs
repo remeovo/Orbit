@@ -11,7 +11,9 @@ const exec = promisify(execFile);
 const browser = process.argv.includes("--browser");
 const capacity = process.argv.includes("--capacity");
 const personal = process.argv.includes("--personal");
-const models = process.argv.includes("--models");
+const organizationRun = process.argv.includes("--organization-space-run");
+const organizationSpaces = process.argv.includes("--organization-spaces");
+const models = organizationRun || process.argv.includes("--models");
 const chat = process.argv.includes("--chat");
 const image = "quay.io/keycloak/keycloak@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007"; // 26.4.7 multi-arch manifest
 const root = await mkdtemp(join(tmpdir(), "orbit-keycloak-smoke-"));
@@ -59,9 +61,10 @@ try {
     baoConfigPath = join(root, "openbao-https.json");
     await writeFile(baoConfigPath, JSON.stringify({ ...baoConfig, baseURL: `https://127.0.0.1:${baoProxy.address().port}` }), { mode: 0o600 });
   }
-  const tests = personal ? ["test/live/agent-space-personal.test.ts"] : [ ...(process.env.ORBIT_SKILL_BROWSER_ONLY === "1" ? [] : ["test/live/keycloak-workflow.test.ts"]), ...(models ? ["test/live/keycloak-models.test.ts"] : []), ...(browser ? ["test/live/keycloak-browser.test.mjs"] : []), ...(capacity ? ["test/live/keycloak-capacity.test.ts"] : [])];
+  const tests = personal ? ["test/live/agent-space-personal.test.ts"]
+    : organizationRun ? ["test/live/keycloak-models.test.ts"] : organizationSpaces ? ["test/live/organization-agent-spaces-browser.test.ts"] : [ ...(process.env.ORBIT_SKILL_BROWSER_ONLY === "1" ? [] : ["test/live/keycloak-workflow.test.ts"]), ...(models ? ["test/live/keycloak-models.test.ts"] : []), ...(browser ? ["test/live/keycloak-browser.test.mjs"] : []), ...(capacity ? ["test/live/keycloak-capacity.test.ts"] : [])];
   const result = await exec("pnpm", ["--filter", "agent-bff", "test", ...tests, "--maxWorkers=1", "--minWorkers=1"], {
-    env: { ...process.env, NODE_ENV: "production", NODE_EXTRA_CA_CERTS: certPath, ORBIT_KEYCLOAK_FIXTURE_PATH: configPath, ORBIT_OPENBAO_FIXTURE_PATH: baoConfigPath ?? "", ORBIT_SKILL_BROWSER_SMOKE: process.argv.includes("--skills-browser") ? "1" : "", ORBIT_MODEL_SMOKE: models ? "1" : "", ORBIT_CHAT_SMOKE: chat ? "1" : "", ORBIT_SKILL_SMOKE: process.argv.includes("--skills") ? "1" : "", ORBIT_BROWSER_SMOKE: browser ? "1" : "", ORBIT_CAPACITY_SMOKE: capacity ? "1" : "" }, timeout: chat ? 480_000 : 300_000, maxBuffer: 4_194_304,
+    env: { ...process.env, NODE_ENV: "production", NODE_EXTRA_CA_CERTS: certPath, ORBIT_KEYCLOAK_FIXTURE_PATH: configPath, ORBIT_OPENBAO_FIXTURE_PATH: baoConfigPath ?? "", ORBIT_SKILL_BROWSER_SMOKE: process.argv.includes("--skills-browser") ? "1" : "", ORBIT_MODEL_SMOKE: models ? "1" : "", ORBIT_CHAT_SMOKE: chat ? "1" : "", ORBIT_SKILL_SMOKE: process.argv.includes("--skills") ? "1" : "", ORBIT_BROWSER_SMOKE: browser ? "1" : "", ORBIT_ORGANIZATION_SPACE_RUN_SMOKE: organizationRun ? "1" : "", ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE: organizationSpaces ? "1" : "", ORBIT_CAPACITY_SMOKE: capacity ? "1" : "" }, timeout: chat ? 480_000 : 300_000, maxBuffer: 4_194_304,
   });
   process.stdout.write(result.stdout); process.stderr.write(result.stderr);
 } catch (error) {

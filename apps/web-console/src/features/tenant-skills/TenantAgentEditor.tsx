@@ -9,9 +9,9 @@ import { organizationAgentApi } from "./agents-api";
 import { useTenantTask } from "./use-tenant-task";
 
 /** 只编辑无工具草稿，已绑定引用即使不在当前分页仍保留，不能被目录静默替换。 */
-export function TenantAgentEditor({ value, session, onSessionInvalid, onSave, disabled }: {
+export function TenantAgentEditor({ value, session, onSessionInvalid, onSave, disabled, skillsEnabled = session.scope !== "personal" }: {
   value?: OrganizationAgentProfile; session: BrowserIdentitySession; onSessionInvalid: () => void;
-  onSave: (input: OrganizationAgentInput) => void; disabled: boolean;
+  onSave: (input: OrganizationAgentInput) => void; disabled: boolean; skillsEnabled?: boolean;
 }) {
   const personal = session.scope === "personal";
   const { run, error } = useTenantTask(onSessionInvalid);
@@ -47,11 +47,11 @@ export function TenantAgentEditor({ value, session, onSessionInvalid, onSave, di
     });
   };
   useEffect(() => { if (session.permissions.includes("model.read")) loadModels(); }, []);
-  useEffect(() => { setSkills([]); setSkillCursor(undefined); if (!personal) loadSkills(); return () => { skillReads.current++; }; }, [scope]);
-  return <form className="tenant-card" onSubmit={event => { event.preventDefault(); if (!modelReference) return; onSave({ name, instructions, modelReference, ...(!personal ? { skillReferences: bindings } : {}), ...(value ? { expectedRevision: value.revision } : {}) }); }}>
+  useEffect(() => { setSkills([]); setSkillCursor(undefined); if (skillsEnabled) loadSkills(); return () => { skillReads.current++; }; }, [scope, skillsEnabled]);
+  return <form className="tenant-card" onSubmit={event => { event.preventDefault(); if (!modelReference) return; onSave({ name, instructions, modelReference, ...(skillsEnabled ? { skillReferences: bindings } : {}), ...(value ? { expectedRevision: value.revision } : {}) }); }}>
     <h2>{value ? "编辑 Agent 草稿" : "新建 Agent"}</h2>
     {error ? <p className="tenant-error" role="alert">{error}</p> : null}
-    <Button variant="ghost" size="sm" type="button" disabled={disabled || loadingSkills || loadingModels} onClick={() => { loadModels(); if (!personal) loadSkills(); }}>{personal ? "刷新模型连接" : "刷新可选连接与技能"}</Button>
+    <Button variant="ghost" size="sm" type="button" disabled={disabled || loadingSkills || loadingModels} onClick={() => { loadModels(); if (skillsEnabled) loadSkills(); }}>{skillsEnabled ? "刷新可选连接与技能" : "刷新模型连接"}</Button>
     <fieldset disabled={disabled || loadingSkills || loadingModels}>
       <label>Agent 名称<WorkspaceInput required maxLength={80} value={name} onChange={event => setName(event.target.value)} /></label>
       <label>Agent 职责<textarea required maxLength={2000} rows={4} value={instructions} onChange={event => setInstructions(event.target.value)} /></label>
@@ -61,7 +61,7 @@ export function TenantAgentEditor({ value, session, onSessionInvalid, onSave, di
       </WorkspaceSelect></label>
       {modelCursor ? <Button variant="ghost" size="sm" type="button" onClick={() => loadModels(modelCursor)}>加载更多模型连接</Button> : null}
       {!models.length ? <p className="tenant-caption">{personal ? "先在「模型连接」中添加你的模型。" : "需要管理员先配置组织模型连接。此处不接收 API Key。"}</p> : null}
-      {!personal ? <><h3>草稿技能绑定 · {bindings.length}/4</h3>
+      {skillsEnabled ? <><h3>草稿技能绑定 · {bindings.length}/4</h3>
       {bindings.map(reference => <div key={reference} className="tenant-skill-binding"><code>{reference}</code><Button variant="ghost" size="sm" type="button" onClick={() => setBindings(current => current.filter(item => item !== reference))}>移除此绑定</Button></div>)}
       <label>绑定技能来源<WorkspaceSelect aria-label="绑定技能来源" value={scope} onValueChange={selectedValue => setScope(selectedValue as typeof scope)}><option value="organization">组织私有</option><option value="public">平台公共</option></WorkspaceSelect></label>
       <div className="tenant-skill-options">{skills.filter(item => item.state === "active" && item.published).map(item => <label key={item.reference}><Checkbox as="span" checked={bindings.includes(item.reference)} disabled={!bindings.includes(item.reference) && bindings.length >= 4}

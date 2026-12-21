@@ -1,11 +1,21 @@
-/** 个人空间成员权限。Owner 由空间归属决定。 */
+/** 空间成员权限。Owner 可管理空间成员。 */
 export type AgentSpaceRole = "owner" | "viewer" | "editor" | "runner";
 
 /** 当前成员可见的空间和邀请身份。 */
 export type AgentSpace = { id: string; name: string; role: AgentSpaceRole };
 export type AgentSpaceMember = { subject: string; role: Exclude<AgentSpaceRole, "owner"> };
+/** 组织空间归属当前组织，创建者独立于当前访问角色。 */
+export type OrganizationAgentSpace = AgentSpace & { organizationId: string; createdBy: string };
+export type OrganizationAgentSpaceDetail = OrganizationAgentSpace & { members: AgentSpaceMember[] };
+
 export type AgentSpaceBinding = { versionId: string; name: string; version: number };
-export type AgentSpaceFile = { id: string; name: string; size: number; trashed: boolean; runId: string | null };
+/** 组织空间固定绑定一个已发布的 Workflow 版本。 */
+export type SpaceWorkflowBinding = AgentSpaceBinding & { workflowId: string };
+
+/** Owner 可加入的 Workflow 发布版本，按发布时间倒序分页。 */
+export type SpaceWorkflowVersionPage = { items: SpaceWorkflowBinding[]; nextCursor?: string };
+
+export type AgentSpaceFile = { id: string; name: string; size: number; trashed: boolean; runId: string | null; workflowRunId?: string };
 export type AgentSpaceRun = {
   id: string;
   subject: string;
@@ -20,6 +30,7 @@ export type AgentSpaceRun = {
 };
 
 export type AgentSpaceDetail = AgentSpace & {
+  organizationId?: string;
   members: AgentSpaceMember[];
   agents: AgentSpaceBinding[];
   files: AgentSpaceFile[];

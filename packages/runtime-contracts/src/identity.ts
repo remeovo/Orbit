@@ -1,3 +1,4 @@
+import type { AgentSpaceFile } from "./agent-spaces.js";
 import type { WorkflowRunSnapshot } from "@orbit/workflow-core";
 
 /** 浏览器只读取公开部署能力，不接收 OIDC 或内部服务凭据。 */
@@ -7,6 +8,9 @@ export interface BrowserIdentityConfiguration {
   /** 仅公开是否装配说明型技能页面，不包含内部连接配置。 */
   skillAccess?: "disabled" | "restricted";
   personalAccess?: "restricted";
+  organizationSpaceAccess?: "restricted";
+  organizationSpaceRunAccess?: "restricted";
+  chatAccess?: "restricted";
 }
 
 /** BFF 从可信会话派生的身份快照；权限只用于界面呈现，服务端每次重新授权。 */
@@ -21,7 +25,9 @@ export interface BrowserIdentitySession {
 }
 
 /** 当前组织可读的运行投影，发起人来自 BFF 持久化记录。 */
-export type BrowserWorkflowRun = WorkflowRunSnapshot & { initiatedBy: string | null };
+export type BrowserWorkflowRun = WorkflowRunSnapshot & { initiatedBy: string | null; spaceWorkflow?: {
+  spaceId: string; invalidated: boolean; artifact?: AgentSpaceFile; artifactError?: string;
+} };
 /** 列表只暴露小型索引，不携带输入、输出或完整节点快照。 */
 export type BrowserWorkflowRunSummary = Pick<BrowserWorkflowRun, "id" | "workflowId" | "mode" | "status" | "createdAt" | "initiatedBy">;
 

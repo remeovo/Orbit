@@ -1,5 +1,6 @@
 import { hasLocalWorkspace } from "../agent-spaces/agent-space-catalog.js";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { requireOrganizationPermission } from "../identity/organization-authorization.js";
 import { personalTenantId } from "../identity/organization-claims.js";
 import { currentServiceTenant } from "@orbit/service-auth";
 import { AgentSpaceAccess, AgentSpaceError } from "../agent-spaces/agent-space-access.js";
@@ -22,17 +23,20 @@ export class WorkbenchRepository {
     const recovering = this.recovering.getStore();
     if (recovering) return recovering;
     const identity = currentServiceTenant();
-    if (!identity || identity.tenantId !== personalTenantId(identity.issuer, identity.subject)) {
+    if (!identity) {
       throw new WorkbenchError("WORKBENCH_FORBIDDEN", "SaaS 主会话需要已验证的个人账号身份。", 403);
     }
-    return identity.tenantId;
+    if (identity.tenantId === personalTenantId(identity.issuer, identity.subject)) return identity.tenantId;
+    requireOrganizationPermission("space.read");
+    // Organization history is private to its creator, including users who belong to multiple organizations.
+    return `organization:${JSON.stringify([identity.issuer, identity.tenantId, identity.subject])}`;
   }
   transaction<T>(work: () => T): T { return this.db.transaction(work).immediate(); }
   /** 会话可绑定当前账号仍有读取权限的工作区。 */
   assertWorkspace(workspaceId?: string | null) {
     if (!workspaceId) return;
     if (this.storage.isTenantScoped) {
-      try { this.access!.require(workspaceId, "read"); return; }
+      try { this.access!.require(workspaceId, "read", this.tenantId.startsWith("organization:")); return; }
       catch (error) { if (!(error instanceof AgentSpaceError) || error.status !== 404) throw error; }
     } else if (hasLocalWorkspace(this.db, workspaceId)) return;
     throw new WorkbenchError("WORKBENCH_SPACE_NOT_FOUND", "工作区不存在。", 404);

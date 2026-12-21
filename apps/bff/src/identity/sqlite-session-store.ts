@@ -67,6 +67,15 @@ export class SqliteSessionStore {
       .get(session.id, Date.now(), session.revision);
   }
 
+  /** 空间授权只接受仍有效且有该组织业务角色的已验签会话。 */
+  hasActiveOrganizationMember(issuer: string, organizationId: string, subject: string): boolean {
+    return !!this.database.prepare(`SELECT 1 FROM oidc_sessions s,
+      json_each(s.payload_json, '$.data.orbitIdentity.organizations') membership
+      WHERE s.issuer = ? AND s.subject = ? AND s.revoked = 0 AND s.expires_at > ?
+        AND json_extract(membership.value, '$.id') = ? AND json_array_length(membership.value, '$.roles') > 0
+      LIMIT 1`).get(issuer, subject, Date.now(), organizationId);
+  }
+
   /** 本进程变更立即通知，跨进程变化由调用方定期复查；返回幂等取消订阅。 */
   subscribeToChanges(listener: () => void): () => void {
     this.listeners.add(listener);

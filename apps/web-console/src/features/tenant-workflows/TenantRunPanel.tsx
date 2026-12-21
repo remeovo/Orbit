@@ -1,6 +1,6 @@
 import { Button } from "../../components/beui/components/motion/button/base";
 import { useEffect, useRef, useState } from "react";
-import type { BrowserIdentitySession, BrowserWorkflowRun } from "@orbit/runtime-contracts";
+import { browserOrganizationContext, type BrowserIdentitySession, type BrowserWorkflowRun } from "@orbit/runtime-contracts";
 import { isTerminalWorkflowRunStatus } from "@orbit/workflow-core";
 import { cancelWorkflowRun, createWorkflowRunEventStream, resumeWorkflowRun } from "../../api/workflows";
 import { fetchOrganizationRun } from "./tenant-workflow-api";
@@ -25,7 +25,10 @@ export function TenantRunPanel({ runId, session, onSessionInvalid }: { runId: st
     catch (error) {
       if (signal?.aborted || !live.current || generation !== latestRead.current) return;
       if (error instanceof ApiRequestError && (error.status === 401 || error.code === "ORGANIZATION_CONTEXT_CHANGED")) onSessionInvalid();
-      else setError(getErrorMessage(error));
+      else {
+        if (error instanceof ApiRequestError && [403, 404].includes(error.status)) setRun(null);
+        setError(getErrorMessage(error));
+      }
     }
   };
   useEffect(() => {
@@ -60,7 +63,9 @@ export function TenantRunPanel({ runId, session, onSessionInvalid }: { runId: st
       else setError(getErrorMessage(error));
     } finally { pending.current = false; if (live.current) setBusy(false); }
   };
-  const canApprove = session.permissions.includes("workflow.approve") && !!run?.initiatedBy && run.initiatedBy !== session.user.subject;
+  const scope = run?.spaceWorkflow;
+  const artifact = scope?.artifact;
+  const canApprove = !scope?.invalidated && session.permissions.includes("workflow.approve") && !!run?.initiatedBy && run.initiatedBy !== session.user.subject;
   return <section className="tenant-card" aria-label="运行详情">
     <div className="tenant-actions"><h2>运行详情</h2><Button variant="ghost" size="sm" disabled={busy} onClick={() => setConnectionAttempt((value) => value + 1)}>刷新运行</Button></div>
     <p className="tenant-caption">运行 ID：{runId}</p>
@@ -69,8 +74,14 @@ export function TenantRunPanel({ runId, session, onSessionInvalid }: { runId: st
       <p className="tenant-caption">工作流 ID：{run.workflowId}</p>
       <p className="tenant-status">{labels[run.status]}</p>
       {session.permissions.includes("workflow.cancel") && run.status !== "queued" && !isTerminalWorkflowRunStatus(run.status) ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => void perform(() => cancelWorkflowRun(runId, session))}>取消运行</Button> : null}
-      {run.status === "waiting" && !canApprove ? <p>等待另一位具备审批权限的成员处理。发起人不能审批自己的运行。</p> : null}
+      {run.status === "waiting" && !canApprove && !scope?.invalidated ? <p>等待另一位具备审批权限的成员处理。发起人不能审批自己的运行。</p> : null}
       {canApprove ? <WorkflowRunInterruptCard run={run} decisionPending={busy} onResume={(decision: WorkflowRunInterruptDecision) => void perform(() => resumeWorkflowRun(runId, decision, session))} /> : null}
+      {scope?.invalidated ? <p role="alert">空间授权、绑定或文件已变化，无法继续使用本次运行的文件。</p> : null}
+      {artifact && scope ? artifact.trashed ? <p>CSV 产物已移到回收站。</p> : <a className="text-sm underline" download
+        href={`/api/organization-agent-spaces/${encodeURIComponent(scope.spaceId)}/files/${encodeURIComponent(artifact.id)}?${new URLSearchParams({ organizationContext: browserOrganizationContext(session) })}`}>
+        下载产物 {artifact.name}
+      </a> : null}
+      {scope?.artifactError ? <p role="alert">{scope.artifactError}</p> : null}
       {run.error ? <p role="alert">{run.error.message}</p> : null}
       {run.output ? <pre aria-label="运行输出">{JSON.stringify(run.output, null, 2)}</pre> : null}
     </> : !error ? <p role="status">正在读取运行…</p> : null}

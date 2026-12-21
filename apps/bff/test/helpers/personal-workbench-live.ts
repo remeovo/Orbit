@@ -34,7 +34,7 @@ export async function verifyPersonalWorkbench(owner: PersonalAccountRequest, mem
     const row = async () => (await detail()).runs.find(item => item.turnId === input.turnId);
     return { submit, view, turn, row, stop: () => account(`${endpoint}/turns/${input.turnId}/cancel`, "POST", {}) };
   };
-  const settled = (read: () => Promise<unknown>, value: unknown) => expect.poll(read, { timeout: 12_000 }).toMatchObject(value);
+  const settled = (read: () => Promise<unknown>, value: unknown) => expect.poll(read, { timeout: 35_000, interval: 500 }).toMatchObject(value);
   const csv = async (account: PersonalAccountRequest, task: string, files: string[], status: AgentSpaceRun["status"] = "succeeded") => {
     const run = await start(account, await create(account), task, files);
     await settled(run.row, { status });
@@ -63,7 +63,7 @@ export async function verifyPersonalWorkbench(owner: PersonalAccountRequest, mem
     try {
       const run = await start(member, await create(member), "汇总执行中", [now.id]);
       await settled(run.row, { status: "running" });
-      await expect.poll(() => provider.requests.length).toBe(calls + 1);
+      await expect.poll(() => provider.requests.length, { timeout: 15_000 }).toBe(calls + 1);
       expect(await run.submit()).toMatchObject({ replayed: true });
       await act(run);
       await settled(run.row, { status: "failed", outputId: null, error });

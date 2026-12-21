@@ -1,3 +1,4 @@
+import { migrateSpaceWorkflowData } from "./migrations/space-workflow-data.js";
 import { isLegacyAgentSpaceDatabase, migrateWorkspaceIntegration, workspaceIntegrationVersion } from "./migrations/workspace-integration.js";
 import { resolveWorkflowDataRoot } from "../config.js";
 import { migrateOrganizationModelConnections } from "./migrations/organization-model-connections.js";
@@ -25,7 +26,7 @@ export type WorkflowDatabaseOptions = {
   requireTenantContext?: boolean;
 };
 
-const latestMigrationVersion = 23;
+const latestMigrationVersion = 27;
 
 function readPragmaValue(row: unknown, key: string): string {
   if (!row || typeof row !== "object") return "";
@@ -144,12 +145,14 @@ export class WorkflowDatabase implements OnModuleDestroy {
         "select session_id,id,turn_id,content_json from workbench_tasks limit 0",
         "select session_id,sequence,content_json from workbench_events limit 0",
         "select session_id,id,turn_id,content_json from workbench_operations limit 0",
-        "select issuer,id,owner,name from agent_spaces limit 0",
+        "select issuer,id,owner,name,organization_id from agent_spaces limit 0",
         "select issuer,subject,session_id,space_id from agent_space_conversations limit 0",
         "select issuer,space_id,subject,role from agent_space_members limit 0",
         "select issuer,space_id,version_id,name,version from agent_space_agents limit 0",
-        "select issuer,space_id,id,subject,version_id,inputs,request_hash,status,output_id,delete_id,error,created_at,session_id,turn_id from agent_space_runs limit 0",
-        "select issuer,space_id,id,name,csv,trashed,run_id,changed_by from agent_space_files limit 0",
+        "select issuer,tenant_id,space_id,version_id from agent_space_workflows limit 0",
+        "select issuer,space_id,id,subject,version_id,inputs,request_hash,status,output_id,delete_id,error,created_at,session_id,turn_id,requires_runner from agent_space_runs limit 0",
+        "select issuer,space_id,id,name,csv,trashed,run_id,changed_by,workflow_run_id from agent_space_files limit 0",
+        "select issuer,tenant_id,run_id,space_id,version_id,subject,input_ids,output_name,output_id,artifact_error,next_check_at,reconciled,requires_runner,invalidated from agent_space_workflow_data limit 0",
       ];
       for (const sql of requiredSchema) candidate.database.prepare(sql).all();
       if (candidate.database.prepare("PRAGMA foreign_key_check").all().length > 0) throw new WorkflowStorageError("备份包含不完整的外键引用。");
@@ -534,6 +537,28 @@ export class WorkflowDatabase implements OnModuleDestroy {
         create index workbench_sessions_tenant_page on workbench_sessions(tenant_id,lifecycle,updated_at desc,id desc);`);
       database.prepare("insert into schema_migrations values (?,?)").run(23, Date.now());
     }).immediate();
+    if (current.version < 24) database.transaction(() => {
+      database.exec(`alter table agent_spaces add column organization_id text
+          check (organization_id is null or (issuer <> '' and organization_id <> ''));
+        create index agent_spaces_organization on agent_spaces(issuer,organization_id) where organization_id is not null;`);
+      database.prepare("insert into schema_migrations values (?,?)").run(24, Date.now());
+    }).immediate();
+    if (current.version < 25) database.transaction(() => {
+      database.exec("alter table agent_space_runs add column requires_runner integer not null default 0 check (requires_runner in (0,1))");
+      database.prepare("insert into schema_migrations values (?,?)").run(25, Date.now());
+    }).immediate();
+    if (current.version < 26) database.transaction(() => {
+      database.exec(`create unique index agent_spaces_tenant_key on agent_spaces(issuer,organization_id,id);
+        create index workflow_versions_catalog on workflow_versions(issuer,tenant_id,created_at desc,id desc);
+        create table agent_space_workflows (
+          issuer text not null, tenant_id text not null, space_id text not null, version_id text not null,
+          primary key (issuer,tenant_id,space_id,version_id),
+          foreign key (issuer,tenant_id,space_id) references agent_spaces(issuer,organization_id,id),
+          foreign key (issuer,tenant_id,version_id) references workflow_versions(issuer,tenant_id,id)
+        );`);
+      database.prepare("insert into schema_migrations values (?,?)").run(26, Date.now());
+    }).immediate();
+    if (current.version < 27) migrateSpaceWorkflowData(database);
     const after = database.prepare("select coalesce(max(version), 0) as version from schema_migrations").get() as { version: number };
     if (after.version !== latestMigrationVersion) throw new WorkflowStorageError(`不支持的 Workflow 数据库迁移版本：${after.version}。`);
   }

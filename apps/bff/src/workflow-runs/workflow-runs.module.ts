@@ -1,3 +1,6 @@
+import { SpaceWorkflowData } from "../agent-spaces/space-workflow-data.js";
+import { SpaceWorkflowReconciliation } from "./space-workflow-reconciliation.js";
+import { AgentSpaceStorageModule } from "../agent-spaces/agent-space-storage.module.js";
 import { OrganizationModelConnectionsRepository } from "../models/organization-model-connections.repository.js";
 import { Module, type DynamicModule } from "@nestjs/common";
 import { SqliteWorkflowRunsRepository } from "./sqlite-workflow-runs.repository.js";
@@ -14,15 +17,18 @@ export class WorkflowRunsModule {
     database: DynamicModule;
     versions: DynamicModule;
     workflows: DynamicModule;
+    reconcileSpaceRuns?: boolean;
   }): DynamicModule {
     return {
       module: WorkflowRunsModule,
-      imports: [options.runtime, options.database, options.versions, options.workflows, OrganizationAuthorizationModule.register(options.database)],
+      imports: [options.runtime, options.database, options.versions, options.workflows, OrganizationAuthorizationModule.register(options.database), AgentSpaceStorageModule.register(options.database)],
       controllers: [WorkflowRunsController],
       providers: [
         OrganizationModelConnectionsRepository,
         { provide: WORKFLOW_RUNS_REPOSITORY, useClass: SqliteWorkflowRunsRepository },
         WorkflowRunsService,
+        ...(options.reconcileSpaceRuns ? [{ provide: SpaceWorkflowReconciliation, inject: [SpaceWorkflowData, WorkflowRunsService],
+          useFactory: (data: SpaceWorkflowData, runs: WorkflowRunsService) => new SpaceWorkflowReconciliation(data, runs) }] : []),
       ],
       exports: [WorkflowRunsService],
     };

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ResizableSpaceRail } from "./ResizableSpaceRail";
 import { Check, Download, FileSpreadsheet, FolderOpen, Plus } from "lucide-react";
 import { AGENT_SPACE_CSV_BYTES } from "@orbit/runtime-contracts";
@@ -22,10 +22,12 @@ const runErrors: Record<string, string> = {
   SPACE_RUN_INTERRUPTED: "服务重启，本次运行已中断",
 };
 
+export type SpacePanelTab = "files" | "runs" | "workflow";
+
 /** Permanent workbench rail for files, Agent selection, and run results. */
-export function WorkbenchSpacePanel({ id, name, space, sessionId, busy, tab, hidden, onTabChange }: {
+export function WorkbenchSpacePanel<T extends SpacePanelTab>({ id, name, space, sessionId, busy, tab, hidden, onTabChange, csv = true, workflow }: {
   id: string; name: string; space: ReturnType<typeof useWorkbenchSpace>; sessionId?: string; busy: boolean;
-  tab: "files" | "runs"; hidden: boolean; onTabChange: (tab: "files" | "runs") => void;
+  tab: T; hidden: boolean; onTabChange: (tab: T) => void; csv?: boolean; workflow?: ReactNode;
 }) {
   const titleId = `${id}-title`;
   const [bind, setBind] = useState("");
@@ -42,10 +44,13 @@ export function WorkbenchSpacePanel({ id, name, space, sessionId, busy, tab, hid
     </header>
     <Tabs value={tab} onValueChange={onTabChange} variant="underline" className="orbit-agent-space-tabs">
       <TabsList aria-label="空间内容" className="w-full px-3">
-        <TabsTrigger value="files">文件</TabsTrigger>
-        <TabsTrigger value="runs">运行记录{pending ? ` (${pending} 待审批)` : ""}</TabsTrigger>
+        {csv ? <><TabsTrigger value="files">文件</TabsTrigger>
+        <TabsTrigger value="runs">运行记录{pending ? ` (${pending} 待审批)` : ""}</TabsTrigger></> : null}
+        {workflow ? <TabsTrigger value="workflow">Workflow</TabsTrigger> : null}
       </TabsList>
       <div className="orbit-agent-space-scroll">
+        {workflow ? <TabsContent value="workflow">{workflow}</TabsContent> : null}
+        {csv ? <>
         {space.error || uploadError ? <div className="mb-3 text-xs" role="alert"><p className="text-destructive">{uploadError || space.error}</p><Button size="sm" variant="ghost" onClick={() => { setUploadError(""); space.reload(); }}>刷新空间</Button></div> : null}
         {!detail ? !space.error && <p className="text-sm text-muted-foreground" role="status">正在读取空间…</p> : <>
           <TabsContent value="files" className="space-y-4">
@@ -55,6 +60,8 @@ export function WorkbenchSpacePanel({ id, name, space, sessionId, busy, tab, hid
                 <option value="">选择 Agent</option>{detail.agents.map(item => <option key={item.versionId} value={item.versionId}>{`${item.name} · v${item.version}`}</option>)}
               </WorkspaceSelect> : version ? <p className="text-sm text-muted-foreground">{version.name} · v{version.version}</p>
                 : !available.length ? <p className="text-xs text-muted-foreground">在 Agent 页面发布一个已配置模型的版本，再加入此空间。</p> : null}
+              {detail.organizationId && detail.role === "owner" && version ? <Button variant="outline" size="sm" disabled={saving}
+                onClick={() => void space.removeVersion(version.versionId)}>移出所选 Agent</Button> : null}
               {available.length ? <div className="flex flex-wrap items-center gap-2 [&>button:first-child]:min-w-0 [&>button:first-child]:flex-1">
                 <WorkspaceSelect aria-label="可加入的 Agent 版本" value={bind} onValueChange={setBind} disabled={editing}>
                   <option value="">选择已发布版本</option>{available.map(item => <option key={item.versionId} value={item.versionId}>{`${item.name} · v${item.version}`}</option>)}
@@ -104,6 +111,7 @@ export function WorkbenchSpacePanel({ id, name, space, sessionId, busy, tab, hid
             {detail.files.some(file => file.trashed) ? <section className="space-y-2 border-t border-border pt-3" aria-label="回收站"><h3 className="text-sm font-medium">回收站</h3>{detail.files.filter(file => file.trashed).map(file => <div key={file.id} className="flex items-center justify-between gap-2 text-sm"><span className="min-w-0 break-words">{file.name}</span><Button variant="outline" size="sm" disabled={saving} onClick={() => void space.restore(file.id)}>恢复</Button></div>)}</section> : null}
           </TabsContent>
         </>}
+        </> : null}
       </div>
     </Tabs>
   </ResizableSpaceRail>;

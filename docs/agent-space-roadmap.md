@@ -1,6 +1,6 @@
 # Orbit Agent 空间开发路线图
 
-更新于 2026-12-21。当前工作分支为 `codex/agent-space`。阶段 1 至 4 已通过本地验收。阶段 5 已接入个人账号入口，并通过隔离环境回归和用户验收。阶段 6 面向目标部署环境。
+更新于 2026-12-21。当前工作分支为 `codex/organization-agent-spaces`。个人空间已通过本地回归和用户验收。阶段 6 面向目标部署环境。组织空间已有目录、成员管理、固定版本绑定、CSV 协作和从对话运行 Workflow，并支持选用空间 CSV 与回写产物。
 
 ## 产品目标
 
@@ -79,6 +79,67 @@ pnpm exec node scripts/run-openbao-smoke.mjs --space-run --browser
 ### 目标服务验收
 
 在预发布 `/studio` 使用目标 IdP 的个人测试账号登录。通过「模型连接」配置预发布供应商凭据，通过「Agent 配置」发布固定版本。用两份合成 CSV 在个人空间验证上期汇总 `East,30`，再在另一条对话带入上期报表并验证环比 `East,33,30,10.00`。核对目标 OpenBao 的凭据读写与供应商调用记录，记录部署版本、镜像 ID、Docker 运行时、运行结果和失败回收结果。
+
+## 组织空间 · 归属和成员权限
+
+- 组织管理员从组织工作台创建空间、分配角色和移除成员。空间归属从当前已验证的组织读取，SQLite v24 分开记录组织归属与创建人。组织管理员可以管理同组织内其他管理员创建的空间。其他用户需要组织业务角色和显式空间授权，空间详情按当前组织及当前授权读取。 [组织空间服务](../apps/bff/src/agent-spaces/organization-agent-spaces.service.ts)
+- 添加或修改空间角色时，对方需要有仍有效的 Orbit 登录会话及当前组织的已验签角色。管理员可以随时移除空间授权。移除立即影响后续 API 请求，包括已打开空间的旧会话。IdP 的组织成员变更沿用签名后通道注销与已有会话到期。 [组织角色与撤权](organization-authorization.md)
+- 使用 `BFF_SAAS_ORGANIZATION_SPACE_ACCESS=restricted` 在隔离的 SaaS 部署启用目录和成员管理，默认关闭。组织 CSV 执行需同时启用组织模型入口。
+
+```bash
+pnpm build
+pnpm --filter agent-bff test test/smoke/organization-agent-spaces.test.ts test/unit/workbench/personal-workbench-storage.test.ts
+pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
+```
+
+真实 Keycloak 浏览器用例可通过 `ORBIT_BROWSER_EXECUTABLE` 指定 Chrome，或使用 Playwright 已安装的 Chromium。用例覆盖管理员创建、成员降权、切换组织、空间成员移除和 IdP 后通道注销。 [浏览器回归](../apps/bff/test/live/organization-agent-spaces-browser.test.ts)
+
+## 组织空间 · 固定 Agent 与 CSV 协作
+
+- Owner 可以加入或移除本组织发布的固定 `AgentVersion`。同一 Agent 后续发布新版本时，已绑定版本保持原配置。Owner 和 Editor 可以上传 CSV，Owner 和 Runner 可以运行。组织身份还须具备 `model.use`，模型用量按当前组织和实际发起人记录。 [空间权限](../apps/bff/src/agent-spaces/agent-space-access.ts) · [运行服务](../apps/bff/src/agent-spaces/agent-space-runs.ts)
+- 从「组织空间」打开工作区并新建对话，在右侧选择固定 Agent 和一至两份 CSV，输入任务后运行。共享文件、报表、运行状态和删除审批按空间权限可见。会话和回合归发起人所有，并按 `issuer`、组织和账号隔离。另一个成员可以下载报表并在自己的对话中复用。 [组织工作台](../apps/web-console/src/features/agent-spaces/OrganizationAgentSpacesPage.tsx) · [会话存储](../apps/bff/src/workbench/workbench.repository.ts)
+- SQLite v25 记录运行对 Runner 授权的依赖。成员降权、移除绑定或回收输入时，相关的执行在同一事务内失效。注销或切组织会使已绑定的会话授权失效。取消和 BFF 重启会中断运行，重复提交原回合返回原状态。 [签名会话回归](../apps/bff/test/smoke/organization-space-csv.test.ts) · [真实浏览器回归](../apps/bff/test/helpers/organization-space-csv-live.ts)
+- BFF 需要 `BFF_SAAS_ORGANIZATION_SPACE_ACCESS=restricted` 和 `BFF_SAAS_MODEL_ACCESS=restricted`，后者依赖 `BFF_SAAS_WORKFLOW_ACCESS=restricted`。管理并发布组织 Agent 继续使用组织 Agent 入口，由 `BFF_SAAS_CHAT_ACCESS=restricted` 启用。Agent 服务需要 `AGENT_SAAS_MODEL_ACCESS=restricted`、OpenBao 模型执行配置和固定 CSV 容器镜像。
+
+```bash
+pnpm --filter agent-bff test test/smoke/organization-space-csv.test.ts
+ORBIT_AGENT_SPACE_TEST_IMAGE_ID=$(docker image inspect orbit-agent-space-csv:dev --format '{{.Id}}') \
+  pnpm exec node scripts/run-openbao-smoke.mjs --organization-space-run
+```
+
+**本地验收已通过。** Chrome 登录真实 Keycloak，从组织 Agent 配置保存并发布固定版本，再在空间内绑定和上传 CSV。浏览器在 1440×900、768×1024 和 390×844 验证聊天左侧、文件面板右侧及收展。Runner 通过 OpenBao、Mastra、Docker `runc` 和本地模型协议服务下载汇总 `East,30`，刷新恢复对话后在另一会话复用报表并下载环比 `East,33,30,10.00`。模型请求只包含任务、Agent 指令和列名。模型调用中重启 BFF，原回合显示中断，未生成产物，重放仍返回原回合。
+
+## 组织空间 · 固定 Workflow 版本
+
+- 在组织空间详情的「空间 Workflow」中，Owner 可选择本组织已发布的版本并加入或移出，每个空间最多绑定 20 个版本。空间成员可查看绑定。发布新版本后，原绑定仍显示原版本及其发布名称。 [空间详情](../apps/web-console/src/features/agent-spaces/OrganizationSpaceWorkflows.tsx)
+- 入口同时依赖 `BFF_SAAS_ORGANIZATION_SPACE_ACCESS=restricted` 与 `BFF_SAAS_WORKFLOW_ACCESS=restricted`。SQLite v26 用外键约束空间和版本的组织归属。绑定和移出写入组织审计，重复绑定同一版本只保留一条记录。 [绑定服务](../apps/bff/src/agent-spaces/organization-space-workflows.service.ts)
+
+```bash
+pnpm build
+pnpm --filter agent-bff test test/smoke/organization-space-workflows.test.ts test/unit/storage/workflow-database.test.ts
+pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
+```
+
+## 组织空间 · 从会话发起 Workflow
+
+- 在空间对话右侧的「Workflow」页签，选择已绑定版本，按需填写 JSON 参数后运行。BFF 从会话归属解析空间，发起人需要空间 Owner 或 Runner 角色及 `workflow.run`。组织会话和直接启动共用组织请求额度。 [会话提交](../apps/bff/src/workbench/personal-workbench.service.ts)
+- 运行 ID 在向 Runtime 提交前写入会话回合。重新提交原回合只返回原记录。启动待确认时用同一 ID 核对运行。聊天显示提交回执，右侧显示实际状态和输出。对话备注保留在私有历史，只有表单参数进入组织运行。 [运行面板](../apps/web-console/src/features/agent-spaces/SpaceWorkflowRunPanel.tsx)
+- 取消、审批和恢复沿用组织 Workflow 的权限与运行 ID，发起人不能审批自己的运行。空间降权或移除绑定会拒绝新的提交。已受理的运行继续由 Workflow 控制面管理，可以在 BFF 重启后继续审批。 [组织 Workflow 入口](workflow-authenticated-entrypoint.md)
+
+## 组织空间 · Workflow 文件输入与产物
+
+- 右侧「Workflow」可上传或选中最多两份本空间的 CSV。Owner 和 Editor 可以上传，Owner 和 Runner 可按组织执行权限发起运行。发布版本可以在开始节点声明数组 `spaceFiles`，每项为 `{ id, name, csv }`，顺序与勾选顺序一致。合并后的参数和文件共同遵守现有 Workflow 输入上限。 [空间文件运行](../apps/bff/src/agent-spaces/space-workflow-data.ts)
+- 填写 `.csv` 产物文件名时，成功运行的最终输出需提供字符串 `csv`。产物写回发起时的空间，可在运行详情下载，也可刷新文件列表后作为下一次输入。SQLite v27 记录来源运行，重复提交、并发刷新、审批恢复和后台补收共用同一个产物。 [运行面板](../apps/web-console/src/features/agent-spaces/SpaceWorkflowRunPanel.tsx) · [后台补收](../apps/bff/src/workflow-runs/space-workflow-reconciliation.ts)
+- 带文件或产物的运行需要当前空间读取权限。发起人的空间运行权限被撤销、绑定被移出或输入进入回收站时会封存运行，停止审批和产物写回，由 BFF 尝试取消尚未结束的执行。已写回的产物作为共享空间文件管理。 [撤权逻辑](../apps/bff/src/agent-spaces/space-workflow-invalidation.ts)
+
+### 下一步 · 目标部署环境验收
+
+1. 使用当前部署版本在目标主机备份 `WORKFLOW_DATA_ROOT` 中的产品 SQLite。按现有部署流程保管备份，并使用副本演练离线恢复。新版 BFF 首次打开 v26 数据库会升级到 v27，升级后运行 `pnpm --filter agent-bff workflows:health`，核对 `migrationVersion` 和已有空间、成员、固定版本及文件。回退旧版时使用升级前的 SQLite 备份。 [备份与恢复命令](server-hardening.md)
+2. 在预发布 BFF 启用 `BFF_SAAS_ORGANIZATION_SPACE_ACCESS=restricted` 和 `BFF_SAAS_WORKFLOW_ACCESS=restricted`。核对 `GET /api/auth/config` 的能力开关和 `GET /api/readyz` 的就绪状态。使用实际 IdP 为发起人、独立审批人及空间外账号登录，确认 `orbit_org_roles` 从目标组织映射。 [SaaS 部署配置](saas-identity.md)
+3. 在 `/studio` 上传合成 CSV，发起带审批节点的固定版本 Workflow，重启 BFF 后由第二个账号审批。核对下载内容、来源运行 ID 与产物数量，复用产物再发起一个等待审批的运行。移出绑定后确认审批返回 `409`、运行进入取消状态、产物数量不增加。空间外账号请求相关运行和文件应返回 `404`。
+4. 在独立数据目录做 v27 备份恢复，保留 Agent Runtime 的运行目录，重启 BFF 并复验原审批人可以读取运行、原发起人可以下载且只有一份产物、空间外账号仍被拒绝。记录部署版本、迁移版本、两次运行 ID 与恢复验收结果。
+
+**隔离环境复验。** `pnpm --filter agent-bff test test/unit/storage/workflow-database.test.ts` 验证了 v26 备份离线恢复时升级 v27。`pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces` 使用真实 Keycloak、Chrome 和 Mastra 验证 v27 恢复后产物可下载、可复用、权限仍生效。目标预发布环境待验收。 [迁移测试](../apps/bff/test/unit/storage/workflow-database.test.ts) · [浏览器验收](../apps/bff/test/live/organization-agent-spaces-browser.test.ts)
 
 ## 本地复验入口
 

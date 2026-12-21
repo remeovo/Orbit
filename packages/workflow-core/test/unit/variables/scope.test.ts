@@ -18,6 +18,21 @@ describe("getAvailableVariables", () => {
     expect(variables.some((item) => item.id === "environment:REGION")).toBe(true);
   });
 
+  it("允许读取已声明的复合输入字段路径", () => {
+    const draft = buildWorkflowFixture({ id: "d", name: "d", summary: "", updatedAt: 1, nodes: [
+      { id: "start", type: "start", label: "Start", position: { x: 0, y: 0 } },
+      { id: "end", type: "end", label: "End", position: { x: 0, y: 1 } },
+    ], edges: [{ id: "start-end", source: "start", target: "end" }] });
+    const start = draft.nodes[0];
+    if (start.kind !== "builtin" || start.type !== "start") throw new Error("Missing start node");
+    start.config.inputs = [{ id: "spaceFiles", name: "空间文件", dataType: "array" }, { id: "month", name: "月份", dataType: "string" }];
+    const ref = { scope: "workflow-input" as const, inputId: "spaceFiles", path: ["0", "csv"] };
+    expect(isVariableRefAvailable(draft, "end", ref)).toBe(true);
+    expect(isVariableRefAvailable(draft, "end", { ...ref, inputId: "month" })).toBe(false);
+    expect(isVariableRefAvailable(draft, "end", { ...ref, inputId: "unknown" })).toBe(false);
+    expect(isVariableRefAvailable(draft, "end", { ...ref, path: ["constructor"] })).toBe(false);
+  });
+
   it("为 Iteration 注入 item/index 且只暴露内部上游输出", () => {
     const iterationDefinition = builtinNodeRegistry.get("iteration")!;
     const templateDefinition = builtinNodeRegistry.get("template")!;

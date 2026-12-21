@@ -1,3 +1,4 @@
+import { SpaceWorkflowData, type SpaceWorkflowDataSelection } from "../agent-spaces/space-workflow-data.js";
 import { assertOrganizationWorkflowModels } from "../models/workflow-model-references.js";
 import { OrganizationModelConnectionsRepository } from "../models/organization-model-connections.repository.js";
 import type { BrowserWorkflowRun, BrowserWorkflowRunPage } from "@orbit/runtime-contracts";
@@ -8,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { OrganizationOperationsService } from "../identity/organization-operations.service.js";
 import { organizationWorkflowApprovalPolicies } from "../identity/workflow-approval-policy.js";
 import { writeStreamChunk } from "../stream-utils.js";
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   assertWorkflowDefinitionBudget,
@@ -95,10 +96,11 @@ export class WorkflowRunsService {
     @Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase,
     @Inject(OrganizationOperationsService) private readonly operations: OrganizationOperationsService,
     @Inject(OrganizationModelConnectionsRepository) private readonly modelConnections = new OrganizationModelConnectionsRepository(storage),
+    @Optional() @Inject(SpaceWorkflowData) private readonly spaceData?: SpaceWorkflowData,
   ) {}
 
-  /** 按草稿或发布版本启动运行；客户端不能直接提交生产快照。 */
-  async start(input: StartWorkflowRunInput): Promise<WorkflowRunSnapshot> {
+  /** 按草稿或发布版本启动运行。调用方只能通过服务端参数预留运行 ID。 */
+  async start(input: StartWorkflowRunInput, reservedRunId?: string, spaceData?: SpaceWorkflowDataSelection): Promise<WorkflowRunSnapshot> {
     this.operations.require("workflow.run");
     assertWorkflowJsonBudget(input, WORKFLOW_PAYLOAD_LIMITS.commandBytes);
     assertWorkflowInputBudget(input?.inputs);
@@ -119,7 +121,7 @@ export class WorkflowRunsService {
       models: this.modelConnections, workflowVersion: (workflowId, versionId) => this.workflows.getVersion(workflowId, versionId),
       agentVersions: this.agentVersions, requireUse: () => { this.operations.require("model.use"); },
     });
-    return this.launch(workflow, input, this.agentDependencies(workflow.nodes));
+    return this.launch(workflow, input, this.agentDependencies(workflow.nodes), reservedRunId, spaceData);
   }
 
   /** 只允许服务端组装的 Agent 测试快照进入普通草稿执行路径。 */
@@ -131,9 +133,9 @@ export class WorkflowRunsService {
     return this.launch(workflow, { workflowId: workflow.id, mode: "draft", inputs }, [version]);
   }
 
-  private async launch(workflow: WorkflowDraft | WorkflowVersion, input: StartWorkflowRunInput, agentDependencies: AgentVersion[]) {
+  private async launch(workflow: WorkflowDraft | WorkflowVersion, input: StartWorkflowRunInput, agentDependencies: AgentVersion[], reservedRunId?: string, spaceData?: SpaceWorkflowDataSelection) {
     const workflowId = "workflowId" in workflow ? workflow.workflowId : workflow.id;
-    const runId = this.storage.isTenantScoped ? randomUUID() : undefined;
+    const runId = this.storage.isTenantScoped ? reservedRunId ?? randomUUID() : undefined;
     return this.operations.perform("workflow.run", { type: "workflow", id: workflowId }, async (actor) => {
       const workflowDependencies = this.workflowDependencies(workflow.nodes);
       const command = {
@@ -153,15 +155,26 @@ export class WorkflowRunsService {
       };
       assertWorkflowJsonBudget(command, WORKFLOW_PAYLOAD_LIMITS.commandBytes);
       if (runId) {
-        this.runs.saveRun({ id: runId, workflowId, mode: input.mode, status: "queued",
-          createdAt: Date.now(), inputs: {}, nodeRuns: {} }, actor?.subject);
+        const reserve = () => {
+          this.runs.saveRun({ id: runId, workflowId, mode: input.mode, status: "queued",
+            createdAt: Date.now(), inputs: {}, nodeRuns: {} }, actor?.subject);
+          if (spaceData) this.spaceData!.register(runId, spaceData);
+        };
+        if (spaceData) this.storage.database.transaction(reserve).immediate();
+        else reserve();
         associateWorkflowRun(runId);
       }
       let rejected = false;
       try {
         const result = await this.agent.startWorkflowRun(command);
         rejected = startRejection(result);
-        if (runId && rejected) this.runs.discardQueued(runId);
+        if (runId && rejected) {
+          if (spaceData) this.storage.database.transaction(() => {
+            this.runs.discardQueued(runId);
+            this.spaceData!.discard(runId);
+          }).immediate();
+          else this.runs.discardQueued(runId);
+        }
         const run = runFrom(result, { id: runId, workflowId });
         associateWorkflowRun(run.id);
         if (runId && !isTerminalWorkflowRunStatus(run.status)) this.runs.confirmQueued(run);
@@ -174,6 +187,7 @@ export class WorkflowRunsService {
           };
           this.runs.saveRun(run, actor?.subject, this.storage.isTenantScoped ? undefined : definition);
         }
+        if (spaceData) this.spaceData!.recordOutcome(run);
         return run;
       } catch (error) {
         if (!runId || rejected) throw error;
@@ -260,13 +274,31 @@ export class WorkflowRunsService {
         throw error;
       }
       // 活动运行的中间状态由事件和运行详情更新。终态可安全补写。
-      if (isTerminalWorkflowRunStatus(run.status)) this.runs.saveRun(run);
-      else this.runs.confirmQueued(run);
+      if (isTerminalWorkflowRunStatus(run.status)) {
+        this.runs.saveRun(run);
+        this.spaceData?.recordOutcome(run);
+      } else this.runs.confirmQueued(run);
       return true;
     })();
     this.statusRefreshes.set(key, check);
     try { return await check; }
     finally { this.statusRefreshes.delete(key); }
+  }
+
+  /** 仅供持久化运行调度器补收终态或取消已封存的运行。 */
+  async reconcileSpaceRun(id: string, workflowId: string, signal: AbortSignal) {
+    const response = await this.agent.workflowRun(id, signal);
+    if (!response.ok || response.status !== 200 || signal.aborted) return;
+    let run = runFrom(response, { id, workflowId });
+    if (!isTerminalWorkflowRunStatus(run.status) && this.spaceData?.shouldCancel(id)) {
+      const cancelled = await this.agent.cancelWorkflowRun(id, signal);
+      if (!cancelled.ok || cancelled.status >= 300 || signal.aborted) return;
+      run = runFrom(cancelled, { id, workflowId });
+    }
+    if (isTerminalWorkflowRunStatus(run.status)) {
+      this.runs.saveRun(run);
+      this.spaceData?.recordOutcome(run);
+    } else this.runs.confirmQueued(run);
   }
 
   private requireReadableWorkflow(workflowId: unknown): asserts workflowId is string {
@@ -280,16 +312,17 @@ export class WorkflowRunsService {
     this.operations.require("workflow.read");
     const projected = this.requireOwnedRun(runId);
     const response = await this.agent.workflowRun(runId);
+    this.spaceData?.read(runId);
     if (projected?.status === "queued" && response.ok && response.status === 404
       && asObject(asObject(response.body).error).code === "WORKFLOW_RUN_NOT_FOUND") {
-      return { ...projected, initiatedBy: this.runs.getInitiator(runId), error: {
+      return { ...(this.spaceData?.project(projected) ?? projected), initiatedBy: this.runs.getInitiator(runId), error: {
         code: "WORKFLOW_START_UNCONFIRMED", message: "Agent 尚无此运行的记录。请保留运行 ID 供运维核对。",
       } };
     }
     const run = runFrom(response, { id: runId, workflowId: projected?.workflowId });
     associateWorkflowRun(run.id);
     this.runs.saveRun(run);
-    return { ...run, initiatedBy: this.runs.getInitiator(runId) };
+    return { ...(this.spaceData?.project(run) ?? run), initiatedBy: this.runs.getInitiator(runId) };
   }
 
   /** 取消请求由 Agent 传播到 executor AbortSignal。 */
@@ -298,7 +331,7 @@ export class WorkflowRunsService {
       this.requireOwnedRun(runId);
       const run = runFrom(await this.agent.cancelWorkflowRun(runId), { id: runId });
       this.runs.saveRun(run);
-      return run;
+      return this.spaceData?.project(run) ?? run;
     });
   }
 
@@ -319,7 +352,9 @@ export class WorkflowRunsService {
         if (!initiator) throw new WorkflowRunControlError(403, "WORKFLOW_RUN_INITIATOR_REQUIRED", "运行缺少可信发起人，不能审批。");
         if (initiator === actor.subject) throw new WorkflowRunControlError(403, "WORKFLOW_SELF_APPROVAL_FORBIDDEN", "运行发起人不能审批自己的运行。");
       }
+      this.spaceData?.assertActive(runId);
       const current = await this.get(runId);
+      this.spaceData?.assertActive(runId);
       const waiting = current.waiting?.waiting;
       // Runtime 持有 run-scoped 幂等回执；终态和处理中重试必须交给它判断。
       if (current.status === "waiting" && (waiting?.kind !== "approval" || (waiting.interruptId !== interruptId && waiting.approvalRequestId !== interruptId))) {
@@ -343,7 +378,7 @@ export class WorkflowRunsService {
       });
       const run = runFrom(result, { id: runId });
       this.runs.saveRun(run);
-      return run;
+      return this.spaceData?.project(run) ?? run;
     }, {
       interruptId, decision: input.action,
       idempotencyKeyHash: createHash("sha256").update(idempotencyKey).digest("hex"),
@@ -354,6 +389,8 @@ export class WorkflowRunsService {
   async stream(runId: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
     this.operations.require("workflow.read");
     this.requireOwnedRun(runId);
+    const scoped = this.spaceData?.read(runId);
+    if (scoped) this.spaceData?.assertActive(runId);
     const requestUrl = new URL(req.url ?? "", "http://127.0.0.1");
     const lastEventId = typeof req.headers["last-event-id"] === "string" ? req.headers["last-event-id"] : undefined;
     const controller = new AbortController();
@@ -362,6 +399,7 @@ export class WorkflowRunsService {
     res.once("close", close);
     try {
       const upstream = await this.agent.workflowEventStream(runId, requestUrl.search, lastEventId, controller.signal);
+      if (scoped) this.spaceData?.assertActive(runId);
       if (!upstream.ok) {
         const raw = await upstream.text();
         const retryAfter = Number(upstream.headers.get("retry-after"));
@@ -387,12 +425,14 @@ export class WorkflowRunsService {
           const chunk = await reader.read();
           if (chunk.done) break;
           for (const frame of decoder.push(text.decode(chunk.value, { stream: true }))) {
-            if (!this.persistFrame(frame)) continue;
+            if (scoped) this.spaceData?.assertActive(runId);
+            if (!this.persistFrame(frame, runId)) continue;
             if (!await writeStreamChunk(res, frame)) return;
           }
         }
         for (const frame of decoder.push(text.decode())) {
-          if (!this.persistFrame(frame)) continue;
+          if (scoped) this.spaceData?.assertActive(runId);
+          if (!this.persistFrame(frame, runId)) continue;
           if (!await writeStreamChunk(res, frame)) return;
         }
       } finally {
@@ -406,6 +446,7 @@ export class WorkflowRunsService {
         res.end();
         return;
       }
+      if (error instanceof WorkflowRunControlError) throw error;
       throw new WorkflowRunControlError(502, "WORKFLOW_AGENT_UNAVAILABLE", error instanceof Error ? error.message : String(error));
     } finally { res.off("close", close); controller.abort(); }
   }
@@ -423,6 +464,7 @@ export class WorkflowRunsService {
     if (!run) {
       throw new WorkflowRunControlError(404, "WORKFLOW_RUN_NOT_FOUND", `Workflow run ${runId} 不存在。`);
     }
+    this.spaceData?.read(runId);
     associateWorkflowRun(run.id);
     return run;
   }
@@ -553,10 +595,14 @@ export class WorkflowRunsService {
     return [...policyIds].sort();
   }
 
-  private persistFrame(frame: string): boolean {
+  private persistFrame(frame: string, runId: string): boolean {
     const event = WorkflowSseDecoder.runtimeEvent(frame);
-    if (!event) return false;
+    if (!event || event.runId !== runId) return false;
     this.runs.saveEvent(event);
+    if (event.type === "run.status" && event.status === "succeeded" && this.spaceData?.read(runId)) {
+      const run = this.runs.getRun(runId);
+      if (run?.status === "succeeded" && run.output?.csv !== undefined) this.spaceData.recordOutcome(run);
+    }
     return true;
   }
 }
