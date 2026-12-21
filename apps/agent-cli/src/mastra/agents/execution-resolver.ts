@@ -8,6 +8,7 @@ import type {
 } from "@orbit/runtime-contracts";
 import type { Agent, DelegationConfig, SubAgent, ToolsInput, PublicStructuredOutputOptions } from "@mastra/core/agent";
 import { toStandardSchema, type PublicSchema } from "@mastra/core/schema";
+import type { TracingOptions } from "@mastra/core/observability";
 import type { MastraMemory } from "@mastra/core/memory";
 import {
   MASTRA_RESOURCE_ID_KEY,
@@ -62,6 +63,7 @@ export type MastraAgentExecutionOptions = {
   runId: string;
   abortSignal: AbortSignal;
   requestContext: RequestContext;
+  tracingOptions?: TracingOptions;
   activeTools: string[];
   delegation?: DelegationConfig;
   structuredOutput?: PublicStructuredOutputOptions<Record<string, unknown>>;

@@ -12,6 +12,7 @@ import {
   ORBIT_PRODUCT_RUN_ID_KEY,
 } from "../tools/tool-execution-adapter.js";
 import type { MastraWorkflowAgentResolver } from "./agent-executor.js";
+import { workflowStepTracing } from "./step-tracing-context.js";
 import { currentServiceTenant } from "@orbit/service-auth";
 import { ModelExecutionError } from "../../services/model-execution-error.js";
 
@@ -81,6 +82,7 @@ export class OrbitMastraWorkflowAgentResolver implements MastraWorkflowAgentReso
       runId: `${input.runId}:${input.node.id}`,
       abortSignal: input.signal,
       requestContext,
+      tracingOptions: { ...workflowStepTracing.getStore(), hideInput: true, hideOutput: true },
       activeTools: [],
       providerOptions: resolvedModel.providerOptions,
       modelSettings: config.temperature === undefined ? undefined : { temperature: config.temperature },

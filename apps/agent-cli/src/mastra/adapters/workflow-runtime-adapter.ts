@@ -409,6 +409,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     const observer = await this.observeNative(record.snapshot.id, native, mapper);
     try {
       const result = await native.start({
+        tracingOptions: { hideInput: true, hideOutput: true, metadata: { orbitRunId: record.snapshot.id } },
         inputData: createMastraWorkflowFrame({
           productRunId: record.snapshot.id,
           nativeRunId: record.nativeRunId,
@@ -456,6 +457,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     const observer = await this.observeNative(record.snapshot.id, native, mapper);
     try {
       const result = await native.resume({
+        tracingOptions: { hideInput: true, hideOutput: true, metadata: { orbitRunId: record.snapshot.id } },
         step: resumeStep,
         resumeData: command.resumeData,
         forEachIndex: command.forEachIndex,

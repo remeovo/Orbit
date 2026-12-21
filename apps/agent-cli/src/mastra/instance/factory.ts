@@ -2,7 +2,7 @@ import { createClient } from "@libsql/client";
 import path from "node:path";
 import { Mastra } from "@mastra/core/mastra";
 import { ConsoleLogger, LogLevel } from "@mastra/core/logger";
-import { NoOpObservability } from "@mastra/core/observability";
+import { createMastraObservability } from "./observability.js";
 import { LibSQLStore } from "@mastra/libsql";
 import { isLocalPersistenceEnabled } from "../../config/runtime-config.js";
 import { MASTRA_AGENT_REGISTRY } from "../agents/index.js";
@@ -57,6 +57,7 @@ export async function shutdownMastraRuntime(options: MastraRuntimeOptions = {}):
 async function createMastraRuntime(options: MastraRuntimeOptions): Promise<SharedMastraRuntime> {
   const paths = resolveMastraRuntimePaths(options.root);
   const persistenceEnabled = options.persistenceEnabled ?? isLocalPersistenceEnabled();
+  const observability = createMastraObservability(persistenceEnabled);
   if (persistenceEnabled) await ensureMastraRuntimePaths(paths);
   const client = createClient({ url: persistenceEnabled ? paths.databaseUrl : ":memory:", timeout: 5_000 });
   // 同一连接负责框架存储与数据库触发器，避免额外 DDL 连接造成关闭时 journal 切换锁冲突。
@@ -79,7 +80,7 @@ async function createMastraRuntime(options: MastraRuntimeOptions): Promise<Share
     memory: { [ORBIT_MASTRA_MEMORY_KEY]: memory },
     storage,
     logger: new ConsoleLogger({ name: "orbit-agent-runtime", level: LogLevel.WARN }),
-    observability: new NoOpObservability(),
+    observability,
   });
   return { mastra, storage, memory, paths, persistenceEnabled };
 }

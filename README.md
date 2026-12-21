@@ -112,6 +112,18 @@ pnpm --silent orbit run show <run-id>
 
 默认连接 `http://127.0.0.1:3182`，可通过 `ORBIT_URL` 或子命令的 `--url` 指定地址。当前支持本地或单用户部署。独立安装、可用命令和脚本输出约定见 [Orbit CLI](apps/orbit-cli/README.md)。
 
+### 本地运行观测
+
+Orbit Runtime 支持把 Mastra 的 Workflow、Agent、模型和工具观测发送到本机 [Langfuse](https://langfuse.com/self-hosting/deployment/docker-compose)。用官方 Docker Compose 启动 Langfuse 并创建项目，将项目地址和两枚 API 密钥写入 `apps/agent-cli/.env`，然后重启 Runtime。
+
+```dotenv
+LANGFUSE_BASE_URL=http://127.0.0.1:3300
+LANGFUSE_PUBLIC_KEY=your-project-public-key
+LANGFUSE_SECRET_KEY=your-project-secret-key
+```
+
+在 Langfuse 项目中打开「Tracing」。通过根观测的 `orbitRunId` 元数据与 Orbit 的运行记录对应。导出包含调用层级、时长、状态和模型用量，业务输入输出和错误原文留在 Orbit。此配置适用于开启持久化且隐私观测模式为 `default` 的本地单用户 Runtime。生产与 SaaS Runtime 不启用本地 exporter。
+
 ## 配置与数据
 
 | 环境变量 | 默认值 / 用途 |
