@@ -9,6 +9,12 @@ export type OrganizationAgentSpace = AgentSpace & { organizationId: string; crea
 export type OrganizationAgentSpaceDetail = OrganizationAgentSpace & { members: AgentSpaceMember[] };
 
 export type AgentSpaceBinding = { versionId: string; name: string; version: number };
+/** 组织空间固定绑定一个已发布的 Workflow 版本。 */
+export type SpaceWorkflowBinding = AgentSpaceBinding & { workflowId: string };
+
+/** Owner 可加入的 Workflow 发布版本，按发布时间倒序分页。 */
+export type SpaceWorkflowVersionPage = { items: SpaceWorkflowBinding[]; nextCursor?: string };
+
 export type AgentSpaceFile = { id: string; name: string; size: number; trashed: boolean; runId: string | null };
 export type AgentSpaceRun = {
   id: string;

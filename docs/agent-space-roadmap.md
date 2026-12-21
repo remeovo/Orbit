@@ -1,6 +1,6 @@
 # Orbit Agent 空间开发路线图
 
-更新于 2026-12-21。当前工作分支为 `codex/organization-agent-spaces`。个人空间已通过本地回归和用户验收。阶段 6 面向目标部署环境。组织空间已有目录、成员管理、固定 Agent 版本和 CSV 协作。
+更新于 2026-12-21。当前工作分支为 `codex/organization-agent-spaces`。个人空间已通过本地回归和用户验收。阶段 6 面向目标部署环境。组织空间已有目录、成员管理、固定 Agent 与 Workflow 版本绑定，以及 CSV 协作。
 
 ## 产品目标
 
@@ -109,9 +109,20 @@ ORBIT_AGENT_SPACE_TEST_IMAGE_ID=$(docker image inspect orbit-agent-space-csv:dev
 
 **本地验收已通过。** Chrome 登录真实 Keycloak，从组织 Agent 配置保存并发布固定版本，再在空间内绑定和上传 CSV。浏览器在 1440×900、768×1024 和 390×844 验证聊天左侧、文件面板右侧及收展。Runner 通过 OpenBao、Mastra、Docker `runc` 和本地模型协议服务下载汇总 `East,30`，刷新恢复对话后在另一会话复用报表并下载环比 `East,33,30,10.00`。模型请求只包含任务、Agent 指令和列名。模型调用中重启 BFF，原回合显示中断，未生成产物，重放仍返回原回合。
 
-### 下一步 · 绑定发布的 Workflow
+## 组织空间 · 固定 Workflow 版本
 
-先接入同组织的固定 Workflow 版本目录和 Owner 绑定。再从空间会话发起运行，让 BFF 校验空间 Runner 与 `workflow.run`，复用现有 Workflow 运行 ID、取消、审批和恢复。最后接上已授权的空间文件引用和产物回写，验证跨组织拒绝、版本固定、重复提交和撤权。 [现有组织 Workflow 入口](workflow-authenticated-entrypoint.md)
+- 在组织空间详情的「空间 Workflow」中，Owner 可选择本组织已发布的版本并加入或移出，每个空间最多绑定 20 个版本。空间成员可查看绑定。发布新版本后，原绑定仍显示原版本及其发布名称。 [空间详情](../apps/web-console/src/features/agent-spaces/OrganizationSpaceWorkflows.tsx)
+- 入口同时依赖 `BFF_SAAS_ORGANIZATION_SPACE_ACCESS=restricted` 与 `BFF_SAAS_WORKFLOW_ACCESS=restricted`。SQLite v26 用外键约束空间和版本的组织归属。绑定和移出写入组织审计，重复绑定同一版本只保留一条记录。 [绑定服务](../apps/bff/src/agent-spaces/organization-space-workflows.service.ts)
+
+```bash
+pnpm build
+pnpm --filter agent-bff test test/smoke/organization-space-workflows.test.ts test/unit/storage/workflow-database.test.ts
+pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
+```
+
+### 下一步 · 从空间会话发起 Workflow
+
+让 BFF 根据空间绑定解析固定版本，校验空间 Owner 或 Runner 及 `workflow.run`。保存会话回合和 Workflow 运行 ID 的对应关系，复用现有运行查询、取消、审批和恢复。随后接入获准的空间文件引用和产物回写，验证重复提交、撤权与重启恢复。 [现有组织 Workflow 入口](workflow-authenticated-entrypoint.md)
 
 ## 本地复验入口
 

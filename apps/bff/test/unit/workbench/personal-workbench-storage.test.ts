@@ -20,12 +20,12 @@ it("升级 v22 后隔离本地历史，并在离线备份恢复时保留各个�
   try {
     const localState = new WorkbenchStateService(new WorkbenchRepository(local));
     const previous = localState.create({ modelId: "qa", title: "旧本地对话" });
-    local.database.exec(`alter table agent_space_runs drop column requires_runner; drop index agent_spaces_organization; alter table agent_spaces drop column organization_id;
+    local.database.exec(`drop table agent_space_workflows; drop index agent_spaces_tenant_key; drop index workflow_versions_catalog; alter table agent_space_runs drop column requires_runner; drop index agent_spaces_organization; alter table agent_spaces drop column organization_id;
       drop index workbench_sessions_tenant_page; alter table workbench_sessions drop column tenant_id;
       delete from schema_migrations where version>=23;`);
     local.onModuleDestroy();
     personal = new WorkflowDatabase({ ...options, requireTenantContext: true });
-    expect(personal.health().migrationVersion).toBe(25);
+    expect(personal.health().migrationVersion).toBe(26);
     const state = new WorkbenchStateService(new WorkbenchRepository(personal));
     const owner = { issuer: "https://id.example", subject: "same-subject" };
     let id = "";
@@ -60,7 +60,7 @@ it("升级 v22 后隔离本地历史，并在离线备份恢复时保留各个�
   }
 });
 
-it("v23 个人空间、文件和对话经 v25 升级后仍可按原权限访问", async () => {
+it("v23 个人空间、文件和对话经 v26 升级后仍可按原权限访问", async () => {
   const root = await mkdtemp(join(tmpdir(), "orbit-organization-space-migration-"));
   const options = { workflowDataRoot: root, requireTenantContext: true };
   const issuer = "https://id.example", subject = "owner";
@@ -75,11 +75,11 @@ it("v23 个人空间、文件和对话经 v25 升级后仍可按原权限访问"
       const access = new AgentSpaceAccess(database);
       return new AgentSpaceFiles(database, access).upload(space.id, { name: "sales.csv", csv });
     });
-    database.database.exec(`alter table agent_space_runs drop column requires_runner; drop index agent_spaces_organization; alter table agent_spaces drop column organization_id;
+    database.database.exec(`drop table agent_space_workflows; drop index agent_spaces_tenant_key; drop index workflow_versions_catalog; alter table agent_space_runs drop column requires_runner; drop index agent_spaces_organization; alter table agent_spaces drop column organization_id;
       delete from schema_migrations where version>=24;`);
     database.onModuleDestroy();
     database = new WorkflowDatabase(options);
-    expect(database.health().migrationVersion).toBe(25);
+    expect(database.health().migrationVersion).toBe(26);
     expect(database.database.prepare("select organization_id from agent_spaces where id=?").pluck().get(space.id)).toBeNull();
     runWithTenant(tenant, () => {
       const access = new AgentSpaceAccess(database);

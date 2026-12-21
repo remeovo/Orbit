@@ -46,6 +46,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
           catch { return false; }
         };
       } : undefined,
+      organizationSpaceWorkflowsEnabled: identityConfig.mode === "saas" && identityConfig.workflowAccess === "restricted",
       organizationSkillsEnabled: identityConfig.mode === "saas" && identityConfig.skillAccess === "restricted",
       organizationChatEnabled: identityConfig.mode === "saas" && identityConfig.chatAccess === "restricted" }), { logger: ["error"] });
     // 公开最小能力，让 Web 在装配业务模块前决定登录与受限入口；不泄露 IdP 配置。

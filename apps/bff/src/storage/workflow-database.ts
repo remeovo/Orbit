@@ -25,7 +25,7 @@ export type WorkflowDatabaseOptions = {
   requireTenantContext?: boolean;
 };
 
-const latestMigrationVersion = 25;
+const latestMigrationVersion = 26;
 
 function readPragmaValue(row: unknown, key: string): string {
   if (!row || typeof row !== "object") return "";
@@ -148,6 +148,7 @@ export class WorkflowDatabase implements OnModuleDestroy {
         "select issuer,subject,session_id,space_id from agent_space_conversations limit 0",
         "select issuer,space_id,subject,role from agent_space_members limit 0",
         "select issuer,space_id,version_id,name,version from agent_space_agents limit 0",
+        "select issuer,tenant_id,space_id,version_id from agent_space_workflows limit 0",
         "select issuer,space_id,id,subject,version_id,inputs,request_hash,status,output_id,delete_id,error,created_at,session_id,turn_id,requires_runner from agent_space_runs limit 0",
         "select issuer,space_id,id,name,csv,trashed,run_id,changed_by from agent_space_files limit 0",
       ];
@@ -543,6 +544,17 @@ export class WorkflowDatabase implements OnModuleDestroy {
     if (current.version < 25) database.transaction(() => {
       database.exec("alter table agent_space_runs add column requires_runner integer not null default 0 check (requires_runner in (0,1))");
       database.prepare("insert into schema_migrations values (?,?)").run(25, Date.now());
+    }).immediate();
+    if (current.version < 26) database.transaction(() => {
+      database.exec(`create unique index agent_spaces_tenant_key on agent_spaces(issuer,organization_id,id);
+        create index workflow_versions_catalog on workflow_versions(issuer,tenant_id,created_at desc,id desc);
+        create table agent_space_workflows (
+          issuer text not null, tenant_id text not null, space_id text not null, version_id text not null,
+          primary key (issuer,tenant_id,space_id,version_id),
+          foreign key (issuer,tenant_id,space_id) references agent_spaces(issuer,organization_id,id),
+          foreign key (issuer,tenant_id,version_id) references workflow_versions(issuer,tenant_id,id)
+        );`);
+      database.prepare("insert into schema_migrations values (?,?)").run(26, Date.now());
     }).immediate();
     const after = database.prepare("select coalesce(max(version), 0) as version from schema_migrations").get() as { version: number };
     if (after.version !== latestMigrationVersion) throw new WorkflowStorageError(`不支持的 Workflow 数据库迁移版本：${after.version}。`);

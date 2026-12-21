@@ -39,11 +39,14 @@ function workbenchRoute(route: string, scope: "personal" | "organization") {
     || new RegExp(`^POST ${root}/[^/%]+/(messages|turns/[^/%]+/cancel)$`).test(route);
 }
 
-function organizationSpaceRoute(route: string, execution: boolean) {
+function organizationSpaceRoute(route: string, csv: boolean, workflows: boolean) {
   if (/^(GET|POST) \/api\/organization-agent-spaces$/.test(route)
     || /^GET \/api\/organization-agent-spaces\/[^/%]+$/.test(route)
     || /^POST \/api\/organization-agent-spaces\/[^/%]+\/members$/.test(route)) return true;
-  return execution && (workbenchRoute(route, "organization")
+  if (workflows && (/^GET \/api\/organization-agent-spaces\/[^/%]+\/(?:workflows|available-workflow-versions)$/.test(route)
+    || /^POST \/api\/organization-agent-spaces\/[^/%]+\/workflows$/.test(route)
+    || /^DELETE \/api\/organization-agent-spaces\/[^/%]+\/workflows\/[^/%]+$/.test(route))) return true;
+  return csv && (workbenchRoute(route, "organization")
     || /^GET \/api\/organization-agent-spaces\/[^/%]+\/(?:workbench|available-versions|files\/[^/%]+)$/.test(route)
     || /^POST \/api\/organization-agent-spaces\/[^/%]+\/(?:agents|files|files\/[^/%]+\/restore|runs\/[^/%]+\/decision)$/.test(route)
     || /^DELETE \/api\/organization-agent-spaces\/[^/%]+\/agents\/[^/%]+$/.test(route));
@@ -132,7 +135,7 @@ export function createIdentityHttp(config: Extract<IdentityConfig, { mode: "saas
         || /^POST \/api\/agent-spaces\/[^/%]+\/(?:members|agents|files|runs|files\/[^/%]+\/restore|runs\/[^/%]+\/decision)$/.test(route)
         || workbenchRoute(route, "personal")
         || /^DELETE \/api\/agent-spaces\/[^/%]+\/agents\/[^/%]+$/.test(route)
-      : (config.organizationSpaceAccess === "restricted" && organizationSpaceRoute(route, config.modelAccess === "restricted"))
+      : (config.organizationSpaceAccess === "restricted" && organizationSpaceRoute(route, config.modelAccess === "restricted", config.workflowAccess === "restricted"))
         || isAllowedSaasRoute(req.method, url.pathname, config.workflowAccess === "restricted", config.modelAccess === "restricted", config.chatAccess === "restricted", config.skillAccess === "restricted");
     if (!allowed) {
       writeJson(res, 403, errorPayload("SAAS_CAPABILITY_NOT_ISOLATED", "This capability is unavailable in shared SaaS mode"));

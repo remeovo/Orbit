@@ -10,12 +10,13 @@ import { createBffHttpServer } from "../../src/server.js";
 import { createKeycloakFixture } from "../helpers/keycloak-fixture.js";
 import { createStaticWebFixture } from "../helpers/static-web-fixture.mjs";
 import { cleanupFixture, listenHttp } from "../helpers/workflow-http-fixture.js";
+import { createTestDraft } from "../unit/workflows/test-fixtures.js";
 
 const configPath = process.env.ORBIT_KEYCLOAK_FIXTURE_PATH;
 const path = "/api/organization-agent-spaces";
 const close = (server: Server) => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); });
 
-it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== "1")("真实 Keycloak 和 Chrome：组织空间创建、切换与两级撤权", async () => {
+it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== "1")("真实 Keycloak 和 Chrome：组织空间创建、Workflow 绑定、切换与两级撤权", async () => {
   const cleanup: Array<() => Promise<unknown>> = [];
   try {
     const root = await mkdtemp(join(tmpdir(), "orbit-org-spaces-browser-"));
@@ -39,7 +40,7 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
       workflowDataRoot: join(root, "workflows"), skillDataRoot: join(root, "skills"),
       identity: { mode: "saas", baseURL, issuerBaseURL: keycloak.issuer, jwksURL: `${keycloak.issuer}/protocol/openid-connect/certs`,
         clientID: keycloak.clientID, clientSecret: keycloak.clientSecret, sessionSecret: randomUUID().replaceAll("-", "").repeat(2),
-        sessionStorePath: join(root, "sessions.sqlite"), organizationSpaceAccess: "restricted" },
+        sessionStorePath: join(root, "sessions.sqlite"), organizationSpaceAccess: "restricted", workflowAccess: "restricted" },
     });
     cleanup.push(() => close(bff));
     backend = await listenHttp(bff);
@@ -58,6 +59,7 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
       if (!(await password.isVisible())) await submit.click();
       await password.fill(credentials.password);
       await submit.click();
+      await page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "组织空间", exact: true }).click();
       await page.getByRole("heading", { name: "组织空间", exact: true }).waitFor();
       const response = await page.request.get(`${baseURL}/api/auth/session`);
       expect(response.status()).toBe(200);
@@ -82,8 +84,34 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     await admin.page.getByRole("button", { name: "保存成员权限" }).click();
     const memberRow = admin.page.getByRole("listitem").filter({ hasText: member.subject });
     await memberRow.getByText(/编辑者/).waitFor();
+
+    const draft = { ...createTestDraft("monthly-sales"), name: "销售月报" };
+    const workflowURL = `${baseURL}/api/workflows`;
+    const setup = (url: string, data: object) => admin.page.request.post(url, { data, headers: { Origin: baseURL } });
+    const saved = await setup(workflowURL, { draft });
+    expect(saved.status(), await saved.text()).toBe(201);
+    const published = await setup(`${workflowURL}/${draft.id}/publish`, { expectedRevision: 0 });
+    expect(published.status(), await published.text()).toBe(201);
+    const workflows = admin.page.getByRole("region", { name: "空间 Workflow" });
+    await workflows.getByRole("button", { name: "刷新 Workflow" }).click();
+    await workflows.getByRole("button", { name: "已发布 Workflow", exact: true }).click();
+    await admin.page.getByRole("option", { name: "销售月报 · v1", exact: true }).click();
+    await workflows.getByRole("button", { name: "加入 Workflow", exact: true }).click();
+    const bound = workflows.getByRole("listitem").filter({ hasText: "销售月报 · v1" });
+    await bound.waitFor();
     await member.page.getByRole("button", { name: "刷新空间" }).click();
     await member.page.getByText("你的空间角色为编辑者。", { exact: true }).waitFor();
+    const memberWorkflows = member.page.getByRole("region", { name: "空间 Workflow" });
+    await memberWorkflows.getByText("销售月报 · v1", { exact: true }).waitFor();
+    expect(await memberWorkflows.getByRole("button", { name: "加入 Workflow", exact: true }).count()).toBe(0);
+    const [removed] = await Promise.all([
+      admin.page.waitForResponse(response => response.url().startsWith(`${spaceURL}/workflows/`) && response.request().method() === "DELETE"),
+      bound.getByRole("button", { name: "移出 销售月报 · v1", exact: true }).click(),
+    ]);
+    expect(removed.status(), await removed.text()).toBe(200);
+    await bound.waitFor({ state: "hidden" });
+    await memberWorkflows.getByRole("button", { name: "刷新 Workflow" }).click();
+    await memberWorkflows.getByText("此空间暂无已绑定的 Workflow。", { exact: true }).waitFor();
     await memberRow.getByRole("button", { name: "编辑权限" }).click();
     await admin.page.getByLabel("空间角色").selectOption("viewer");
     await admin.page.getByRole("button", { name: "保存成员权限" }).click();
@@ -93,10 +121,12 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
 
     await admin.page.getByRole("button", { name: "当前组织", exact: true }).click();
     await admin.page.getByRole("option", { name: "beta", exact: true }).click();
+    await admin.page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "组织空间", exact: true }).click();
     await admin.page.getByRole("heading", { name: "暂无可访问的组织空间" }).waitFor();
     expect((await admin.page.request.get(spaceURL)).status()).toBe(404);
     await admin.page.getByRole("button", { name: "当前组织", exact: true }).click();
     await admin.page.getByRole("option", { name: "alpha", exact: true }).click();
+    await admin.page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "组织空间", exact: true }).click();
     await memberRow.getByRole("button", { name: "移除" }).click();
     await memberRow.waitFor({ state: "hidden" });
     await member.page.getByRole("button", { name: "刷新详情" }).click();

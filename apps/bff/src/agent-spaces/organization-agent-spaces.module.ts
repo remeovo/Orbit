@@ -1,3 +1,5 @@
+import { OrganizationSpaceWorkflowsController } from "./organization-space-workflows.controller.js";
+import { OrganizationSpaceWorkflows } from "./organization-space-workflows.service.js";
 import { Module, type DynamicModule } from "@nestjs/common";
 import { OrganizationAuthorizationModule } from "../identity/organization-authorization.module.js";
 import { OrganizationAgentSpaceExecutionController } from "./organization-agent-space-execution.controller.js";
@@ -7,9 +9,10 @@ import { ORGANIZATION_SPACE_MEMBERSHIP, OrganizationAgentSpacesService, type Org
 /** Organization catalog requires product storage and the verified identity membership lookup. */
 @Module({})
 export class OrganizationAgentSpacesModule {
-  static register(database: DynamicModule, spaces: DynamicModule, membership: OrganizationSpaceMembership, execution: boolean): DynamicModule {
+  static register(database: DynamicModule, spaces: DynamicModule, membership: OrganizationSpaceMembership, features: { csv: boolean; workflows: boolean }): DynamicModule {
     return { module: OrganizationAgentSpacesModule, imports: [database, spaces, OrganizationAuthorizationModule.register(database)],
-      controllers: [OrganizationAgentSpacesController, ...(execution ? [OrganizationAgentSpaceExecutionController] : [])],
-      providers: [OrganizationAgentSpacesService, { provide: ORGANIZATION_SPACE_MEMBERSHIP, useValue: membership }] };
+      controllers: [OrganizationAgentSpacesController, ...(features.csv ? [OrganizationAgentSpaceExecutionController] : []),
+        ...(features.workflows ? [OrganizationSpaceWorkflowsController] : [])],
+      providers: [OrganizationAgentSpacesService, ...(features.workflows ? [OrganizationSpaceWorkflows] : []), { provide: ORGANIZATION_SPACE_MEMBERSHIP, useValue: membership }] };
   }
 }

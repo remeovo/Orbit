@@ -28,7 +28,7 @@ import { OrganizationSkillsModule } from "./skills/organization-skills.module.js
 import { OrganizationSessionsModule } from "./sessions/organization-sessions.module.js";
 
 /** BFF 进程启动配置，各领域仅接收自己需要的配置和共享资源。 */
-export type AppModuleOptions = AgentProxyOptions & LocalStoreOptions & SkillRegistryOptions & WorkflowsModuleOptions & { personalAccessEnabled?: boolean; modelCredentials?: OrganizationModelCredentials; organizationChatEnabled?: boolean; organizationSkillsEnabled?: boolean; organizationSpaceMembership?: OrganizationSpaceMembership; organizationWorkbenchSession?: OrganizationWorkbenchSession };
+export type AppModuleOptions = AgentProxyOptions & LocalStoreOptions & SkillRegistryOptions & WorkflowsModuleOptions & { personalAccessEnabled?: boolean; modelCredentials?: OrganizationModelCredentials; organizationChatEnabled?: boolean; organizationSkillsEnabled?: boolean; organizationSpaceMembership?: OrganizationSpaceMembership; organizationSpaceWorkflowsEnabled?: boolean; organizationWorkbenchSession?: OrganizationWorkbenchSession };
 
 /** 只装配业务模块和共享资源，不注册业务 controller 或 service。 */
 @Module({})
@@ -55,7 +55,8 @@ export class AppModule {
         ...(options.requireTenantContext ? [models] : []),
         ...(options.requireTenantContext ? [OrganizationSessionsModule.register({ database, versions, runtime, store, skills: organizationSkills, cleanupEnabled: options.organizationChatEnabled })] : []),
         ...(!options.requireTenantContext || options.personalAccessEnabled || options.organizationSpaceMembership ? [spaces] : []),
-        ...(options.requireTenantContext && options.organizationSpaceMembership ? [OrganizationAgentSpacesModule.register(database, spaces, options.organizationSpaceMembership, Boolean(options.organizationWorkbenchSession))] : []),
+        ...(options.requireTenantContext && options.organizationSpaceMembership ? [OrganizationAgentSpacesModule.register(database, spaces, options.organizationSpaceMembership,
+          { csv: Boolean(options.organizationWorkbenchSession), workflows: Boolean(options.organizationSpaceWorkflowsEnabled) })] : []),
         ...(!options.requireTenantContext ? [LocalSpaceConversationsModule.register(database, runtime)] : []),
         WorkspaceModule.register(store),
         SessionsModule.register(runtime),

@@ -9,7 +9,7 @@ export interface OrganizationOperationDetail {
   interruptId?: string;
   idempotencyKeyHash?: string;
   decision?: "approve" | "reject";
-  mutation?: "draft.create" | "draft.save" | "draft.delete" | "draft.import" | "draft.from-version" | "draft.from-template" | "template.save" | "template.delete" | "model.create" | "model.update" | "model.delete" | "model.restore" | "session.create" | "session.share" | "session.delete" | "session.message" | "session.compact" | "session.cancel" | "agent.create" | "agent.update" | "agent.publish" | "skill.upload" | "skill.publish" | "skill.disable" | "skill.restore" | "skill.withdraw" | "skill.reclaim" | "space.create" | "space.member.set" | "space.member.remove";
+  mutation?: "draft.create" | "draft.save" | "draft.delete" | "draft.import" | "draft.from-version" | "draft.from-template" | "template.save" | "template.delete" | "model.create" | "model.update" | "model.delete" | "model.restore" | "session.create" | "session.share" | "session.delete" | "session.message" | "session.compact" | "session.cancel" | "agent.create" | "agent.update" | "agent.publish" | "skill.upload" | "skill.publish" | "skill.disable" | "skill.restore" | "skill.withdraw" | "skill.reclaim" | "space.create" | "space.member.set" | "space.member.remove" | "space.workflow.bind" | "space.workflow.unbind";
 }
 
 type OperationResource = { type: "workflow" | "run" | "template" | "model-connection" | "session" | "agent" | "skill" | "agent-space"; id: string };

@@ -66,6 +66,8 @@ it("uses signed organization membership, isolates sources and applies space memb
   expect((await member(target)).status).toBe(200);
   expect((await member(`${target}/runs`, "POST", {})).status).toBe(403);
   expect((await admin(`${target}/workbench`)).status).toBe(403);
+  expect((await admin(`${target}/workflows`)).status).toBe(403);
+  expect((await admin(`${target}/available-workflow-versions`)).status).toBe(403);
   expect((await admin("/organization-workbench/sessions")).status).toBe(403);
   expect((await updateMember("member", null)).status).toBe(200);
   expect((await member(target)).status).toBe(404);

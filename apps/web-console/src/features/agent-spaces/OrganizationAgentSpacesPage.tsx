@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { AgentSpaceMember, AgentSpaceRole, BrowserIdentitySession, OrganizationAgentSpace, OrganizationAgentSpaceDetail } from "@orbit/runtime-contracts";
 import { ApiRequestError, jsonRequest, requestJson } from "../../api/client";
 import { useTenantTask } from "../tenant-skills/use-tenant-task";
+import { OrganizationSpaceWorkflows } from "./OrganizationSpaceWorkflows";
 import "./agent-spaces.css";
 
 const root = "/api/organization-agent-spaces";
@@ -9,7 +10,7 @@ const roleLabel: Record<AgentSpaceRole, string> = { owner: "管理员", viewer: 
 type IdentityProps = { session: BrowserIdentitySession; onSessionInvalid: () => void };
 
 /** Shows the current organization's authorized spaces and member controls. */
-export function OrganizationAgentSpacesPage({ session, onSessionInvalid, onChat }: IdentityProps & { onChat?: (spaceId: string) => void }) {
+export function OrganizationAgentSpacesPage({ session, onSessionInvalid, onChat, workflowEnabled }: IdentityProps & { onChat?: (spaceId: string) => void; workflowEnabled?: boolean }) {
   const { run, busy, error } = useTenantTask(onSessionInvalid);
   const [items, setItems] = useState<OrganizationAgentSpace[]>([]);
   const [selected, setSelected] = useState("");
@@ -52,7 +53,7 @@ export function OrganizationAgentSpacesPage({ session, onSessionInvalid, onChat 
     <div>
       {error ? <p role="alert" className="tenant-error">{error}</p> : null}
       {space && onChat ? <button type="button" onClick={() => onChat(space.id)}>在空间中新建对话</button> : null}
-      {space ? <OrganizationSpaceMembers key={space.id} id={space.id} session={session} onSessionInvalid={onSessionInvalid}
+      {space ? <OrganizationSpaceMembers key={space.id} id={space.id} session={session} onSessionInvalid={onSessionInvalid} workflowEnabled={workflowEnabled}
         onUnavailable={() => {
           setItems(current => current.filter(item => item.id !== space.id));
           setSelected(current => current === space.id ? "" : current);
@@ -62,7 +63,7 @@ export function OrganizationAgentSpacesPage({ session, onSessionInvalid, onChat 
   </main>;
 }
 
-function OrganizationSpaceMembers({ id, session, onSessionInvalid, onUnavailable }: IdentityProps & { id: string; onUnavailable: () => void }) {
+function OrganizationSpaceMembers({ id, session, onSessionInvalid, onUnavailable, workflowEnabled }: IdentityProps & { id: string; onUnavailable: () => void; workflowEnabled?: boolean }) {
   const { run, busy, error } = useTenantTask(onSessionInvalid);
   const [detail, setDetail] = useState<OrganizationAgentSpaceDetail>();
   const [member, setMember] = useState<AgentSpaceMember>({ subject: "", role: "viewer" });
@@ -107,5 +108,7 @@ function OrganizationSpaceMembers({ id, session, onSessionInvalid, onUnavailable
         </div>
       </li>)}</ul> : <p>暂无单独授权的成员。</p>}
     </section> : <section className="tenant-card"><p>你的空间角色为{roleLabel[detail.role]}。</p></section>}
+    {workflowEnabled && session.permissions.includes("workflow.read") ? <OrganizationSpaceWorkflows path={path} session={session}
+      onSessionInvalid={onSessionInvalid} canManage={detail.role === "owner"} /> : null}
   </>;
 }
