@@ -7,6 +7,10 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
 const exec = promisify(execFile);
+const spaceRun = process.argv.includes("--space-run");
+const browser = process.argv.includes("--browser");
+if (browser && !spaceRun) throw new Error("--browser requires --space-run");
+if (spaceRun && !process.env.ORBIT_AGENT_SPACE_TEST_IMAGE_ID) throw new Error("--space-run requires ORBIT_AGENT_SPACE_TEST_IMAGE_ID");
 const root = await mkdtemp(join(tmpdir(), "orbit-openbao-smoke-"));
 const name = `orbit-openbao-${randomBytes(6).toString("hex")}`;
 const token = randomBytes(32).toString("hex");
@@ -29,7 +33,6 @@ try {
   }
   const configPath = join(root, "fixture.json");
   await writeFile(configPath, JSON.stringify({ baseURL, token }), { mode: 0o600 });
-  const spaceRun = process.argv.includes("--space-run");
   const personal = spaceRun || process.argv.includes("--personal");
   if (!personal) {
     const result = await exec("pnpm", ["--filter", "agent-bff", "test", "test/live/openbao-model-connections.test.ts", "--maxWorkers=1", "--minWorkers=1"], {
@@ -38,7 +41,7 @@ try {
     process.stdout.write(result.stdout); process.stderr.write(result.stderr);
   }
   if (personal) {
-    const result = await exec("node", ["scripts/run-keycloak-smoke.mjs", "--personal"], {
+    const result = await exec("node", ["scripts/run-keycloak-smoke.mjs", "--personal", ...(browser ? ["--browser"] : [])], {
       env: { ...process.env, ORBIT_OPENBAO_FIXTURE_PATH: configPath, ORBIT_AGENT_SPACE_LIVE: spaceRun ? "1" : "" }, timeout: 300_000, maxBuffer: 2_097_152,
     });
     process.stdout.write(result.stdout); process.stderr.write(result.stderr);

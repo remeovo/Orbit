@@ -1,4 +1,3 @@
-import { verifyPersonalWorkbench } from "../helpers/personal-workbench-live.js";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,12 +12,16 @@ import { createTestHttpsProxy } from "../../../../scripts/test-https-proxy.mjs";
 import { createBffHttpServer, type BffServerOptions } from "../../src/server.js";
 import { OpenBaoModelCredentials } from "../../src/models/openbao-model-credentials.js";
 import { createKeycloakFixture } from "../helpers/keycloak-fixture.js";
+import { verifyPersonalWorkbenchBrowser } from "../helpers/personal-workbench-browser-live.js";
+import { verifyPersonalWorkbench } from "../helpers/personal-workbench-live.js";
+import { createStaticWebFixture } from "../helpers/static-web-fixture.mjs";
 import { startModelProvider } from "../../../agent-cli/test/fixtures/model-provider.js";
 import { cleanupFixture, listenHttp, startAgentProcess, stopAgent } from "../helpers/workflow-http-fixture.js";
 
 const keycloakPath = process.env.ORBIT_KEYCLOAK_FIXTURE_PATH;
 const baoPath = process.env.ORBIT_OPENBAO_FIXTURE_PATH;
 const runSpace = process.env.ORBIT_AGENT_SPACE_LIVE === "1";
+const runBrowser = runSpace && process.env.ORBIT_BROWSER_SMOKE === "1";
 
 function closeServer(server: Server) {
   server.closeAllConnections();
@@ -34,7 +37,14 @@ it.skipIf(!keycloakPath || !baoPath)(runSpace ? "个人空间：从真实 OIDC �
     const bao = JSON.parse(await readFile(baoPath!, "utf8"));
     expect(new URL(bao.baseURL).hostname).toBe("127.0.0.1");
     let backend: string | undefined;
-    const proxy: Server = await createTestHttpsProxy(tls.keyPath, tls.certPath, () => backend);
+    let webURL: string | undefined;
+    if (runBrowser) {
+      const web = createStaticWebFixture();
+      cleanup.push(() => closeServer(web));
+      webURL = await listenHttp(web);
+    }
+    const proxy: Server = await createTestHttpsProxy(tls.keyPath, tls.certPath, (path: string) =>
+      webURL && /^\/(studio(?:\?|$)|assets\/)/.test(path) ? webURL : backend);
     cleanup.push(() => closeServer(proxy));
     const baseURL = (await listenHttp(proxy)).replace("http:", "https:");
     const identity = await createKeycloakFixture(keycloakPath!, baseURL);
@@ -151,6 +161,11 @@ it.skipIf(!keycloakPath || !baoPath)(runSpace ? "个人空间：从真实 OIDC �
       expect(provider.requests.every(request => request.headers.authorization === "Bearer " + apiKey)).toBe(true);
       expect(provider.requests.every(request => !JSON.stringify(request.body).includes("East"))).toBe(true);
       await verifyPersonalWorkbench(owner, outsider, otherSession.user.subject, model.reference, version.id, restartBff, provider);
+      if (runBrowser) {
+        const previousCalls = provider.requests.length;
+        await verifyPersonalWorkbenchBrowser(baseURL, identity.browserCredentials("personal-owner"), version.id);
+        expect(provider.requests).toHaveLength(previousCalls + 2);
+      }
       expect(provider.requests.every(request => request.headers.authorization === "Bearer " + apiKey)).toBe(true);
       expect(provider.requests.every(request => !JSON.stringify(request.body).includes("East"))).toBe(true);
     }

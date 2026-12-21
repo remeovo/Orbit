@@ -29,7 +29,7 @@ flowchart LR
 | 3. 接入统一主会话 | 已通过本地验证 | 主会话支持可选的空间归属。目录、历史、归属操作统一读取主会话。验证旧数据与 SQLite 升级。 |
 | 4. 接通空间资料与单次运行 | 已通过本地验收 | 在空间内上传或选用 CSV，通过 Orbit 发起一次业务 Agent 运行，显示可追踪的状态与可下载的报表，并在另一条空间对话复用。 |
 | 5. 个人协作与综合验收 | 隔离环境回归和用户验收通过 | 验证个人身份、成员角色、撤权、删除与恢复、重复请求、取消与重启，以及本地到个人账号入口的完整链路。 |
-| 6. 目标环境与后续能力 | 对外前验收，扩展另排 | 在目标 Linux 验证 `runsc` 和真实模型供应商。组织空间和 Workflow 在个人空间闭环后推进。 |
+| 6. 目标环境与后续能力 | 待目标环境验收 | 在目标 Linux 验证 `runsc` 和真实模型供应商。组织空间和 Workflow 在个人空间闭环后推进。 |
 
 ## 阶段 3 · 接入统一主会话
 
@@ -58,6 +58,27 @@ flowchart LR
 
 - **目标环境验收。** 按已有决定，开发阶段以本地验收交付。在对外开放前，使用目标 Linux 的 `runsc`、目标 IdP、OpenBao 和真实模型供应商跑一次浏览器闭环。验证容器网络限制、资源上限、异常退出和残留容器回收。
 - **组织空间与 Workflow。** 个人空间闭环后，加入组织归属、创建权限和成员生命周期。允许 Owner 将已发布的 Workflow 加入空间，沿用固定版本、文件授权与产物溯源。
+
+### 部署前复验
+
+在目标 Linux 的预发布 Docker 上运行以下命令。将示例镜像标签换成预发布实际使用的 CSV 镜像标签。Chrome 可通过 `ORBIT_BROWSER_EXECUTABLE` 指定，也可使用 Playwright 已安装的 Chromium。命令会启动隔离 Keycloak、OpenBao 和测试模型供应商，并使用临时数据库。
+
+```bash
+pnpm build
+export ORBIT_AGENT_SPACE_OCI_RUNTIME=runsc
+export ORBIT_AGENT_SPACE_TEST_IMAGE_ID="$(docker image inspect orbit-agent-space-csv:staging --format '{{.Id}}')"
+pnpm --filter agent-runtime test test/smoke/agent-space-sandbox.test.ts
+pnpm exec node scripts/run-openbao-smoke.mjs --space-run --browser
+```
+
+- 容器 smoke 检查无外网路由、只读根目录和非特权用户，并读取 Docker 返回的 CPU、内存、交换空间和进程数上限。等待容器实际运行后分别中止调用和强制结束容器，验证两次均完成回收。启动恢复用例验证当前部署的残留容器被回收，其他部署的容器仍运行。 [容器 smoke](../apps/agent-cli/test/smoke/agent-space-sandbox.test.ts)
+- Chrome 用例从真实 Keycloak 登录开始，在个人空间绑定固定版本、上传两期 CSV、下载一期报表、刷新恢复历史，并在另一条对话中复用一期报表。时序用例继续验证运行中撤权、解绑、回收输入、取消与重启。 [浏览器与时序验收](../apps/bff/test/live/agent-space-personal.test.ts)
+
+本机 Docker Desktop 使用 `runc` 已通过容器 smoke 和 Chrome 闭环，目标 Linux 的 `runsc` 结果待补。
+
+### 目标服务验收
+
+在预发布 `/studio` 使用目标 IdP 的个人测试账号登录。通过「模型连接」配置预发布供应商凭据，通过「Agent 配置」发布固定版本。用两份合成 CSV 在个人空间验证上期汇总 `East,30`，再在另一条对话带入上期报表并验证环比 `East,33,30,10.00`。核对目标 OpenBao 的凭据读写与供应商调用记录，记录部署版本、镜像 ID、Docker 运行时、运行结果和失败回收结果。
 
 ## 本地复验入口
 

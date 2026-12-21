@@ -22,7 +22,7 @@ it.skipIf(!image)("从主会话用固定 Agent 运行 CSV、复用报表、审�
   try {
     const config = join(root, "models.json");
     await writeFile(config, JSON.stringify({ providers: { qa: { provider: "openai-compatible", baseUrl: provider.baseUrl } }, models: { "qa-csv": { provider: "qa", modelId: "test" } } }));
-    qa = await createBuilderLiveHttp(root, 0, { MODEL_CONFIG_FILE: config, MODEL_CODING: "", ORBIT_AGENT_SPACE_IMAGE_ID: image, ORBIT_AGENT_SPACE_OCI_RUNTIME: "runc" });
+    qa = await createBuilderLiveHttp(root, 0, { MODEL_CONFIG_FILE: config, MODEL_CODING: "", ORBIT_AGENT_SPACE_IMAGE_ID: image, ORBIT_AGENT_SPACE_OCI_RUNTIME: process.env.ORBIT_AGENT_SPACE_OCI_RUNTIME ?? "runc" });
     const { api, baseUrl } = qa;
     const sales = await api<AgentSpace>("/api/local-agent-spaces", { name: "销售运营" });
     const other = await api<AgentSpace>("/api/local-agent-spaces", { name: "其他空间" });
