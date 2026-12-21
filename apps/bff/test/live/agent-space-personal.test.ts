@@ -1,3 +1,4 @@
+import { verifyPersonalWorkbench } from "../helpers/personal-workbench-live.js";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -66,6 +67,7 @@ it.skipIf(!keycloakPath || !baoPath)(runSpace ? "个人空间：从真实 OIDC �
     const serviceToken = randomUUID().replaceAll("-", "");
     const provider = runSpace ? await startModelProvider({ textOnly: true, text: body => {
       const prompt = JSON.stringify(body);
+      if (prompt.includes("个人普通对话")) return "这是一条个人回复";
       if (prompt.includes("删除当前输入")) return JSON.stringify({ operation: "delete", index: 0 });
       if (prompt.includes("环比本期与历史")) {
         return JSON.stringify({ operation: "compare", group: "region", measure: "sales", previousGroup: "group", previousMeasure: "total" });
@@ -148,9 +150,12 @@ it.skipIf(!keycloakPath || !baoPath)(runSpace ? "个人空间：从真实 OIDC �
       expect(provider.requests).toHaveLength(5);
       expect(provider.requests.every(request => request.headers.authorization === "Bearer " + apiKey)).toBe(true);
       expect(provider.requests.every(request => !JSON.stringify(request.body).includes("East"))).toBe(true);
+      await verifyPersonalWorkbench(owner, outsider, otherSession.user.subject, model.reference, version.id, restartBff, provider);
+      expect(provider.requests.every(request => request.headers.authorization === "Bearer " + apiKey)).toBe(true);
+      expect(provider.requests.every(request => !JSON.stringify(request.body).includes("East"))).toBe(true);
     }
   } finally { await cleanupFixture(cleanup); }
-}, 75_000);
+}, 150_000);
 
 type AccountRequest = (path: string, method?: string, body?: unknown) => Promise<Response>;
 

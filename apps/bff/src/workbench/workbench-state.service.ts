@@ -264,16 +264,12 @@ export class WorkbenchStateService implements OnModuleInit {
   }
   /** 仅 BFF 启动时执行；活动模型请求无法自动续跑，重放事件不重新调度。 */
   recoverInterrupted() {
-    return this.repository.transaction(() => {
-      const candidates = this.repository.interruptedCandidates();
-      for (const turn of candidates) {
-        const session = this.repository.session(turn.sessionId, true);
-        const next: WorkbenchTurn = { ...turn, status: "interrupted", finishedAt: Date.now(), error: { code: "WORKBENCH_INTERRUPTED", message: "服务重启，本轮中断；已产生资源保留，继续前请核对。" } };
-        this.repository.saveTurn(next); this.repository.append(session.id, { type: "turn.updated", turn: next });
-        this.stopTasks(session.id, turn.id, "interrupted"); this.touch(session);
-      }
-      return candidates.length;
-    });
+    return this.repository.transaction(() => this.repository.recoverInterrupted(turn => {
+      const session = this.repository.session(turn.sessionId, true);
+      const next: WorkbenchTurn = { ...turn, status: "interrupted", finishedAt: Date.now(), error: { code: "WORKBENCH_INTERRUPTED", message: "服务重启，本轮中断；已产生资源保留，继续前请核对。" } };
+      this.repository.saveTurn(next); this.repository.append(session.id, { type: "turn.updated", turn: next });
+      this.stopTasks(session.id, turn.id, "interrupted"); this.touch(session);
+    }));
   }
   private resource(id: string, turnId: string, resource: WorkbenchResource) {
     const existing = this.repository.resources(id), previous = existing.find(item => item.id === resource.id && item.type === resource.type);

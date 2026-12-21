@@ -1,3 +1,4 @@
+import { invalidateUnauthorizedSpaceRuns } from "./agent-space-run-invalidation.js";
 import { Inject, Injectable } from "@nestjs/common";
 import type { AgentSpace, AgentSpaceBinding, AgentSpaceMember } from "@orbit/runtime-contracts";
 import { runWithTenant } from "../identity/tenant-context.js";
@@ -41,7 +42,7 @@ export class AgentSpacesService {
     const agents = db.prepare("select version_id as versionId,name,version from agent_space_agents where issuer=? and space_id=? order by name,version")
       .all(actor.issuer, id) as AgentSpaceBinding[];
     const files = this.files.list({ ...space, actor, owner: _owner }).filter(file => !file.trashed || space.role === "owner");
-    return { ...space, members, agents, files, runs: this.runs.list(actor.issuer, id) };
+    return { ...space, members, agents, files, runs: this.runs.list(actor.issuer, id, actor.subject) };
   }
 
   member(id: string, input: Record<string, unknown>) {
@@ -52,12 +53,15 @@ export class AgentSpacesService {
       throw new AgentSpaceError(400, "SPACE_MEMBER_INVALID", "请选择有效的成员角色。");
     }
     const db = this.storage.database;
-    if (role === null) db.prepare("delete from agent_space_members where issuer=? and space_id=? and subject=?").run(actor.issuer, id, subject);
-    else db.transaction(() => {
-      const count = db.prepare("select count(*) from agent_space_members where issuer=? and space_id=? and subject<>?").pluck().get(actor.issuer, id, subject) as number;
-      if (count >= 20) throw new AgentSpaceError(429, "SPACE_MEMBER_LIMIT", "空间成员已达 20 人。");
-      db.prepare("insert into agent_space_members values (?,?,?,?) on conflict (issuer,space_id,subject) do update set role=excluded.role")
-        .run(actor.issuer, id, subject, role);
+    db.transaction(() => {
+      if (role === null) db.prepare("delete from agent_space_members where issuer=? and space_id=? and subject=?").run(actor.issuer, id, subject);
+      else {
+        const count = db.prepare("select count(*) from agent_space_members where issuer=? and space_id=? and subject<>?").pluck().get(actor.issuer, id, subject) as number;
+        if (count >= 20) throw new AgentSpaceError(429, "SPACE_MEMBER_LIMIT", "空间成员已达 20 人。");
+        db.prepare("insert into agent_space_members values (?,?,?,?) on conflict (issuer,space_id,subject) do update set role=excluded.role")
+          .run(actor.issuer, id, subject, role);
+      }
+      invalidateUnauthorizedSpaceRuns(db, actor.issuer, id);
     }).immediate();
     return { subject, role };
   }
@@ -85,7 +89,11 @@ export class AgentSpacesService {
 
   unbind(id: string, versionId: string) {
     const { actor } = this.access.require(id, "manage");
-    this.storage.database.prepare("delete from agent_space_agents where issuer=? and space_id=? and version_id=?").run(actor.issuer, id, versionId);
+    const db = this.storage.database;
+    db.transaction(() => {
+      db.prepare("delete from agent_space_agents where issuer=? and space_id=? and version_id=?").run(actor.issuer, id, versionId);
+      invalidateUnauthorizedSpaceRuns(db, actor.issuer, id);
+    }).immediate();
     return { versionId };
   }
 }

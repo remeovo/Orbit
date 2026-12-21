@@ -46,6 +46,16 @@ export type WorkbenchEvent = { sessionId: string; sequence: number; at: number }
   | { type: "operation.updated"; operation: WorkbenchOperation }
 );
 /** 请求显式携带客户端稳定回合 ID 和当前修订，重复请求不重新执行。 */
+/** 没有个人模型连接时仍可使用空间固定版本运行文件任务。 */
+export const PERSONAL_WORKBENCH_FILE_MODEL = "space-csv";
+
+/** BFF 向个人无工具模型执行入口提交的有限对话上下文。 */
+export type PersonalWorkbenchTextInput = {
+  runId: string;
+  reference: string;
+  messages: { role: "user" | "assistant"; content: string }[];
+};
+
 export type WorkbenchMessageInput = { turnId: string; revision: number; message: string; spaceRun?: AgentSpaceRunSelection };
 /** 创建主会话不调用模型，模型是否可运行仍由 Runtime 执行前检查。 */
 export type WorkbenchCreateInput = { modelId: string; title: string; workspaceId?: string | null };

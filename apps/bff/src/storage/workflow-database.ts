@@ -25,7 +25,7 @@ export type WorkflowDatabaseOptions = {
   requireTenantContext?: boolean;
 };
 
-const latestMigrationVersion = 22;
+const latestMigrationVersion = 23;
 
 function readPragmaValue(row: unknown, key: string): string {
   if (!row || typeof row !== "object") return "";
@@ -139,7 +139,7 @@ export class WorkflowDatabase implements OnModuleDestroy {
         "select issuer,tenant_id,reference,skill_id,version,package_sha256,package_json,bytes,published_at,state,revision from organization_skill_versions limit 0",
         "select id,actor,action,reference,package_sha256,before_state,after_state,revision,created_at from platform_skill_audit limit 0",
         "select issuer, tenant_id, operation_id, subject, action, resource_type, resource_id, phase, detail_json, created_at from organization_audit_events limit 0",
-        "select id,revision,lifecycle,content_json,created_at,updated_at from workbench_sessions limit 0",
+        "select id,tenant_id,revision,lifecycle,content_json,created_at,updated_at from workbench_sessions limit 0",
         "select session_id,id,ordinal,content_json from workbench_turns limit 0",
         "select session_id,id,turn_id,content_json from workbench_tasks limit 0",
         "select session_id,sequence,content_json from workbench_events limit 0",
@@ -528,6 +528,11 @@ export class WorkflowDatabase implements OnModuleDestroy {
         alter table agent_space_runs add column turn_id text;
         create unique index agent_space_runs_turn on agent_space_runs(session_id,turn_id) where session_id is not null;`);
       database.prepare("insert into schema_migrations values (?,?)").run(22, Date.now());
+    }).immediate();
+    if (current.version < 23) database.transaction(() => {
+      database.exec(`alter table workbench_sessions add column tenant_id text not null default '';
+        create index workbench_sessions_tenant_page on workbench_sessions(tenant_id,lifecycle,updated_at desc,id desc);`);
+      database.prepare("insert into schema_migrations values (?,?)").run(23, Date.now());
     }).immediate();
     const after = database.prepare("select coalesce(max(version), 0) as version from schema_migrations").get() as { version: number };
     if (after.version !== latestMigrationVersion) throw new WorkflowStorageError(`不支持的 Workflow 数据库迁移版本：${after.version}。`);

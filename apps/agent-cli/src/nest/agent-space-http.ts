@@ -3,11 +3,12 @@ import type { AgentSpaceExecutionService } from "../services/agent-space/agent-s
 
 /** 仅由先完成服务鉴权和个人上下文校验的内部路由调用。 */
 export function mountAgentSpaceHttp(app: Express, execution: AgentSpaceExecutionService) {
-  app.post("/agent-space/run", async (req, res) => {
+  app.post(["/agent-space/run", "/agent-space/chat"], async (req, res) => {
     const controller = new AbortController();
     res.once("close", () => controller.abort());
     try {
-      const data = await execution.run(req.body, controller.signal);
+      const data = await (req.path === "/agent-space/chat"
+        ? execution.chat(req.body, controller.signal) : execution.run(req.body, controller.signal));
       if (!res.destroyed) res.json({ data });
     } catch (error) {
       const modelCode = error && typeof error === "object" && "code" in error ? error.code : undefined;

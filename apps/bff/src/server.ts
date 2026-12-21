@@ -1,3 +1,4 @@
+import { PersonalWorkbench } from "./workbench/personal-workbench.service.js";
 import { WorkbenchExecution } from "./workbench/workbench-execution.service.js";
 import { WorkbenchOperations } from "./workbench/workbench-operations.service.js";
 import { localBuilderBoundary } from "./agent-builder/local-builder-boundary.js";
@@ -90,6 +91,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
       void (async () => {
         // 已接收的主回合和工具副作用先收敛，再让 Nest 关闭共享存储。
         if (!saas) { await app.get(WorkbenchExecution).onModuleDestroy(); await app.get(WorkbenchOperations).drain(); }
+        if (identityConfig.mode === "saas" && identityConfig.personalAccess === "restricted") await app.get(PersonalWorkbench).shutdown();
         await app.close();
       })().catch((error: unknown) => console.error("BFF shutdown failed", error)).finally(() => { saas?.store.close(); traffic?.close(); });
     });

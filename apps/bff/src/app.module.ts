@@ -1,3 +1,4 @@
+import { PersonalWorkbenchModule } from "./workbench/personal-workbench.module.js";
 import { LocalSpaceConversationsModule } from "./agent-spaces/local-space-conversations.module.js";
 import { AgentSpacesModule } from "./agent-spaces/agent-spaces.module.js";
 import { WorkbenchModule } from "./workbench/workbench.module.js";
@@ -40,6 +41,7 @@ export class AppModule {
     const runs = WorkflowRunsModule.register({ runtime, database, versions, workflows });
     const agents = AgentsModule.register({ store, database, versions, skills, runs, runtime });
     const spaces = AgentSpacesModule.register(database, versions, runtime);
+    const models = OrganizationModelConnectionsModule.register(database, options.modelCredentials);
     const builder = AgentBuilderModule.register([store, agents, skills, runtime, workflows, runs]);
     return {
       module: AppModule,
@@ -47,7 +49,7 @@ export class AppModule {
         ...(options.requireTenantContext ? [IdentityModule] : []),
         runtime,
         ModelsModule.register(runtime),
-        ...(options.requireTenantContext ? [OrganizationModelConnectionsModule.register(database, options.modelCredentials)] : []),
+        ...(options.requireTenantContext ? [models] : []),
         ...(options.requireTenantContext ? [OrganizationSessionsModule.register({ database, versions, runtime, store, skills: organizationSkills, cleanupEnabled: options.organizationChatEnabled })] : []),
         ...(!options.requireTenantContext || options.personalAccessEnabled ? [spaces] : []),
         ...(!options.requireTenantContext ? [LocalSpaceConversationsModule.register(database, runtime)] : []),
@@ -58,6 +60,7 @@ export class AppModule {
         runs,
         agents,
         builder,
+        ...(options.requireTenantContext && options.personalAccessEnabled ? [PersonalWorkbenchModule.register(database, spaces, models, runtime)] : []),
         ...(!options.requireTenantContext ? [WorkbenchModule.register(database, runtime, agents, runs, builder, workflows, skills, store, spaces, options)] : []),
       ],
     };

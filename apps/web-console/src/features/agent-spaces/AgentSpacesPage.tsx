@@ -8,7 +8,7 @@ import "./agent-spaces.css";
 const root = "/api/agent-spaces";
 
 /** 列出自己的空间和获准访问的空间，切换时重新读取当前权限。 */
-export function AgentSpacesPage({ session, onSessionInvalid }: { session: BrowserIdentitySession; onSessionInvalid: () => void }) {
+export function AgentSpacesPage({ session, onSessionInvalid, onChat }: { session: BrowserIdentitySession; onSessionInvalid: () => void; onChat: (spaceId: string) => void }) {
   const { run, error, busy } = useTenantTask(onSessionInvalid);
   const [items, setItems] = useState<AgentSpace[]>([]);
   const [selected, setSelected] = useState("");
@@ -47,7 +47,8 @@ export function AgentSpacesPage({ session, onSessionInvalid }: { session: Browse
       <small>我的账号 ID <code>{session.user.subject}</code></small>
     </aside>
     <div>{error ? <p role="alert" className="tenant-error">{error}</p> : null}
-      {selected ? <AgentSpaceDetailPanel key={selected} id={selected} session={session} onSessionInvalid={onSessionInvalid} onSpaceChange={updateSpace} />
+      {selected ? <><button onClick={() => onChat(selected)}>在空间中新建对话</button>
+        <AgentSpaceDetailPanel key={selected} id={selected} session={session} onSessionInvalid={onSessionInvalid} onSpaceChange={updateSpace} /></>
         : <section className="tenant-card"><h2>创建一个空间</h2><p>集中管理 Agent、CSV 和每次运行的产物。</p></section>}
     </div>
   </main>;

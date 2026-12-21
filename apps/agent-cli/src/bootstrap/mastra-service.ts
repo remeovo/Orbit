@@ -55,8 +55,8 @@ export async function createMastraAgentService(
   }
   let agentSpace: AgentSpaceExecutionService | undefined;
   const image = process.env.ORBIT_AGENT_SPACE_IMAGE_ID;
-  if (image) {
-    const localModels: OrganizationTextGenerator | undefined = options.localSpace ? {
+  if (image || organizationModels?.generateText) {
+    const localModels: OrganizationTextGenerator | undefined = image && options.localSpace ? {
       async generateText(input) {
         const { model, providerOptions } = await resolveMastraModel(input.reference, modelCatalog);
         const agent = new Agent({ id: input.runId, name: "Workspace CSV", instructions: input.instructions ?? "", model, tools: {}, maxRetries: 0 });
@@ -66,7 +66,7 @@ export async function createMastraAgentService(
     } : undefined;
     if (!localModels && !organizationModels?.generateText) throw new Error("Agent space requires organization model runtime");
     agentSpace = new AgentSpaceExecutionService(organizationModels?.generateText ? { generateText: input => organizationModels.generateText!(input) } : undefined,
-      new CsvSandbox(image, process.env.ORBIT_AGENT_SPACE_OCI_RUNTIME ?? "runsc", shared.paths.root), localModels);
+      image ? new CsvSandbox(image, process.env.ORBIT_AGENT_SPACE_OCI_RUNTIME ?? "runsc", shared.paths.root) : undefined, localModels);
     await agentSpace.recover();
   }
   const productTools = new ToolServiceExecutionPort(deps.toolService, memory);

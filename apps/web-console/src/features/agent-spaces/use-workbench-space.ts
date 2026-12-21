@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import type { AgentSpaceBinding, AgentSpaceDetail, AgentSpaceFile } from "@orbit/runtime-contracts";
-import { jsonRequest, requestJson } from "../../api/client";
+import { browserOrganizationContext, type AgentSpaceBinding, type AgentSpaceDetail, type AgentSpaceFile, type BrowserIdentitySession } from "@orbit/runtime-contracts";
+import { ApiRequestError, jsonRequest, requestJson } from "../../api/client";
 import { getErrorMessage } from "../../lib/errors/error-factory";
 
 type Selection = { versionId?: string; inputIds: string[] };
 
 /** Loads the current space and keeps explicit file authorization scoped to each draft or conversation. */
-export function useWorkbenchSpace(workspaceId: string | undefined, sessionId: string | undefined, running: boolean) {
+export function useWorkbenchSpace(workspaceId: string | undefined, sessionId: string | undefined, running: boolean, identity?: BrowserIdentitySession) {
   const path = workspaceId ? `/api/agent-spaces/${encodeURIComponent(workspaceId)}` : "";
   const scope = `${path}:${sessionId ?? "draft"}`;
   const [loaded, setLoaded] = useState<{ path: string; detail: AgentSpaceDetail }>();
@@ -29,26 +29,32 @@ export function useWorkbenchSpace(workspaceId: string | undefined, sessionId: st
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const { data } = await requestJson<{ data: AgentSpaceDetail }>(path, { signal: controller.signal });
+        const { data } = await requestJson<{ data: AgentSpaceDetail }>(path, { signal: controller.signal }, identity);
         if (controller.signal.aborted) return;
         setLoaded({ path, detail: data });
         if (running || data.runs.some(run => run.status === "running")) timer = setTimeout(() => void load(), 750);
       } catch (cause) {
-        if (!controller.signal.aborted) setFailure({ path, message: getErrorMessage(cause) });
+        if (!controller.signal.aborted) {
+          if (identity && cause instanceof ApiRequestError && [401, 403, 404, 409].includes(cause.status)) {
+            setLoaded(undefined);
+            setVersions(undefined);
+          }
+          setFailure({ path, message: getErrorMessage(cause) });
+        }
       }
     }
     void load();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [path, running, refresh]);
+  }, [path, running, refresh, identity]);
 
   useEffect(() => {
-    if (!path) return;
+    if (!path || (identity && detail?.role !== "owner")) return;
     const controller = new AbortController();
-    void requestJson<{ data: AgentSpaceBinding[] }>(`${path}/available-versions`, { signal: controller.signal })
+    void requestJson<{ data: AgentSpaceBinding[] }>(`${path}/available-versions`, { signal: controller.signal }, identity)
       .then(({ data }) => { if (!controller.signal.aborted) setVersions({ path, items: data }); })
       .catch(cause => { if (!controller.signal.aborted) setFailure({ path, message: getErrorMessage(cause) }); });
     return () => controller.abort();
-  }, [path, refresh]);
+  }, [path, refresh, identity, detail?.role]);
 
   function updateSelection(update: (current: Selection) => Selection) {
     setSelections(previous => ({ ...previous, [scope]: update(previous[scope] ?? { inputIds: [] }) }));
@@ -67,7 +73,9 @@ export function useWorkbenchSpace(workspaceId: string | undefined, sessionId: st
   }
 
   return {
-    path, detail, files, version, available, selection, saving: Boolean(path) && saving === path, error: failure?.path === path ? failure.message : "",
+    path, detail, files, version, available: identity && detail?.role !== "owner" ? [] : available, selection,
+    download: (id: string) => `${path}/files/${encodeURIComponent(id)}${identity ? `?${new URLSearchParams({ organizationContext: browserOrganizationContext(identity) })}` : ""}`,
+    saving: Boolean(path) && saving === path, error: failure?.path === path ? failure.message : "",
     reload: () => { setFailure(undefined); setRefresh(value => value + 1); },
     setVersion: (versionId: string) => updateSelection(current => ({ ...current, versionId })),
     toggleFile: (id: string) => updateSelection(current => ({ ...current, inputIds: current.inputIds.includes(id)
@@ -86,15 +94,15 @@ export function useWorkbenchSpace(workspaceId: string | undefined, sessionId: st
       let csv: string;
       try { csv = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); }
       catch { throw new Error("无法读取文件。请将表格保存为 UTF-8 CSV 后重试。"); }
-      const { data } = await requestJson<{ data: AgentSpaceFile }>(`${path}/files`, jsonRequest("POST", { name: file.name, csv }));
+      const { data } = await requestJson<{ data: AgentSpaceFile }>(`${path}/files`, jsonRequest("POST", { name: file.name, csv }), identity);
       // 自动带入第一份表，后续表由用户明确加入，以保留输入顺序。
-      updateSelection(current => current.inputIds.length ? current : { ...current, inputIds: [data.id] });
+      if (detail?.role === "owner") updateSelection(current => current.inputIds.length ? current : { ...current, inputIds: [data.id] });
     }),
     addVersion: (versionId: string) => mutate(async () => {
-      await requestJson(`${path}/agents`, jsonRequest("POST", { versionId }));
+      await requestJson(`${path}/agents`, jsonRequest("POST", { versionId }), identity);
       updateSelection(current => ({ ...current, versionId }));
     }),
-    decide: (runId: string, approved: boolean) => mutate(() => requestJson(`${path}/runs/${runId}/decision`, jsonRequest("POST", { approved }))),
-    restore: (fileId: string) => mutate(() => requestJson(`${path}/files/${fileId}/restore`, jsonRequest("POST", {}))),
+    decide: (runId: string, approved: boolean) => mutate(() => requestJson(`${path}/runs/${runId}/decision`, jsonRequest("POST", { approved }), identity)),
+    restore: (fileId: string) => mutate(() => requestJson(`${path}/files/${fileId}/restore`, jsonRequest("POST", {}), identity)),
   };
 }

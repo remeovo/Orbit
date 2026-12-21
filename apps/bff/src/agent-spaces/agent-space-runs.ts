@@ -1,3 +1,4 @@
+import { invalidateUnauthorizedSpaceRuns } from "./agent-space-run-invalidation.js";
 import { createHash } from "node:crypto";
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import type { AgentSpaceExecution, AgentSpaceExecutionResult, AgentSpaceRun, AgentSpaceRunSelection } from "@orbit/runtime-contracts";
@@ -32,10 +33,10 @@ export class AgentSpaceRuns implements OnModuleInit, OnModuleDestroy {
     this.shutdown.abort();
   }
 
-  list(issuer: string, spaceId: string): AgentSpaceRun[] {
+  list(issuer: string, spaceId: string, subject: string): AgentSpaceRun[] {
     const rows = this.storage.database.prepare("select " + runFields + " from agent_space_runs where issuer=? and space_id=? order by rowid desc limit 50")
       .all(issuer, spaceId) as RunRow[];
-    return rows.map(({ inputs, ...row }) => ({ ...row, inputIds: JSON.parse(inputs) }));
+    return rows.map(({ inputs, ...row }) => ({ ...row, ...(row.subject === subject ? {} : { sessionId: null, turnId: null }), inputIds: JSON.parse(inputs) }));
   }
 
   /** 个人空间原有 API 保持后台执行。 */
@@ -44,10 +45,9 @@ export class AgentSpaceRuns implements OnModuleInit, OnModuleDestroy {
     return this.start(spaceId, input);
   }
 
-  /** 本地主会话绑定唯一运行记录，取消时中止代理与产物提交。 */
+  /** 主会话绑定唯一运行记录，取消时中止代理与产物提交。 */
   startFromConversation(spaceId: string, input: AgentSpaceRunSelection & { task: string; requestId: string },
     conversation: { sessionId: string; turnId: string; signal: AbortSignal }) {
-    if (this.storage.isTenantScoped) throw new AgentSpaceError(403, "SPACE_PERMISSION_DENIED", "当前入口仅支持本地工作台。");
     return this.start(spaceId, input, conversation);
   }
 
@@ -81,7 +81,7 @@ export class AgentSpaceRuns implements OnModuleInit, OnModuleDestroy {
       throw new AgentSpaceError(404, "SPACE_AGENT_NOT_FOUND", "该 Agent 发布版本尚未加入空间。");
     }
     const owner = { issuer, subject: space.owner, tenantId: personalTenantId(issuer, space.owner) };
-    const version = conversation ? this.versions.getById(versionId) : runWithTenant(owner, () => this.versions.getById(versionId));
+    const version = this.storage.isTenantScoped ? runWithTenant(owner, () => this.versions.getById(versionId)) : this.versions.getById(versionId);
     if (!version?.modelId) throw new AgentSpaceError(404, "SPACE_AGENT_NOT_FOUND", "Agent 发布版本不可用。");
     const files = inputIds.map(id => {
       const file = this.files.read(space, id);
@@ -100,7 +100,7 @@ export class AgentSpaceRuns implements OnModuleInit, OnModuleDestroy {
       await this.execute(space, versionId, body, conversation.signal);
       return this.get(issuer, spaceId, runId);
     }
-    void runWithTenant(owner, () => this.execute(space, versionId, body)).catch(() => console.error("Agent space run outcome could not be recorded", { runId }));
+    void this.execute(space, versionId, body).catch(() => console.error("Agent space run outcome could not be recorded", { runId }));
     return this.get(issuer, spaceId, runId);
   }
 
@@ -110,11 +110,19 @@ export class AgentSpaceRuns implements OnModuleInit, OnModuleDestroy {
     const inputIds = body.files.map(file => file.id);
     const db = this.storage.database;
     const args = [issuer, spaceId];
-    const signal = turnSignal ? AbortSignal.any([turnSignal, this.shutdown.signal]) : this.shutdown.signal;
+    const invalidated = new AbortController();
+    const signal = AbortSignal.any([invalidated.signal, this.shutdown.signal, ...(turnSignal ? [turnSignal] : [])]);
+    const isRunning = () => db.open && Boolean(db.prepare("select 1 from agent_space_runs where issuer=? and space_id=? and id=? and status='running'").get(...args, runId));
+    const watch = setInterval(() => {
+      if (!signal.aborted && !isRunning()) invalidated.abort();
+    }, 250);
     try {
-      const result = await this.proxy.proxyJson({ method: "POST", pathname: "/agent-space/run", body, signal, timeoutMs: 100_000 });
+      const invoke = () => this.proxy.proxyJson({ method: "POST", pathname: "/agent-space/run", body, signal, timeoutMs: 100_000 });
+      // 仅模型调用借用发布者的凭据，状态写回和角色复查继续使用实际发起人。
+      const result = await (this.storage.isTenantScoped
+        ? runWithTenant({ issuer, subject: space.owner, tenantId: personalTenantId(issuer, space.owner) }, invoke) : invoke());
       // 重启时由新进程收敛运行状态。旧实例取消代理并停止提交产物。
-      if (this.shutdown.signal.aborted) return;
+      if (!db.open || this.shutdown.signal.aborted) return;
       signal.throwIfAborted();
       if (!result.ok || result.status !== 200) {
         const code = (result.body as { error?: { code?: unknown } })?.error?.code;
@@ -122,6 +130,7 @@ export class AgentSpaceRuns implements OnModuleInit, OnModuleDestroy {
       }
       const output = (result.body as { data: AgentSpaceExecutionResult }).data;
       db.transaction(() => {
+        if (!isRunning()) return;
         // 运行期间撤销成员资格、移除 Agent 或移入回收站时，丢弃待提交产物。
         this.access.require(spaceId, "run");
         if (!db.prepare("select 1 from agent_space_agents where issuer=? and space_id=? and version_id=?").get(...args, versionId)) {
@@ -139,10 +148,12 @@ export class AgentSpaceRuns implements OnModuleInit, OnModuleDestroy {
         }
       }).immediate();
     } catch (error) {
-      if (this.shutdown.signal.aborted) return;
+      if (!db.open || this.shutdown.signal.aborted) return;
+      let code = error instanceof AgentSpaceError ? error.code : "SPACE_RUN_FAILED";
+      if (turnSignal?.aborted) code = turnSignal.reason?.code === "WORKBENCH_INTERRUPTED" ? "SPACE_RUN_INTERRUPTED" : "SPACE_RUN_CANCELLED";
       db.prepare("update agent_space_runs set status='failed',error=? where issuer=? and space_id=? and id=? and status='running'")
-        .run(turnSignal?.aborted ? "SPACE_RUN_CANCELLED" : error instanceof AgentSpaceError ? error.code : "SPACE_RUN_FAILED", ...args, runId);
-    }
+        .run(code, ...args, runId);
+    } finally { clearInterval(watch); }
   }
 
   decide(spaceId: string, runId: string, approved: unknown) {
@@ -153,7 +164,10 @@ export class AgentSpaceRuns implements OnModuleInit, OnModuleDestroy {
     return db.transaction(() => {
       const run = this.get(issuer, spaceId, runId);
       if (run.status !== "waiting" || !run.deleteId) throw new AgentSpaceError(409, "SPACE_DECISION_CLOSED", "删除申请已经结束。");
-      if (approved) this.files.setTrashed(space, run.deleteId, true);
+      if (approved) {
+        this.files.setTrashed(space, run.deleteId, true);
+        invalidateUnauthorizedSpaceRuns(db, issuer, spaceId);
+      }
       db.prepare("update agent_space_runs set status=?,error=? where issuer=? and space_id=? and id=?")
         .run(approved ? "succeeded" : "failed", approved ? null : "SPACE_DELETE_REJECTED", issuer, spaceId, runId);
       return this.get(issuer, spaceId, runId);

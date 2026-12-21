@@ -24,12 +24,13 @@ const actions = [
 export function ChatSurface({
   agents, selectedAgentId, onConfig, sending, onStop, notice, activeSession, activeSessionId, draft, isBusy,
   loading, error, textareaRef, onDraftChange, onSend, onTask, onBootstrap,
-  workspaceName, workspaces, draftWorkspaceId, onWorkspaceChange, spacePanel, title, headerActions, beforeMessages, afterMessages, inputExtras, sendLabel, submitDisabled, promptPlaceholder, showPromptActions = true,
+  workspaceName, workspaces, draftWorkspaceId, onWorkspaceChange, spacePanel, showSidebarTrigger = true, title, headerActions, beforeMessages, afterMessages, inputExtras, sendLabel, submitDisabled, promptPlaceholder, showPromptActions = true,
 }: {
   agents: AgentProfile[];
   selectedAgentId: string;
   onConfig: (agent: AgentProfile) => void;
   spacePanel?: ReactNode;
+  showSidebarTrigger?: boolean;
   sendLabel?: string;
   submitDisabled?: boolean;
   promptPlaceholder?: string;
@@ -71,7 +72,7 @@ export function ChatSurface({
     <section className="orbit-chat-surface flex h-full min-h-0 min-w-0 flex-col" data-view="chat" aria-label="Orbit 对话">
       <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border px-5">
         <div className="flex min-w-0 items-center gap-3">
-          <WorkspaceSidebarTrigger />
+          {showSidebarTrigger ? <WorkspaceSidebarTrigger /> : null}
           <p className="shrink-0 text-sm font-medium text-foreground">{draftWorkspaceId && !activeSessionId ? "Orbit" : title ?? name}</p>
           {!activeSessionId && !!workspaces?.length ? <ChatWorkspaceMenu workspaces={workspaces}
             workspaceId={draftWorkspaceId} workspaceName={workspaceName} disabled={isBusy || sending || loading}
