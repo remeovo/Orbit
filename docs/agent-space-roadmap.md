@@ -1,6 +1,6 @@
 # Orbit Agent 空间开发路线图
 
-更新于 2026-12-21。当前工作分支为 `codex/agent-space`。阶段 1 至 4 已通过本地验收。阶段 5 已接入个人账号入口，并通过隔离环境回归和用户验收。阶段 6 面向目标部署环境。组织空间已实现目录和成员管理，运行能力分阶段接入。
+更新于 2026-12-21。当前工作分支为 `codex/organization-agent-spaces`。个人空间已通过本地回归和用户验收。阶段 6 面向目标部署环境。组织空间已有目录、成员管理、固定 Agent 版本和 CSV 协作。
 
 ## 产品目标
 
@@ -84,7 +84,7 @@ pnpm exec node scripts/run-openbao-smoke.mjs --space-run --browser
 
 - 组织管理员从组织工作台创建空间、分配角色和移除成员。空间归属从当前已验证的组织读取，SQLite v24 分开记录组织归属与创建人。组织管理员可以管理同组织内其他管理员创建的空间。其他用户需要组织业务角色和显式空间授权，空间详情按当前组织及当前授权读取。 [组织空间服务](../apps/bff/src/agent-spaces/organization-agent-spaces.service.ts)
 - 添加或修改空间角色时，对方需要有仍有效的 Orbit 登录会话及当前组织的已验签角色。管理员可以随时移除空间授权。移除立即影响后续 API 请求，包括已打开空间的旧会话。IdP 的组织成员变更沿用签名后通道注销与已有会话到期。 [组织角色与撤权](organization-authorization.md)
-- 使用 `BFF_SAAS_ORGANIZATION_SPACE_ACCESS=restricted` 在隔离的 SaaS 部署启用目录和成员管理，默认关闭。组织 Agent、文件执行和 Workflow 绑定留待后续阶段。
+- 使用 `BFF_SAAS_ORGANIZATION_SPACE_ACCESS=restricted` 在隔离的 SaaS 部署启用目录和成员管理，默认关闭。组织 CSV 执行需同时启用组织模型入口。
 
 ```bash
 pnpm build
@@ -93,6 +93,25 @@ pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
 ```
 
 真实 Keycloak 浏览器用例可通过 `ORBIT_BROWSER_EXECUTABLE` 指定 Chrome，或使用 Playwright 已安装的 Chromium。用例覆盖管理员创建、成员降权、切换组织、空间成员移除和 IdP 后通道注销。 [浏览器回归](../apps/bff/test/live/organization-agent-spaces-browser.test.ts)
+
+## 组织空间 · 固定 Agent 与 CSV 协作
+
+- Owner 可以加入或移除本组织发布的固定 `AgentVersion`。同一 Agent 后续发布新版本时，已绑定版本保持原配置。Owner 和 Editor 可以上传 CSV，Owner 和 Runner 可以运行。组织身份还须具备 `model.use`，模型用量按当前组织和实际发起人记录。 [空间权限](../apps/bff/src/agent-spaces/agent-space-access.ts) · [运行服务](../apps/bff/src/agent-spaces/agent-space-runs.ts)
+- 从「组织空间」打开工作区并新建对话，在右侧选择固定 Agent 和一至两份 CSV，输入任务后运行。共享文件、报表、运行状态和删除审批按空间权限可见。会话和回合归发起人所有，并按 `issuer`、组织和账号隔离。另一个成员可以下载报表并在自己的对话中复用。 [组织工作台](../apps/web-console/src/features/agent-spaces/OrganizationAgentSpacesPage.tsx) · [会话存储](../apps/bff/src/workbench/workbench.repository.ts)
+- SQLite v25 记录运行对 Runner 授权的依赖。成员降权、移除绑定或回收输入时，相关的执行在同一事务内失效。注销或切组织会使已绑定的会话授权失效。取消和 BFF 重启会中断运行，重复提交原回合返回原状态。 [签名会话回归](../apps/bff/test/smoke/organization-space-csv.test.ts) · [真实浏览器回归](../apps/bff/test/helpers/organization-space-csv-live.ts)
+- BFF 需要 `BFF_SAAS_ORGANIZATION_SPACE_ACCESS=restricted` 和 `BFF_SAAS_MODEL_ACCESS=restricted`，后者依赖 `BFF_SAAS_WORKFLOW_ACCESS=restricted`。管理并发布组织 Agent 继续使用组织 Agent 入口，由 `BFF_SAAS_CHAT_ACCESS=restricted` 启用。Agent 服务需要 `AGENT_SAAS_MODEL_ACCESS=restricted`、OpenBao 模型执行配置和固定 CSV 容器镜像。
+
+```bash
+pnpm --filter agent-bff test test/smoke/organization-space-csv.test.ts
+ORBIT_AGENT_SPACE_TEST_IMAGE_ID=$(docker image inspect orbit-agent-space-csv:dev --format '{{.Id}}') \
+  pnpm exec node scripts/run-openbao-smoke.mjs --organization-space-run
+```
+
+**本地验收已通过。** Chrome 登录真实 Keycloak，从组织 Agent 配置保存并发布固定版本，再在空间内绑定和上传 CSV。浏览器在 1440×900、768×1024 和 390×844 验证聊天左侧、文件面板右侧及收展。Runner 通过 OpenBao、Mastra、Docker `runc` 和本地模型协议服务下载汇总 `East,30`，刷新恢复对话后在另一会话复用报表并下载环比 `East,33,30,10.00`。模型请求只包含任务、Agent 指令和列名。模型调用中重启 BFF，原回合显示中断，未生成产物，重放仍返回原回合。
+
+### 下一步 · 绑定发布的 Workflow
+
+先接入同组织的固定 Workflow 版本目录和 Owner 绑定。再从空间会话发起运行，让 BFF 校验空间 Runner 与 `workflow.run`，复用现有 Workflow 运行 ID、取消、审批和恢复。最后接上已授权的空间文件引用和产物回写，验证跨组织拒绝、版本固定、重复提交和撤权。 [现有组织 Workflow 入口](workflow-authenticated-entrypoint.md)
 
 ## 本地复验入口
 

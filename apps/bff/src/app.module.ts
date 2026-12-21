@@ -1,3 +1,4 @@
+import type { OrganizationWorkbenchSession } from "./workbench/personal-workbench.service.js";
 import { PersonalWorkbenchModule } from "./workbench/personal-workbench.module.js";
 import { LocalSpaceConversationsModule } from "./agent-spaces/local-space-conversations.module.js";
 import { AgentSpacesModule } from "./agent-spaces/agent-spaces.module.js";
@@ -27,7 +28,7 @@ import { OrganizationSkillsModule } from "./skills/organization-skills.module.js
 import { OrganizationSessionsModule } from "./sessions/organization-sessions.module.js";
 
 /** BFF 进程启动配置，各领域仅接收自己需要的配置和共享资源。 */
-export type AppModuleOptions = AgentProxyOptions & LocalStoreOptions & SkillRegistryOptions & WorkflowsModuleOptions & { personalAccessEnabled?: boolean; modelCredentials?: OrganizationModelCredentials; organizationChatEnabled?: boolean; organizationSkillsEnabled?: boolean; organizationSpaceMembership?: OrganizationSpaceMembership };
+export type AppModuleOptions = AgentProxyOptions & LocalStoreOptions & SkillRegistryOptions & WorkflowsModuleOptions & { personalAccessEnabled?: boolean; modelCredentials?: OrganizationModelCredentials; organizationChatEnabled?: boolean; organizationSkillsEnabled?: boolean; organizationSpaceMembership?: OrganizationSpaceMembership; organizationWorkbenchSession?: OrganizationWorkbenchSession };
 
 /** 只装配业务模块和共享资源，不注册业务 controller 或 service。 */
 @Module({})
@@ -53,8 +54,8 @@ export class AppModule {
         ModelsModule.register(runtime),
         ...(options.requireTenantContext ? [models] : []),
         ...(options.requireTenantContext ? [OrganizationSessionsModule.register({ database, versions, runtime, store, skills: organizationSkills, cleanupEnabled: options.organizationChatEnabled })] : []),
-        ...(!options.requireTenantContext || options.personalAccessEnabled ? [spaces] : []),
-        ...(options.requireTenantContext && options.organizationSpaceMembership ? [OrganizationAgentSpacesModule.register(database, options.organizationSpaceMembership)] : []),
+        ...(!options.requireTenantContext || options.personalAccessEnabled || options.organizationSpaceMembership ? [spaces] : []),
+        ...(options.requireTenantContext && options.organizationSpaceMembership ? [OrganizationAgentSpacesModule.register(database, spaces, options.organizationSpaceMembership, Boolean(options.organizationWorkbenchSession))] : []),
         ...(!options.requireTenantContext ? [LocalSpaceConversationsModule.register(database, runtime)] : []),
         WorkspaceModule.register(store),
         SessionsModule.register(runtime),
@@ -63,7 +64,8 @@ export class AppModule {
         runs,
         agents,
         builder,
-        ...(options.requireTenantContext && options.personalAccessEnabled ? [PersonalWorkbenchModule.register(database, spaces, models, runtime)] : []),
+        ...(options.requireTenantContext && (options.personalAccessEnabled || options.organizationWorkbenchSession)
+          ? [PersonalWorkbenchModule.register(database, spaces, models, runtime, options.organizationWorkbenchSession)] : []),
         ...(!options.requireTenantContext ? [WorkbenchModule.register(database, runtime, agents, runs, builder, workflows, skills, store, spaces, options)] : []),
       ],
     };

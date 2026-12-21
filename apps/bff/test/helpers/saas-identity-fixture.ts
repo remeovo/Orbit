@@ -40,13 +40,13 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-export async function fixture(personalAccess?: "restricted", browser = false, organizationSpaceAccess?: "restricted") {
+export async function fixture(personalAccess?: "restricted", browser = false, organizationSpaceAccess?: "restricted", organizationSpaceRun = false) {
   const root = await mkdtemp(join(tmpdir(), "orbit-saas-identity-")); roots.push(root);
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const { privateKey: wrongPrivateKey } = await generateKeyPair("RS256");
   const jwk = { ...await exportJWK(publicKey), kid: "test-key", use: "sig", alg: "RS256" };
   const codes = new Map<string, { challenge: string; nonce: string }>();
-  const state = { tokenHits: 0, upstreamHits: 0, clientAuthValid: false, pkceValid: false, variant: "valid", subject: "user-1", audience: "orbit-web", organization: { alpha: { id: "org-a" }, beta: { id: "org-b" } } as Record<string, { id: string }>, organizationRoles: undefined as unknown };
+  const state = { tokenHits: 0, upstreamHits: 0, holdCsv: false, cancelledCsv: 0, clientAuthValid: false, pkceValid: false, variant: "valid", subject: "user-1", audience: "orbit-web", organization: { alpha: { id: "org-a" }, beta: { id: "org-b" } } as Record<string, { id: string }>, organizationRoles: undefined as unknown };
   let issuer = "";
   const provider = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", issuer || "http://127.0.0.1");
@@ -95,7 +95,7 @@ export async function fixture(personalAccess?: "restricted", browser = false, or
     json(404, { error: "not_found" });
   });
   issuer = await listen(provider);
-  const executions: { caller: string; command: AgentSpaceExecution }[] = [];
+  const executions: { caller: string; tenantId: string; command: AgentSpaceExecution }[] = [];
   const credentials: string[] = [];
   const upstream = await listen(createServer(async (req, res) => {
     state.upstreamHits++;
@@ -104,7 +104,11 @@ export async function fixture(personalAccess?: "restricted", browser = false, or
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
     const command = JSON.parse(Buffer.concat(chunks).toString()) as AgentSpaceExecution;
-    executions.push({ caller: caller.subject, command });
+    executions.push({ caller: caller.subject, tenantId: caller.tenantId, command });
+    if (state.holdCsv) {
+      res.once("close", () => { if (!res.writableEnded) state.cancelledCsv++; });
+      return;
+    }
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ data: command.task === "移除本期表" ? { deleteId: command.files[0].id }
       : { csv: command.files.length === 2 ? "group,current,previous,change_pct\nEast,20,10,100.00\n" : "group,total\nEast,10\n" } }));
@@ -116,7 +120,8 @@ export async function fixture(personalAccess?: "restricted", browser = false, or
     agentBaseUrl: upstream, agentServiceToken: "test-service-token-0123456789abcdef",
     filePath: join(root, "business.json"), skillDataRoot: join(root, "skills"), workflowDataRoot: join(root, "sops"),
     modelCredentials: { async verify() {}, async createPersonal(_reference, apiKey) { credentials.push(apiKey); } },
-    identity: { mode: "saas", baseURL, issuerBaseURL: issuer, jwksURL: `${issuer}/jwks`, clientID: "orbit-web", clientSecret: "client-secret", sessionSecret: "a1".repeat(32), sessionStorePath, personalAccess, organizationSpaceAccess },
+    identity: { mode: "saas", baseURL, issuerBaseURL: issuer, jwksURL: `${issuer}/jwks`, clientID: "orbit-web", clientSecret: "client-secret", sessionSecret: "a1".repeat(32), sessionStorePath, personalAccess, organizationSpaceAccess,
+      ...(organizationSpaceRun ? { workflowAccess: "restricted", modelAccess: "restricted", chatAccess: "restricted" } as const : {}) },
   });
   if (browser) {
     const { createStaticWebFixture } = await import("./static-web-fixture.mjs");

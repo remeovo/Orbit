@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import type { AgentSpaceExecutionService } from "../services/agent-space/agent-space-execution.js";
 
-/** 仅由先完成服务鉴权和个人上下文校验的内部路由调用。 */
+/** 仅由先完成服务鉴权和租户上下文校验的内部路由调用。 */
 export function mountAgentSpaceHttp(app: Express, execution: AgentSpaceExecutionService) {
   app.post(["/agent-space/run", "/agent-space/chat"], async (req, res) => {
     const controller = new AbortController();

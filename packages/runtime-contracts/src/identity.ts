@@ -8,6 +8,8 @@ export interface BrowserIdentityConfiguration {
   skillAccess?: "disabled" | "restricted";
   personalAccess?: "restricted";
   organizationSpaceAccess?: "restricted";
+  organizationSpaceRunAccess?: "restricted";
+  chatAccess?: "restricted";
 }
 
 /** BFF 从可信会话派生的身份快照；权限只用于界面呈现，服务端每次重新授权。 */

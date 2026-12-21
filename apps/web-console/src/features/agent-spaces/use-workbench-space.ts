@@ -7,7 +7,9 @@ type Selection = { versionId?: string; inputIds: string[] };
 
 /** Loads the current space and keeps explicit file authorization scoped to each draft or conversation. */
 export function useWorkbenchSpace(workspaceId: string | undefined, sessionId: string | undefined, running: boolean, identity?: BrowserIdentitySession) {
-  const path = workspaceId ? `/api/agent-spaces/${encodeURIComponent(workspaceId)}` : "";
+  const organization = identity && identity.scope !== "personal";
+  const root = organization ? "/api/organization-agent-spaces" : "/api/agent-spaces";
+  const path = workspaceId ? `${root}/${encodeURIComponent(workspaceId)}` : "";
   const scope = `${path}:${sessionId ?? "draft"}`;
   const [loaded, setLoaded] = useState<{ path: string; detail: AgentSpaceDetail }>();
   const [versions, setVersions] = useState<{ path: string; items: AgentSpaceBinding[] }>();
@@ -29,7 +31,7 @@ export function useWorkbenchSpace(workspaceId: string | undefined, sessionId: st
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const { data } = await requestJson<{ data: AgentSpaceDetail }>(path, { signal: controller.signal }, identity);
+        const { data } = await requestJson<{ data: AgentSpaceDetail }>(organization ? `${path}/workbench` : path, { signal: controller.signal }, identity);
         if (controller.signal.aborted) return;
         setLoaded({ path, detail: data });
         if (running || data.runs.some(run => run.status === "running")) timer = setTimeout(() => void load(), 750);
@@ -101,6 +103,10 @@ export function useWorkbenchSpace(workspaceId: string | undefined, sessionId: st
     addVersion: (versionId: string) => mutate(async () => {
       await requestJson(`${path}/agents`, jsonRequest("POST", { versionId }), identity);
       updateSelection(current => ({ ...current, versionId }));
+    }),
+    removeVersion: (id: string) => mutate(async () => {
+      await requestJson(`${path}/agents/${encodeURIComponent(id)}`, jsonRequest("DELETE", {}), identity);
+      updateSelection(current => current.versionId === id ? { ...current, versionId: undefined } : current);
     }),
     decide: (runId: string, approved: boolean) => mutate(() => requestJson(`${path}/runs/${runId}/decision`, jsonRequest("POST", { approved }), identity)),
     restore: (fileId: string) => mutate(() => requestJson(`${path}/files/${fileId}/restore`, jsonRequest("POST", {}), identity)),

@@ -44,7 +44,9 @@ export function createAgentTenantMiddleware(mode: AgentDeploymentMode, token: st
       || /^DELETE \/organization-chat\/[^/%]+$/.test(route));
     const personal = identity.tenantId.startsWith(PERSONAL_TENANT_PREFIX);
     const spaceAllowed = route === "POST /agent-space/chat" || (!!process.env.ORBIT_AGENT_SPACE_IMAGE_ID && route === "POST /agent-space/run");
-    if (!(personal ? spaceAllowed : allowed || chatAllowed)) {
+    const organizationSpaceAllowed = process.env.AGENT_SAAS_MODEL_ACCESS === "restricted" && !!process.env.ORBIT_AGENT_SPACE_IMAGE_ID
+      && route === "POST /agent-space/run";
+    if (!(personal ? spaceAllowed : allowed || chatAllowed || organizationSpaceAllowed)) {
       writeJson(res, 403, { ok: false, error: { code: "SAAS_CAPABILITY_NOT_ISOLATED", message: "This capability is unavailable in shared SaaS mode" } });
       return;
     }

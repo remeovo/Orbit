@@ -21,19 +21,22 @@ import { WorkflowDatabase } from "../../src/storage/workflow-database.js";
 import { PlatformSkillsService } from "../../src/skills/platform-skills.service.js";
 import { createStaticWebFixture } from "../helpers/static-web-fixture.mjs";
 import { verifySkillManagementBrowser } from "../helpers/skills-browser-live.mjs";
+import { verifyOrganizationSpaceCsv } from "../helpers/organization-space-csv-live.js";
 import { verifyOrganizationChat } from "../helpers/organization-chat-live.js";
 import Database from "better-sqlite3";
 
+const organizationCsv = process.env.ORBIT_ORGANIZATION_SPACE_RUN_SMOKE === "1";
 const cleanup: Array<() => Promise<unknown>> = [];
-afterEach(async () => { try { await cleanupFixture(cleanup); } finally { vi.unstubAllEnvs(); } });
-describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("M2 真实身份、凭据与模型执行链路", () => {
-  it("OIDC → 组织连接 → BFF → 独立 Agent → OpenBao → Mastra；隔离、失效、额度、取消与重启", async () => {
+afterEach(async () => { try { await cleanupFixture(cleanup); } finally { vi.unstubAllEnvs(); } }, 30_000);
+describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("真实身份、凭据与模型执行链路", () => {
+  it(organizationCsv ? "组织空间浏览器验收：版本发布、CSV 下载和重启中断"
+    : "M2 组织模型验收：隔离、失效、额度、取消与重启", async () => {
     const root = await mkdtemp(join(tmpdir(), "orbit-m2-full-")); cleanup.push(() => rm(root, { recursive: true, force: true }));
     const tls = JSON.parse(await readFile(process.env.ORBIT_KEYCLOAK_FIXTURE_PATH!, "utf8")) as { keyPath: string; certPath: string };
     const bao = JSON.parse(await readFile(process.env.ORBIT_OPENBAO_FIXTURE_PATH!, "utf8")) as { baseURL: string; token: string };
     let backend: string | undefined;
     let webURL: string | undefined;
-    if (process.env.ORBIT_SKILL_BROWSER_SMOKE === "1") {
+    if (organizationCsv || process.env.ORBIT_SKILL_BROWSER_SMOKE === "1") {
       const web = createStaticWebFixture(); webURL = await listenHttp(web);
       cleanup.push(() => new Promise<void>(resolve => { web.closeAllConnections(); web.close(() => resolve()); }));
     }
@@ -42,6 +45,7 @@ describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("M2 真实身份、凭据
     const baseURL = (await listenHttp(proxy)).replace("http:", "https:");
     const identity = await createKeycloakFixture(process.env.ORBIT_KEYCLOAK_FIXTURE_PATH!, baseURL); cleanup.push(identity.close);
     await identity.setRoles("alice", ["admin"]);
+    if (organizationCsv) await identity.setRoles("bob", ["operator"]);
     const mount = `m2-${randomUUID()}`;
     const admin = async (path: string, body: unknown) => {
       const response = await fetch(`${bao.baseURL}/v1/${path}`, { method: "POST", headers: { "X-Vault-Token": bao.token, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(5_000) });
@@ -61,7 +65,11 @@ describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("M2 真实身份、凭据
     const tokenFile = join(root, "bff-token"); const executorFile = join(root, "executor-token");
     await writeFile(tokenFile, bffToken, { mode: 0o600 }); await writeFile(executorFile, executorToken, { mode: 0o600 });
     vi.stubEnv("OPENBAO_ADDR", bao.baseURL); vi.stubEnv("OPENBAO_MODEL_MOUNT", mount); vi.stubEnv("OPENBAO_TOKEN_FILE", tokenFile);
-    const upstream = await startModelProvider({ textOnly: true }); cleanup.push(upstream.close);
+    const upstream = await startModelProvider({ textOnly: true, ...(organizationCsv ? { text: body => JSON.stringify(
+      JSON.stringify(body.messages).includes("比较本期与上期")
+        ? { operation: "compare", group: "region", measure: "sales", previousGroup: "group", previousMeasure: "total" }
+        : { operation: "sum", group: "region", measure: "sales" },
+    ) } : {}) }); cleanup.push(upstream.close);
     const providerTLS: Server = await createTestHttpsProxy(tls.keyPath, tls.certPath, () => upstream.baseUrl);
     cleanup.push(() => new Promise<void>((resolve) => { providerTLS.closeAllConnections(); providerTLS.close(() => resolve()); }));
     const providerURL = (await listenHttp(providerTLS)).replace("http:", "https:");
@@ -71,6 +79,9 @@ describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("M2 真实身份、凭据
       const child = spawn(process.execPath, ["--import", createRequire(import.meta.url).resolve("tsx"), "--input-type=module", "--eval",
         `import { runSaasModelFixture } from ${JSON.stringify(entry)}; const server = await runSaasModelFixture(${port}); console.log('READY:' + server.address().port);`], {
         cwd: root, env: { ...process.env, AGENT_SERVICE_TOKEN: serviceToken, AGENT_MODE: "saas", MODEL_CONTROL_BASE_URL: baseURL,
+          ...(organizationCsv ? { NODE_ENV: "test", AGENT_SAAS_MODEL_ACCESS: "restricted",
+            ORBIT_AGENT_SPACE_IMAGE_ID: process.env.ORBIT_AGENT_SPACE_TEST_IMAGE_ID,
+            ORBIT_AGENT_SPACE_OCI_RUNTIME: process.env.ORBIT_AGENT_SPACE_OCI_RUNTIME ?? "runc" } : {}),
           AGENT_SAAS_CHAT_ACCESS: process.env.ORBIT_CHAT_SMOKE === "1" ? "restricted" : "disabled",
           OPENBAO_EXECUTOR_TOKEN_FILE: executorFile, ORBIT_FIXTURE_MODEL_ORIGIN: providerURL,
           TSX_TSCONFIG_PATH: fileURLToPath(new URL("../../../agent-cli/tsconfig.json", import.meta.url)) }, stdio: ["ignore", "pipe", "pipe"],
@@ -91,12 +102,15 @@ describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("M2 真实身份、凭据
       try { publicReference = new PlatformSkillsService(platform).importPackage(organizationSkillFixture("1.0.0", "M4_PUBLIC_REFERENCE_GUIDE")).reference; }
       finally { platform.onModuleDestroy(); }
     }
-    const bff = await createBffHttpServer({ agentBaseUrl: agent.baseURL, agentServiceToken: serviceToken, filePath: join(root, "business.json"), workflowDataRoot: join(root, "workflows"), skillDataRoot: join(root, "skills"),
+    const startBff = () => createBffHttpServer({ agentBaseUrl: agent.baseURL, agentServiceToken: serviceToken, filePath: join(root, "business.json"), workflowDataRoot: join(root, "workflows"), skillDataRoot: join(root, "skills"),
       identity: { mode: "saas", baseURL, issuerBaseURL: identity.issuer, jwksURL: `${identity.issuer}/protocol/openid-connect/certs`, clientID: identity.clientID, clientSecret: identity.clientSecret,
         sessionSecret: "d".repeat(64), sessionStorePath: join(root, "sessions.sqlite"), workflowAccess: "restricted", modelAccess: "restricted",
         skillAccess: process.env.ORBIT_SKILL_SMOKE === "1" ? "restricted" : "disabled",
-        chatAccess: process.env.ORBIT_CHAT_SMOKE === "1" ? "restricted" : "disabled" } });
-    cleanup.push(() => new Promise<void>((resolve, reject) => { bff.closeAllConnections(); bff.close((error) => error ? reject(error) : resolve()); }));
+        chatAccess: organizationCsv || process.env.ORBIT_CHAT_SMOKE === "1" ? "restricted" : "disabled",
+        organizationSpaceAccess: organizationCsv ? "restricted" : "disabled" } });
+    let bff = await startBff();
+    const stopBff = () => new Promise<void>((resolve, reject) => { bff.closeAllConnections(); bff.close((error) => error ? reject(error) : resolve()); });
+    cleanup.push(stopBff);
     backend = await listenHttp(bff);
     const alice = await identity.login(baseURL, "alice"); const bob = await identity.login(baseURL, "bob"); const mallory = await identity.login(baseURL, "mallory");
     const api = async (jar: typeof alice, path: string, body?: unknown, method = body === undefined ? "GET" : "POST") => {
@@ -107,6 +121,14 @@ describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("M2 真实身份、凭据
     };
     const modelInput = { name: "组织模型", provider: "openai-compatible", modelId: "test-model", baseUrl: "https://models.example/v1", credential: { name: "primary", version: 1 } };
     const created = await api(alice, "/api/organization-model-connections", modelInput); expect(created.status).toBe(201);
+    if (organizationCsv) {
+      await verifyOrganizationSpaceCsv({ baseURL, identity, modelReference: created.data.reference, upstream, key: keys.alpha, restart: async () => {
+        await stopBff();
+        bff = await startBff();
+        backend = await listenHttp(bff);
+      } });
+      return;
+    }
     if (process.env.ORBIT_SKILL_BROWSER_SMOKE === "1" && process.env.ORBIT_SKILL_BROWSER_ONLY === "1") {
       await verifySkillManagementBrowser({ baseURL, identity, modelReference: created.data.reference, requests: upstream.requests });
       return;

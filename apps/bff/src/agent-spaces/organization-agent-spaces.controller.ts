@@ -5,7 +5,8 @@ import { OrganizationAuthorizationError } from "../identity/organization-authori
 import { AgentSpaceError } from "./agent-space-access.js";
 import { OrganizationAgentSpacesService } from "./organization-agent-spaces.service.js";
 
-function respond(res: Response, operation: () => unknown, status = 200) {
+/** Sends the common organization space API result or a known authorization/domain error. */
+export function respondOrganizationSpace(res: Response, operation: () => unknown, status = 200) {
   try { writeJson(res, status, { ok: true, data: operation() }); }
   catch (error) {
     if (error instanceof AgentSpaceError) writeJson(res, error.status, errorPayload(error.code, error.message));
@@ -19,10 +20,10 @@ function respond(res: Response, operation: () => unknown, status = 200) {
 export class OrganizationAgentSpacesController {
   constructor(@Inject(OrganizationAgentSpacesService) private readonly spaces: OrganizationAgentSpacesService) {}
 
-  @Get() list(@Res() res: Response) { return respond(res, () => this.spaces.list()); }
-  @Post() create(@Body() body: Record<string, unknown>, @Res() res: Response) { return respond(res, () => this.spaces.create(body ?? {}), 201); }
-  @Get(":id") detail(@Param("id") id: string, @Res() res: Response) { return respond(res, () => this.spaces.detail(id)); }
+  @Get() list(@Res() res: Response) { return respondOrganizationSpace(res, () => this.spaces.list()); }
+  @Post() create(@Body() body: Record<string, unknown>, @Res() res: Response) { return respondOrganizationSpace(res, () => this.spaces.create(body ?? {}), 201); }
+  @Get(":id") detail(@Param("id") id: string, @Res() res: Response) { return respondOrganizationSpace(res, () => this.spaces.detail(id)); }
   @Post(":id/members") member(@Param("id") id: string, @Body() body: Record<string, unknown>, @Res() res: Response) {
-    return respond(res, () => this.spaces.member(id, body ?? {}));
+    return respondOrganizationSpace(res, () => this.spaces.member(id, body ?? {}));
   }
 }

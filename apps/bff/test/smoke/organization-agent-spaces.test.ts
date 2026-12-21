@@ -65,6 +65,8 @@ it("uses signed organization membership, isolates sources and applies space memb
   expect((await member("/auth/tenant", "POST", { tenantId: "org-a" })).status).toBe(200);
   expect((await member(target)).status).toBe(200);
   expect((await member(`${target}/runs`, "POST", {})).status).toBe(403);
+  expect((await admin(`${target}/workbench`)).status).toBe(403);
+  expect((await admin("/organization-workbench/sessions")).status).toBe(403);
   expect((await updateMember("member", null)).status).toBe(200);
   expect((await member(target)).status).toBe(404);
   expect(await data<OrganizationAgentSpace[]>(await member(root))).toEqual([]);

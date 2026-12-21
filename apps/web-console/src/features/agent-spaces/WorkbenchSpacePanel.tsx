@@ -55,6 +55,8 @@ export function WorkbenchSpacePanel({ id, name, space, sessionId, busy, tab, hid
                 <option value="">选择 Agent</option>{detail.agents.map(item => <option key={item.versionId} value={item.versionId}>{`${item.name} · v${item.version}`}</option>)}
               </WorkspaceSelect> : version ? <p className="text-sm text-muted-foreground">{version.name} · v{version.version}</p>
                 : !available.length ? <p className="text-xs text-muted-foreground">在 Agent 页面发布一个已配置模型的版本，再加入此空间。</p> : null}
+              {detail.organizationId && detail.role === "owner" && version ? <Button variant="outline" size="sm" disabled={saving}
+                onClick={() => void space.removeVersion(version.versionId)}>移出所选 Agent</Button> : null}
               {available.length ? <div className="flex flex-wrap items-center gap-2 [&>button:first-child]:min-w-0 [&>button:first-child]:flex-1">
                 <WorkspaceSelect aria-label="可加入的 Agent 版本" value={bind} onValueChange={setBind} disabled={editing}>
                   <option value="">选择已发布版本</option>{available.map(item => <option key={item.versionId} value={item.versionId}>{`${item.name} · v${item.version}`}</option>)}

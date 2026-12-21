@@ -33,16 +33,17 @@ export class AgentSpacesService {
     return createAgentSpace(this.storage.database, issuer, subject, input);
   }
 
-  detail(id: string) {
-    const { actor, owner: _owner, ...space } = this.access.require(id, "read");
+  detail(id: string, organization = false) {
+    const scope = this.access.require(id, "read", organization);
+    const { actor, role, name } = scope;
     const db = this.storage.database;
-    const members = space.role === "owner"
+    const members = role === "owner"
       ? listSpaceMembers(db, actor.issuer, id)
       : [];
     const agents = db.prepare("select version_id as versionId,name,version from agent_space_agents where issuer=? and space_id=? order by name,version")
       .all(actor.issuer, id) as AgentSpaceBinding[];
-    const files = this.files.list({ ...space, actor, owner: _owner }).filter(file => !file.trashed || space.role === "owner");
-    return { ...space, members, agents, files, runs: this.runs.list(actor.issuer, id, actor.subject) };
+    const files = this.files.list(scope).filter(file => !file.trashed || role === "owner");
+    return { id, name, role, ...(scope.organizationId ? { organizationId: scope.organizationId } : {}), members, agents, files, runs: this.runs.list(actor.issuer, id, actor.subject) };
   }
 
   member(id: string, input: Record<string, unknown>) {
@@ -61,17 +62,17 @@ export class AgentSpacesService {
   }
 
   /** 列出可加入当前空间的固定版本。 */
-  availableVersions(id: string) {
-    this.access.require(id, "manage");
+  availableVersions(id: string, organization = false) {
+    this.access.require(id, "manage", organization);
     return this.versions.list().filter(version => version.modelId).map(({ id: versionId, name, version }) => ({ versionId, name, version }));
   }
 
-  bind(id: string, input: Record<string, unknown>) {
-    const { actor, owner } = this.access.require(id, "manage");
+  bind(id: string, input: Record<string, unknown>, organization = false) {
+    const { actor, owner } = this.access.require(id, "manage", organization);
     const versionId = spaceText(input.versionId, 64);
-    const version = !this.storage.isTenantScoped ? this.versions.getById(versionId) : runWithTenant({ issuer: actor.issuer, subject: owner, tenantId: personalTenantId(actor.issuer, owner) }, () => this.versions.getById(versionId));
-    if (!version) throw new AgentSpaceError(404, "SPACE_AGENT_NOT_FOUND", "此发布版本不属于空间所有者。");
-    if (!version.modelId && !this.storage.isTenantScoped) throw new AgentSpaceError(400, "SPACE_AGENT_MODEL_REQUIRED", "请配置模型并发布新的 Agent 版本。");
+    const version = organization || !this.storage.isTenantScoped ? this.versions.getById(versionId) : runWithTenant({ issuer: actor.issuer, subject: owner, tenantId: personalTenantId(actor.issuer, owner) }, () => this.versions.getById(versionId));
+    if (!version) throw new AgentSpaceError(404, "SPACE_AGENT_NOT_FOUND", organization ? "此发布版本不属于当前组织。" : "此发布版本不属于空间所有者。");
+    if (!version.modelId && (organization || !this.storage.isTenantScoped)) throw new AgentSpaceError(400, "SPACE_AGENT_MODEL_REQUIRED", "请配置模型并发布新的 Agent 版本。");
     const db = this.storage.database;
     db.transaction(() => {
       const count = db.prepare("select count(*) from agent_space_agents where issuer=? and space_id=? and version_id<>?").pluck().get(actor.issuer, id, versionId) as number;
@@ -81,8 +82,8 @@ export class AgentSpacesService {
     return { versionId, name: version.name, version: version.version };
   }
 
-  unbind(id: string, versionId: string) {
-    const { actor } = this.access.require(id, "manage");
+  unbind(id: string, versionId: string, organization = false) {
+    const { actor } = this.access.require(id, "manage", organization);
     const db = this.storage.database;
     db.transaction(() => {
       db.prepare("delete from agent_space_agents where issuer=? and space_id=? and version_id=?").run(actor.issuer, id, versionId);

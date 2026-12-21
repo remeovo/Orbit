@@ -40,7 +40,7 @@ export class AgentSpaceExecutionService {
     const tenant = currentServiceTenant();
     const sandbox = this.sandbox;
     if (!sandbox) throw new Error("SPACE_RUNTIME_UNAVAILABLE");
-    const models = tenant?.tenantId.startsWith(PERSONAL_TENANT_PREFIX) ? this.models : !tenant ? this.localModels : undefined;
+    const models = tenant ? this.models : this.localModels;
     if (!models) throw new Error("SPACE_INPUT_INVALID");
     const input = record(value);
     const { runId, reference, task, instructions } = input;

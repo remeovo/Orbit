@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import type { OrganizationAgentSpace, OrganizationAgentSpaceDetail } from "@orbit/runtime-contracts";
-import { currentOrganizationAccess, requireOrganizationPermission } from "../identity/organization-authorization.js";
+import { requireOrganizationPermission } from "../identity/organization-authorization.js";
 import { OrganizationOperationsService } from "../identity/organization-operations.service.js";
 import { requireTenantContext } from "../identity/tenant-context.js";
 import { WorkflowDatabase } from "../storage/workflow-database.js";
-import { AgentSpaceError } from "./agent-space-access.js";
+import { AgentSpaceAccess, AgentSpaceError } from "./agent-space-access.js";
 import { createAgentSpace, listSpaceMembers, writeSpaceMember } from "./agent-space-catalog.js";
+import { invalidateUnauthorizedSpaceRuns } from "./agent-space-run-invalidation.js";
 import { spaceText } from "./agent-space-input.js";
 
 export const ORGANIZATION_SPACE_MEMBERSHIP = Symbol("organization space membership");
@@ -18,18 +19,10 @@ export type OrganizationSpaceMembership = (issuer: string, organizationId: strin
 export class OrganizationAgentSpacesService {
   constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase,
     @Inject(OrganizationOperationsService) private readonly operations: OrganizationOperationsService,
+    @Inject(AgentSpaceAccess) private readonly access: AgentSpaceAccess,
     @Inject(ORGANIZATION_SPACE_MEMBERSHIP) private readonly isMember: OrganizationSpaceMembership) {}
 
-  list(): OrganizationAgentSpace[] {
-    requireOrganizationPermission("space.read");
-    const { issuer, tenantId, subject } = requireTenantContext();
-    const canManage = currentOrganizationAccess()?.permissions.includes("space.manage") ? 1 : 0;
-    return this.storage.database.prepare(`select s.id,s.name,s.owner as createdBy,s.organization_id as organizationId,
-      case when ? then 'owner' else m.role end as role
-      from agent_spaces s left join agent_space_members m on m.issuer=s.issuer and m.space_id=s.id and m.subject=?
-      where s.issuer=? and s.organization_id=? and (? or m.subject is not null) order by s.name,s.id`)
-      .all(canManage, subject, issuer, tenantId, canManage) as OrganizationAgentSpace[];
-  }
+  list(): OrganizationAgentSpace[] { return this.access.organizationSpaces(); }
 
   create(input: Record<string, unknown>): OrganizationAgentSpace {
     requireOrganizationPermission("space.manage");
@@ -60,13 +53,15 @@ export class OrganizationAgentSpacesService {
       throw new AgentSpaceError(404, "SPACE_ORGANIZATION_MEMBER_NOT_VERIFIED", "请确认对方是当前组织的成员，并已登录 Orbit。");
     }
     this.operations.mutate({ type: "agent-space", id }, role === null ? "space.member.remove" : "space.member.set",
-      () => writeSpaceMember(this.storage.database, issuer, id, subject, role), "space.manage");
+      () => {
+        writeSpaceMember(this.storage.database, issuer, id, subject, role);
+        invalidateUnauthorizedSpaceRuns(this.storage.database, issuer, id);
+      }, "space.manage");
     return { subject, role };
   }
 
   private requireVisible(id: string) {
-    // Each organization has at most 20 spaces. Use the same visibility rule for discovery and direct access.
-    const space = this.list().find(space => space.id === id);
+    const space = this.access.organizationSpaces(id)[0];
     if (!space) throw new AgentSpaceError(404, "SPACE_NOT_FOUND", "空间不存在。");
     return space;
   }

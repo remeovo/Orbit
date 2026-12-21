@@ -10,13 +10,14 @@ import { useWorkbenchSpace } from "../agent-spaces/use-workbench-space";
 import { useTenantTask } from "../tenant-skills/use-tenant-task";
 import "./personal-workbench.css";
 
-const root = "/api/personal-workbench/sessions";
-
-/** 个人会话按账号恢复选择，空间文件和执行权限每次从服务端读取。 */
+/** SaaS 会话按账号和归属恢复选择，文件和执行权限由服务端复查。 */
 export function PersonalWorkbenchView({ session, initialSpace, onSessionInvalid }: {
   session: BrowserIdentitySession; initialSpace?: string; onSessionInvalid: () => void;
 }) {
-  const storageKey = `orbit:personal-conversation:${session.tenantId}`;
+  const organization = session.scope !== "personal";
+  const root = `/api/${organization ? "organization" : "personal"}-workbench/sessions`;
+  const storageKey = organization ? `orbit:organization-conversation:${JSON.stringify([session.issuer, session.tenantId, session.user.subject])}`
+    : `orbit:personal-conversation:${session.tenantId}`;
   const panelId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const { run, busy, error, setError } = useTenantTask(onSessionInvalid);
@@ -44,12 +45,14 @@ export function PersonalWorkbenchView({ session, initialSpace, onSessionInvalid 
   const space = useWorkbenchSpace(currentSpace?.id, selected || undefined, running, session);
   const tab = tabs[draftKey] ?? (activeTurn?.spaceRun ? "runs" : "files");
   const canRun = space.detail?.role === "owner" || space.detail?.role === "runner";
+  const canUseModel = !organization || session.permissions.includes("model.use");
   const fileRun = space.selection.inputIds.length > 0;
   const modelId = view?.modelId ?? (model || models[0]?.reference || PERSONAL_WORKBENCH_FILE_MODEL);
-  const hint = fileRun ? !canRun ? "当前角色无法运行空间文件。" : !space.version ? "请先选择空间里的运行 Agent。"
+  const hint = fileRun ? !canRun ? "当前空间角色无法运行文件。" : !canUseModel ? "当前组织角色无权使用组织模型。" : !space.version ? "请先选择空间里的运行 Agent。"
     : space.selection.inputIds.some(id => !space.files.some(file => file.id === id)) ? "本轮有文件已不可用。"
     : draft.trim().length > 500 ? "文件任务最多 500 字。" : ""
-    : modelId === PERSONAL_WORKBENCH_FILE_MODEL ? "选择 CSV 开始，或添加个人模型后新建文本对话。" : "";
+    : organization ? "选择工作区及 CSV 后运行任务。"
+      : modelId === PERSONAL_WORKBENCH_FILE_MODEL ? "选择 CSV 开始，或添加个人模型后新建文本对话。" : "";
 
   async function list(signal: AbortSignal, next?: string) {
     const query = next ? `?${new URLSearchParams({ cursor: next })}` : "";
@@ -60,11 +63,11 @@ export function PersonalWorkbenchView({ session, initialSpace, onSessionInvalid 
   }
   useEffect(() => { void run(async signal => {
     const [directory, connections] = await Promise.all([
-      requestJson<{ data: AgentSpace[] }>("/api/agent-spaces", { signal }, session),
-      requestJson<{ data: OrganizationModelConnectionsPage }>("/api/organization-model-connections?limit=100", { signal }, session),
+      requestJson<{ data: AgentSpace[] }>(organization ? "/api/organization-agent-spaces" : "/api/agent-spaces", { signal }, session),
+      organization ? undefined : requestJson<{ data: OrganizationModelConnectionsPage }>("/api/organization-model-connections?limit=100", { signal }, session),
       list(signal),
     ]);
-    if (!signal.aborted) { setSpaces(directory.data); setModels(connections.data.connections); }
+    if (!signal.aborted) { setSpaces(directory.data); if (connections) setModels(connections.data.connections); }
   }); }, [refresh]);
   useEffect(() => {
     if (!selected) return;
@@ -145,8 +148,8 @@ export function PersonalWorkbenchView({ session, initialSpace, onSessionInvalid 
     aria-label={open ? "收起 Agent 空间" : "展开 Agent 空间"} onClick={() => setOpen(value => !value)}>
     {open ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
   </Button> : null}</>;
-  return <main className="personal-workbench" aria-label="个人主对话">
-    <aside className="personal-conversations" aria-label="个人对话目录">
+  return <main className="personal-workbench" aria-label={organization ? "组织空间对话" : "个人主对话"}>
+    <aside className="personal-conversations" aria-label={organization ? "组织对话目录" : "个人对话目录"}>
       <button disabled={busy || running} onClick={() => choose("")}>新聊天</button>
       <label>对话<select aria-label="对话" value={selected} disabled={busy || running} onChange={event => choose(event.target.value)}>
         <option value="">新聊天</option>{sessions.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
@@ -161,7 +164,7 @@ export function PersonalWorkbenchView({ session, initialSpace, onSessionInvalid 
         }, true);
       }}><option value="">无工作区</option>{spaceId && !currentSpace ? <option value={spaceId}>已失去访问权限</option> : null}
         {spaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      {!selected ? <label>主会话模型<select aria-label="主会话模型" value={modelId} onChange={event => setModel(event.target.value)}>
+      {!organization && !selected ? <label>主会话模型<select aria-label="主会话模型" value={modelId} onChange={event => setModel(event.target.value)}>
         <option value={PERSONAL_WORKBENCH_FILE_MODEL}>仅 CSV 任务</option>{models.map(item => <option key={item.reference} value={item.reference}>{item.name}</option>)}
       </select></label> : null}
       <button onClick={() => { space.reload(); setRefresh(value => value + 1); }}>刷新</button>

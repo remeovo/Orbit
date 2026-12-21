@@ -28,8 +28,8 @@ export class AgentSpaceFiles {
     return row;
   }
 
-  upload(id: string, input: Record<string, unknown>) {
-    const scope = this.access.require(id, "edit");
+  upload(id: string, input: Record<string, unknown>, organization = false) {
+    const scope = this.access.require(id, "edit", organization);
     return this.storage.database.transaction(() => this.add(scope, spaceFileName(input.name), spaceCsv(input.csv), null)).immediate();
   }
 

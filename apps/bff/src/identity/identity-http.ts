@@ -31,6 +31,24 @@ function modelRoute(route: string) {
     || route === "GET /api/organization-model-connections/usage/today");
 }
 
+function workbenchRoute(route: string, scope: "personal" | "organization") {
+  const root = `/api/${scope}-workbench/sessions`;
+  return route === `GET ${root}` || route === `POST ${root}`
+    || new RegExp(`^GET ${root}/[^/%]+(?:/(history|events))?$`).test(route)
+    || new RegExp(`^PATCH ${root}/[^/%]+/workspace$`).test(route)
+    || new RegExp(`^POST ${root}/[^/%]+/(messages|turns/[^/%]+/cancel)$`).test(route);
+}
+
+function organizationSpaceRoute(route: string, execution: boolean) {
+  if (/^(GET|POST) \/api\/organization-agent-spaces$/.test(route)
+    || /^GET \/api\/organization-agent-spaces\/[^/%]+$/.test(route)
+    || /^POST \/api\/organization-agent-spaces\/[^/%]+\/members$/.test(route)) return true;
+  return execution && (workbenchRoute(route, "organization")
+    || /^GET \/api\/organization-agent-spaces\/[^/%]+\/(?:workbench|available-versions|files\/[^/%]+)$/.test(route)
+    || /^POST \/api\/organization-agent-spaces\/[^/%]+\/(?:agents|files|files\/[^/%]+\/restore|runs\/[^/%]+\/decision)$/.test(route)
+    || /^DELETE \/api\/organization-agent-spaces\/[^/%]+\/agents\/[^/%]+$/.test(route));
+}
+
 /** 只开放已经完成组织归属、权限和运行隔离验收的纯数据 Workflow API。 */
 function isAllowedSaasRoute(method: string, pathname: string, workflowAccess: boolean, modelAccess: boolean, chatAccess: boolean, skillAccess: boolean): boolean {
   const route = `${method} ${pathname}`;
@@ -112,14 +130,9 @@ export function createIdentityHttp(config: Extract<IdentityConfig, { mode: "saas
         || /^(GET|POST) \/api\/agent-spaces$/.test(route)
         || /^GET \/api\/agent-spaces\/[^/%]+(?:\/files\/[^/%]+)?$/.test(route)
         || /^POST \/api\/agent-spaces\/[^/%]+\/(?:members|agents|files|runs|files\/[^/%]+\/restore|runs\/[^/%]+\/decision)$/.test(route)
-        || /^(GET|POST) \/api\/personal-workbench\/sessions$/.test(route)
-        || /^GET \/api\/personal-workbench\/sessions\/[^/%]+(?:\/(history|events))?$/.test(route)
-        || /^PATCH \/api\/personal-workbench\/sessions\/[^/%]+\/workspace$/.test(route)
-        || /^POST \/api\/personal-workbench\/sessions\/[^/%]+\/(messages|turns\/[^/%]+\/cancel)$/.test(route)
+        || workbenchRoute(route, "personal")
         || /^DELETE \/api\/agent-spaces\/[^/%]+\/agents\/[^/%]+$/.test(route)
-      : (config.organizationSpaceAccess === "restricted" && (/^(GET|POST) \/api\/organization-agent-spaces$/.test(route)
-          || /^GET \/api\/organization-agent-spaces\/[^/%]+$/.test(route)
-          || /^POST \/api\/organization-agent-spaces\/[^/%]+\/members$/.test(route)))
+      : (config.organizationSpaceAccess === "restricted" && organizationSpaceRoute(route, config.modelAccess === "restricted"))
         || isAllowedSaasRoute(req.method, url.pathname, config.workflowAccess === "restricted", config.modelAccess === "restricted", config.chatAccess === "restricted", config.skillAccess === "restricted");
     if (!allowed) {
       writeJson(res, 403, errorPayload("SAAS_CAPABILITY_NOT_ISOLATED", "This capability is unavailable in shared SaaS mode"));

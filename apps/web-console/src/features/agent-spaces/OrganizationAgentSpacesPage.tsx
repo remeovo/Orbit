@@ -9,7 +9,7 @@ const roleLabel: Record<AgentSpaceRole, string> = { owner: "管理员", viewer: 
 type IdentityProps = { session: BrowserIdentitySession; onSessionInvalid: () => void };
 
 /** Shows the current organization's authorized spaces and member controls. */
-export function OrganizationAgentSpacesPage({ session, onSessionInvalid }: IdentityProps) {
+export function OrganizationAgentSpacesPage({ session, onSessionInvalid, onChat }: IdentityProps & { onChat?: (spaceId: string) => void }) {
   const { run, busy, error } = useTenantTask(onSessionInvalid);
   const [items, setItems] = useState<OrganizationAgentSpace[]>([]);
   const [selected, setSelected] = useState("");
@@ -51,6 +51,7 @@ export function OrganizationAgentSpacesPage({ session, onSessionInvalid }: Ident
     </aside>
     <div>
       {error ? <p role="alert" className="tenant-error">{error}</p> : null}
+      {space && onChat ? <button type="button" onClick={() => onChat(space.id)}>在空间中新建对话</button> : null}
       {space ? <OrganizationSpaceMembers key={space.id} id={space.id} session={session} onSessionInvalid={onSessionInvalid}
         onUnavailable={() => {
           setItems(current => current.filter(item => item.id !== space.id));

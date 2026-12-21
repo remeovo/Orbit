@@ -24,6 +24,7 @@ export type AgentSpaceRun = {
 };
 
 export type AgentSpaceDetail = AgentSpace & {
+  organizationId?: string;
   members: AgentSpaceMember[];
   agents: AgentSpaceBinding[];
   files: AgentSpaceFile[];
