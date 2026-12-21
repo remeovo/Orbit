@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { chromium } from "playwright";
 import { expect, it } from "vitest";
 import { createTestHttpsProxy } from "../../../../scripts/test-https-proxy.mjs";
 import { createBffHttpServer } from "../../src/server.js";
+import { WorkflowDatabase } from "../../src/storage/workflow-database.js";
 import { createKeycloakFixture } from "../helpers/keycloak-fixture.js";
 import { createStaticWebFixture } from "../helpers/static-web-fixture.mjs";
 import { builtinNodeRegistry } from "@orbit/workflow-core";
@@ -41,9 +43,10 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     const agent = await startAgentProcess(root, token);
     cleanup.push(() => stopAgent(agent.child));
     const sessionSecret = randomUUID().replaceAll("-", "").repeat(2);
-    const startBff = () => createBffHttpServer({
+    const workflowDataRoot = join(root, "workflows");
+    const startBff = (dataRoot = workflowDataRoot) => createBffHttpServer({
       agentBaseUrl: agent.baseURL, agentServiceToken: token, filePath: join(root, "business.json"),
-      workflowDataRoot: join(root, "workflows"), skillDataRoot: join(root, "skills"),
+      workflowDataRoot: dataRoot, skillDataRoot: join(root, "skills"),
       identity: { mode: "saas", baseURL, issuerBaseURL: keycloak.issuer, jwksURL: `${keycloak.issuer}/protocol/openid-connect/certs`,
         clientID: keycloak.clientID, clientSecret: keycloak.clientSecret, sessionSecret,
         sessionStorePath: join(root, "sessions.sqlite"), organizationSpaceAccess: "restricted", workflowAccess: "restricted" },
@@ -184,10 +187,24 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     const files = (await (await member.page.request.get(filesURL)).json()).data;
     expect(files.filter((file: { workflowRunId?: string }) => file.workflowRunId === runId)).toHaveLength(1);
     expect((await other.page.request.get(filesURL)).status()).toBe(404);
+    const restoredRoot = join(root, "restored-workflows"), snapshot = "space-recovery.sqlite";
+    await mkdir(join(restoredRoot, "backups"), { recursive: true });
+    const liveDatabase = new Database(join(workflowDataRoot, "workflows.sqlite"), { readonly: true, fileMustExist: true });
+    try { await liveDatabase.backup(join(restoredRoot, "backups", snapshot)); }
+    finally { liveDatabase.close(); }
+    await WorkflowDatabase.restoreOffline({ workflowDataRoot: restoredRoot, requireTenantContext: true }, snapshot);
+    await close(bff);
+    bff = await startBff(restoredRoot);
+    backend = await listenHttp(bff);
     await admin.page.reload();
     await download.waitFor();
-    const afterRefresh = (await (await member.page.request.get(filesURL)).json()).data;
-    expect(afterRefresh).toEqual(files);
+    const [restoredReport] = await Promise.all([admin.page.waitForEvent("download"), download.click()]);
+    expect(await readFile((await restoredReport.path())!, "utf8")).toBe(csv);
+    expect((await (await member.page.request.get(filesURL)).json()).data).toEqual(files);
+    const restoredRun = await member.page.request.get(runURL(runId));
+    expect(restoredRun.status(), await restoredRun.text()).toBe(200);
+    expect((await restoredRun.json()).data).toMatchObject({ status: "succeeded", spaceWorkflow: { artifact: { name: "monthly-report.csv", workflowRunId: runId } } });
+    expect((await other.page.request.get(runURL(runId))).status()).toBe(404);
 
     const second = await launch("monthly-report.csv");
     const secondId = second.turn.workflowRun.runId as string;

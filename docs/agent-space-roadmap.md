@@ -134,7 +134,12 @@ pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
 
 ### 下一步 · 目标部署环境验收
 
-为组织空间和 Workflow 准备预发布环境，验证真实组织角色映射、Agent Runtime 连接和 SQLite 迁移与备份恢复，再从两个独立会话复验上传、审批、产物下载和撤权。
+1. 使用当前部署版本在目标主机备份 `WORKFLOW_DATA_ROOT` 中的产品 SQLite。按现有部署流程保管备份，并使用副本演练离线恢复。新版 BFF 首次打开 v26 数据库会升级到 v27，升级后运行 `pnpm --filter agent-bff workflows:health`，核对 `migrationVersion` 和已有空间、成员、固定版本及文件。回退旧版时使用升级前的 SQLite 备份。 [备份与恢复命令](server-hardening.md)
+2. 在预发布 BFF 启用 `BFF_SAAS_ORGANIZATION_SPACE_ACCESS=restricted` 和 `BFF_SAAS_WORKFLOW_ACCESS=restricted`。核对 `GET /api/auth/config` 的能力开关和 `GET /api/readyz` 的就绪状态。使用实际 IdP 为发起人、独立审批人及空间外账号登录，确认 `orbit_org_roles` 从目标组织映射。 [SaaS 部署配置](saas-identity.md)
+3. 在 `/studio` 上传合成 CSV，发起带审批节点的固定版本 Workflow，重启 BFF 后由第二个账号审批。核对下载内容、来源运行 ID 与产物数量，复用产物再发起一个等待审批的运行。移出绑定后确认审批返回 `409`、运行进入取消状态、产物数量不增加。空间外账号请求相关运行和文件应返回 `404`。
+4. 在独立数据目录做 v27 备份恢复，保留 Agent Runtime 的运行目录，重启 BFF 并复验原审批人可以读取运行、原发起人可以下载且只有一份产物、空间外账号仍被拒绝。记录部署版本、迁移版本、两次运行 ID 与恢复验收结果。
+
+**隔离环境复验。** `pnpm --filter agent-bff test test/unit/storage/workflow-database.test.ts` 验证了 v26 备份离线恢复时升级 v27。`pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces` 使用真实 Keycloak、Chrome 和 Mastra 验证 v27 恢复后产物可下载、可复用、权限仍生效。目标预发布环境待验收。 [迁移测试](../apps/bff/test/unit/storage/workflow-database.test.ts) · [浏览器验收](../apps/bff/test/live/organization-agent-spaces-browser.test.ts)
 
 ## 本地复验入口
 

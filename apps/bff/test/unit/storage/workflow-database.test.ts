@@ -123,6 +123,53 @@ describe("WorkflowDatabase", () => {
     } finally { reopened.onModuleDestroy(); }
   });
 
+  it("离线恢复 v26 组织空间备份时升级 v27 并保留原绑定、成员和 CSV", async () => {
+    const workflowDataRoot = await root();
+    const options = { workflowDataRoot, requireTenantContext: true };
+    const database = new WorkflowDatabase(options);
+    const actor = { issuer: "https://identity.example", tenantId: "team", subject: "owner" };
+    const csv = Buffer.from("region,total\nEast,30\n");
+    const backup = "space-v26.sqlite";
+    let versionId: string;
+    try {
+      versionId = runWithTenant(actor, () => {
+        const repository = new SqliteWorkflowsRepository(database);
+        const draft = repository.createDraft(createTestDraft("monthly-sales"));
+        return repository.publishVersion({ schemaVersion: draft.schemaVersion, workflowId: draft.id,
+          contentHash: "test-version", createdAt: draft.createdAt, createdBy: actor.subject, nodes: draft.nodes, edges: draft.edges }).id;
+      });
+      const db = database.database;
+      db.prepare("insert into agent_spaces(issuer,id,owner,name,organization_id) values (?,?,?,?,?)")
+        .run(actor.issuer, "space", actor.subject, "销售", actor.tenantId);
+      db.prepare("insert into agent_space_members values (?,?,?,?)").run(actor.issuer, "space", "runner", "runner");
+      db.prepare("insert into agent_space_workflows values (?,?,?,?)").run(actor.issuer, actor.tenantId, "space", versionId);
+      db.prepare("insert into agent_space_files(issuer,space_id,id,name,csv,changed_by) values (?,?,?,?,?,?)")
+        .run(actor.issuer, "space", "file", "sales.csv", csv, actor.subject);
+      await mkdir(database.backupRoot, { recursive: true });
+      await db.backup(join(database.backupRoot, backup));
+    } finally { database.onModuleDestroy(); }
+
+    const legacy = new Database(join(workflowDataRoot, "backups", backup));
+    try {
+      legacy.exec(`drop table agent_space_workflow_data;
+        alter table agent_space_files drop column workflow_run_id;
+        delete from schema_migrations where version=27;`);
+      expect(legacy.prepare("select max(version) from schema_migrations").pluck().get()).toBe(26);
+    } finally { legacy.close(); }
+
+    await WorkflowDatabase.restoreOffline(options, backup);
+    const restored = new WorkflowDatabase(options);
+    try {
+      const db = restored.database;
+      expect(restored.health().migrationVersion).toBe(27);
+      expect(db.prepare("select tenant_id,space_id,version_id from agent_space_workflows").get())
+        .toEqual({ tenant_id: actor.tenantId, space_id: "space", version_id: versionId });
+      expect(db.prepare("select subject,role from agent_space_members").get()).toEqual({ subject: "runner", role: "runner" });
+      expect(db.prepare("select csv,workflow_run_id from agent_space_files").get()).toEqual({ csv, workflow_run_id: null });
+      expect(db.pragma("foreign_key_check")).toEqual([]);
+    } finally { restored.onModuleDestroy(); }
+  });
+
   it("在线备份和恢复保持草稿事务一致性", async () => {
     const database = new WorkflowDatabase({ workflowDataRoot: await root() });
     const repository = new SqliteWorkflowsRepository(database);
