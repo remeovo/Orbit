@@ -115,6 +115,25 @@ describe("组织说明型技能", () => {
     });
     expect(as(["admin"], () => service.upload(textPackage()), "beta").published).toBe(false);
   });
+  it("先按组织、关键词和发布状态筛选，再使用固定引用分页", () => {
+    const { service } = fixture();
+    const foreign = as(["admin"], () => service.upload(textPackage()), "beta");
+    as(["admin"], () => {
+      const one = service.upload(textPackage());
+      const two = service.upload(textPackage("2.0.0"));
+      service.publish(one.reference, { packageSha256: one.packageSha256 });
+      expect(service.list({ query: " WRITING ", status: "published", limit: 1 })).toEqual({ items: [expect.objectContaining({ reference: one.reference })] });
+      expect(service.list({ query: "2.0.0", status: "draft" }).items).toEqual([two]);
+      expect(service.list({ skillId: "unknown-guide" }).items).toEqual([]);
+      const first = service.list({ skillId: "writing-guide", limit: 1 });
+      const second = service.list({ skillId: "writing-guide", limit: 1, cursor: first.nextCursor });
+      expect([...first.items, ...second.items].map(item => item.reference).sort()).toEqual([one.reference, two.reference].sort());
+      expect([...first.items, ...second.items]).not.toContainEqual(foreign);
+      for (const query of [{ query: ["writing"] }, { query: "a".repeat(81) }, { status: "constructor" }, { skillId: "../writing" }]) {
+        expect(() => service.list(query)).toThrowError(expect.objectContaining({ code: "SKILL_PAGE_INVALID" }));
+      }
+    });
+  });
   it("畸形分页参数和发布 hash 类型明确返回 400，不隐式转换为其他目录或冲突", () => {
     const { service } = fixture();
     as(["admin"], () => {

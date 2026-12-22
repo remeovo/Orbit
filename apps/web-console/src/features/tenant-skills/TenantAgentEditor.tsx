@@ -49,7 +49,7 @@ export function TenantAgentEditor({ value, session, onSessionInvalid, onSave, di
   };
   useEffect(() => { if (session.permissions.includes("model.read")) loadModels(); }, []);
   useEffect(() => { setSkills([]); setSkillCursor(undefined); if (skillsEnabled) loadSkills(); return () => { skillReads.current++; }; }, [scope, skillsEnabled]);
-  return <form className="tenant-card" onSubmit={event => { event.preventDefault(); if (!modelReference) return; onSave({ name, instructions, modelReference, ...(skillsEnabled ? { skillReferences: bindings } : {}), ...(value ? { expectedRevision: value.revision } : {}) }); }}>
+  return <form className="tenant-card" onSubmit={event => { event.preventDefault(); if (!modelReference || pendingBinding) return; onSave({ name, instructions, modelReference, ...(skillsEnabled ? { skillReferences: bindings } : {}), ...(value ? { expectedRevision: value.revision } : {}) }); }}>
     <h2>{value ? "编辑 Agent 草稿" : "新建 Agent"}</h2>
     {error ? <p className="tenant-error" role="alert">{error}</p> : null}
     <Button variant="ghost" size="sm" type="button" disabled={disabled || loadingSkills || loadingModels} onClick={() => { loadModels(); if (skillsEnabled) loadSkills(); }}>{skillsEnabled ? "刷新可选连接与技能" : "刷新模型连接"}</Button>
@@ -65,17 +65,21 @@ export function TenantAgentEditor({ value, session, onSessionInvalid, onSave, di
       {skillsEnabled ? <><h3>草稿技能绑定 · {bindings.length}/4</h3>
       {pendingBinding ? <Button variant="outline" size="sm" type="button" disabled={bindings.length >= 4}
         onClick={() => setBindings(current => [...current, pendingBinding.reference])}>加入 {pendingBinding.name} · {pendingBinding.version}</Button> : null}
-      {bindings.map(reference => <div key={reference} className="tenant-skill-binding"><code>{reference}</code>
+      {pendingBinding && bindings.length >= 4 ? <p>草稿已有 4 个绑定。请替换其中一个版本。</p> : null}
+      {bindings.map(reference => {
+        const entry = reference === skillToBind?.reference ? skillToBind : skills.find(item => item.reference === reference);
+        return <div key={reference} className="tenant-skill-binding">{entry ? <p>{entry.name} · {entry.version}</p> : null}<code>{reference}</code>
         <Button variant="ghost" size="sm" type="button" onClick={() => setBindings(current => current.filter(item => item !== reference))}>移除此绑定</Button>
         {pendingBinding ? <Button variant="ghost" size="sm" type="button" onClick={() => setBindings(current => current.map(item => item === reference ? pendingBinding.reference : item))}>替换为 {pendingBinding.name} · {pendingBinding.version}</Button> : null}
-      </div>)}
+        </div>;
+      })}
       <label>绑定技能来源<WorkspaceSelect aria-label="绑定技能来源" value={scope} onValueChange={selectedValue => setScope(selectedValue as typeof scope)}><option value="organization">组织私有</option><option value="public">平台公共</option></WorkspaceSelect></label>
       <div className="tenant-skill-options">{skills.filter(item => item.state === "active" && item.published).map(item => <label key={item.reference}><Checkbox as="span" checked={bindings.includes(item.reference)} disabled={!bindings.includes(item.reference) && bindings.length >= 4}
         onCheckedChange={checked => setBindings(current => checked ? [...current, item.reference] : current.filter(reference => reference !== item.reference))} /><span>{item.name} · {item.version}<small>{item.packageSha256}</small></span></label>)}</div>
       {!skills.some(item => item.state === "active" && item.published) ? <p>当前已加载目录没有可绑定的已发布技能。</p> : null}
       {skillCursor ? <Button variant="ghost" size="sm" type="button" onClick={() => loadSkills(skillCursor)}>加载更多可选技能</Button> : null}
       <p className="tenant-caption">保存后固定技能版本与哈希。修改草稿不会改变已有发布版本或会话。</p></> : null}
-      <Button variant="primary" size="sm" className="tenant-primary" type="submit" disabled={!modelReference}>保存 Agent 草稿</Button>
+      <Button variant="primary" size="sm" className="tenant-primary" type="submit" disabled={!modelReference || Boolean(pendingBinding)}>保存 Agent 草稿</Button>
     </fieldset>
   </form>;
 }

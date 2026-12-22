@@ -17,6 +17,13 @@ export function isSkillLicensePath(path: string): boolean {
   return /^(LICENSE|NOTICE)(\.(md|txt))?$/i.test(path);
 }
 
+/** 搜索匹配名称、ID 与版本；状态筛选把活跃草稿和发布版本分开。 */
+export type OrganizationSkillDirectoryFilters = {
+  query?: string;
+  skillId?: string;
+  status?: "" | "draft" | "published" | "disabled" | "withdrawn" | "reclaimed";
+};
+
 /** 固定技能版本摘要；reference 为服务端生成的命名空间引用，不能用本机 skill ID 替代。 */
 export type OrganizationSkillVersion = {
   reference: string; scope: "organization" | "public"; skillId: string; name: string; version: string;

@@ -9,7 +9,7 @@ import { OrganizationSkillError, validateOrganizationSkillPackage } from "./orga
 export class OrganizationSkillsService {
   constructor(private readonly repository: OrganizationSkillsRepository, private readonly operations: OrganizationOperationsService, private readonly enabled = false, private readonly lifecycle?: OrganizationSkillLifecycleRepository) {}
   private requireEnabled() { if (!this.enabled) throw new OrganizationSkillError(403, "SKILL_ACCESS_DISABLED", "组织技能尚未启用。"); }
-  list(input: { scope?: unknown; limit?: unknown; cursor?: unknown }) { this.requireEnabled(); this.operations.require("skill.read"); return this.repository.list(input); }
+  list(input: Parameters<OrganizationSkillsRepository["list"]>[0]) { this.requireEnabled(); this.operations.require("skill.read"); return this.repository.list(input); }
   get(reference: string) { this.requireEnabled(); this.operations.require("skill.read"); return this.repository.get(reference); }
   download(reference: string) { this.requireEnabled(); this.operations.require("skill.read"); return this.repository.read(reference).package; }
   upload(input: unknown) {

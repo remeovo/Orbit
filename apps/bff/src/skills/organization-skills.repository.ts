@@ -5,6 +5,15 @@ import type { OrganizationSkillVersion } from "@orbit/runtime-contracts";
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { OrganizationSkillError, validateOrganizationSkillPackage } from "./organization-skill-package.js";
 
+type DirectoryQuery = Partial<Record<"scope" | "limit" | "cursor" | "query" | "skillId" | "status", unknown>>;
+const skillStatusConditions = {
+  draft: "state='active' and published_at is null",
+  published: "state='active' and published_at is not null",
+  disabled: "state='disabled'",
+  withdrawn: "state='withdrawn'",
+  reclaimed: "state='reclaimed'",
+};
+
 type Row = { issuer: string; tenant_id: string; reference: string; skill_id: string; version: string; name: string;
   package_sha256: string; package_json: string; bytes: number; created_by: string; created_at: number; published_at: number | null; state: OrganizationSkillVersion["state"]; revision: number };
 function summary(row: Row): OrganizationSkillVersion {
@@ -17,17 +26,30 @@ function summary(row: Row): OrganizationSkillVersion {
 @Injectable()
 export class OrganizationSkillsRepository {
   constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase) {}
-  list(input: { scope?: unknown; limit?: unknown; cursor?: unknown }) {
-    if (Object.keys(input).some((key) => !["scope", "limit", "cursor"].includes(key))) throw new OrganizationSkillError(400, "SKILL_PAGE_INVALID");
+  list(input: DirectoryQuery) {
+    if (Object.keys(input).some((key) => !["scope", "limit", "cursor", "query", "skillId", "status"].includes(key))) throw new OrganizationSkillError(400, "SKILL_PAGE_INVALID");
     const scope = input.scope ?? "organization"; const limit = input.limit === undefined ? 50 : Number(input.limit); const cursor = input.cursor ?? "";
+    const { query = "", skillId = "", status = "" } = input;
     if (typeof scope !== "string" || !["organization", "public"].includes(scope)
       || input.limit !== undefined && typeof input.limit !== "number" && typeof input.limit !== "string"
       || !Number.isSafeInteger(limit) || limit < 1 || limit > 100 || typeof cursor !== "string"
+      || typeof query !== "string" || query.length > 80 || /[\u0000-\u001f\u007f]/.test(query)
+      || typeof skillId !== "string" || skillId.length > 80 || skillId && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skillId)
+      || typeof status !== "string" || status && !Object.hasOwn(skillStatusConditions, status)
       || cursor.length > 60 || cursor && !/^(?:org|public)-skill:[a-f0-9-]{36}$/.test(cursor)) throw new OrganizationSkillError(400, "SKILL_PAGE_INVALID");
     const tenant = requireServiceTenant();
-    const rows = this.storage.database.prepare(`select * from organization_skill_versions where issuer=? and tenant_id=? and reference>?
-      ${scope === "public" ? "and published_at is not null" : ""} order by reference limit ?`)
-      .all(scope === "public" ? "" : tenant.issuer, scope === "public" ? "" : tenant.tenantId, cursor, limit + 1) as Row[];
+    const conditions = ["issuer=?", "tenant_id=?", "reference>?"];
+    const parameters = [scope === "public" ? "" : tenant.issuer, scope === "public" ? "" : tenant.tenantId, cursor];
+    if (scope === "public") conditions.push("published_at is not null");
+    const term = query.trim();
+    if (term) {
+      conditions.push("(instr(lower(name),lower(?))>0 or instr(skill_id,lower(?))>0 or instr(lower(version),lower(?))>0)");
+      parameters.push(term, term, term);
+    }
+    if (skillId) { conditions.push("skill_id=?"); parameters.push(skillId); }
+    if (status) conditions.push(skillStatusConditions[status as keyof typeof skillStatusConditions]);
+    const rows = this.storage.database.prepare(`select * from organization_skill_versions where ${conditions.join(" and ")} order by reference limit ?`)
+      .all(...parameters, limit + 1) as Row[];
     return { items: rows.slice(0, limit).map(summary), ...(rows.length > limit ? { nextCursor: rows[limit - 1]!.reference } : {}) };
   }
   private row(reference: string) {

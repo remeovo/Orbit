@@ -138,6 +138,69 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     expect(JSON.stringify(requests.at(-1).body)).not.toContain("M4_BROWSER_NEW_VERSION");
     await alice.page.getByRole("button", { name: "删除验证会话", exact: true }).click();
     await alice.page.getByText("验证会话已删除，Memory 将按保留策略清理。", { exact: true }).waitFor();
+    await enterSkills(alice.page);
+    const directorySearch = alice.page.getByLabel("搜索技能", { exact: true });
+    await directorySearch.fill("missing guide");
+    await alice.page.getByRole("button", { name: "搜索", exact: true }).click();
+    await alice.page.getByText("没有符合条件的技能版本。", { exact: true }).waitFor();
+    await directorySearch.fill("BROWSER-GUIDE");
+    await alice.page.getByRole("button", { name: "搜索", exact: true }).click();
+    await select(alice.page, "版本状态", "已发布可用");
+    const family = alice.page.getByRole("region", { name: "技能 browser-guide" });
+    await family.getByRole("button", { name: /Browser guide.*3.0.0/ }).click();
+    expect(await family.getByRole("button", { name: /Browser guide.*4.0.0/ }).count()).toBe(0);
+    await alice.page.getByRole("button", { name: "派生新版本", exact: true }).click();
+    const derive = alice.page.getByRole("form", { name: "派生新版本" });
+    await derive.getByLabel("版本", { exact: true }).fill("3.0.0");
+    await derive.getByRole("button", { name: "保存新版本草稿" }).click();
+    await derive.getByRole("alert").getByText("请输入与来源不同的版本号。", { exact: true }).waitFor();
+    await derive.getByLabel("版本", { exact: true }).fill("5.0.0");
+    const sourceMarkdown = await derive.getByLabel("编辑 SKILL.md").inputValue();
+    await derive.getByLabel("编辑 SKILL.md").fill(sourceMarkdown.replace(marker, "ORBIT_BROWSER_UPGRADED_SKILL"));
+    const [derived] = await Promise.all([
+      alice.page.waitForResponse(response => new URL(response.url()).pathname === "/api/organization-skills" && response.request().method() === "POST"),
+      derive.getByRole("button", { name: "保存新版本草稿" }).click(),
+    ]);
+    expect(derived.status(), await derived.text()).toBe(201);
+    const three = (await derived.json()).data;
+    expect(three).toMatchObject({ skillId: one.skillId, version: "5.0.0", published: false });
+    expect(three.packageSha256).not.toBe(one.packageSha256);
+    await alice.page.getByRole("heading", { name: "Browser guide 5.0.0", exact: true }).waitFor();
+    await select(alice.page, "对比基准", "3.0.0 · 可用");
+    await alice.page.getByLabel("修改 · SKILL.md", { exact: true }).getByRole("heading", { name: "基准", exact: true }).waitFor();
+    await enterSkills(bob.page);
+    await bob.page.getByRole("button", { name: /Browser guide.*5.0.0/ }).click();
+    await bob.page.getByRole("button", { name: "发布此版本" }).click();
+    await bob.page.getByRole("region", { name: "技能详情" }).getByText(/可用 · 已发布/).waitFor();
+    await alice.page.getByRole("button", { name: "刷新技能列表" }).click();
+    await alice.page.getByRole("button", { name: "用于 Agent", exact: true }).click();
+    await alice.page.getByRole("button", { name: /Browser fixed agent/ }).click();
+    await alice.page.getByRole("button", { name: "替换为 Browser guide · 5.0.0" }).click();
+    const [upgrade] = await Promise.all([
+      alice.page.waitForResponse(response => new URL(response.url()).pathname === `/api/organization-agents/${profile.id}` && response.request().method() === "PUT"),
+      alice.page.getByRole("button", { name: "保存 Agent 草稿" }).click(),
+    ]);
+    expect(upgrade.status(), await upgrade.text()).toBe(200);
+    expect((await upgrade.json()).data.skills).toEqual([expect.objectContaining({ skillId: three.reference, packageSha256: three.packageSha256 })]);
+    await bob.page.getByRole("button", { name: "Agent 配置", exact: true }).click();
+    await bob.page.getByRole("button", { name: /Browser fixed agent/ }).click();
+    await bob.page.getByRole("button", { name: "发布 Agent 版本" }).click();
+    await bob.page.getByText(/发布 v2 ·/).waitFor();
+    await alice.page.getByRole("button", { name: "刷新 Agent 列表" }).click();
+    await select(alice.page, "验证发布版本", "v2");
+    await alice.page.getByLabel("验证消息").fill("Validate the upgraded guide.");
+    await alice.page.getByRole("button", { name: "发送验证消息", exact: true }).click();
+    await alice.page.getByText("运行状态：succeeded", { exact: true }).waitFor();
+    expect(JSON.stringify(requests.at(-1).body)).toContain("ORBIT_BROWSER_UPGRADED_SKILL");
+    await alice.page.getByRole("button", { name: "删除验证会话", exact: true }).click();
+    await alice.page.getByText("验证会话已删除，Memory 将按保留策略清理。", { exact: true }).waitFor();
+    await select(alice.page, "验证发布版本", "v1");
+    await alice.page.getByLabel("验证消息").fill("Validate the historical guide after the upgrade.");
+    await alice.page.getByRole("button", { name: "发送验证消息", exact: true }).click();
+    await alice.page.getByText("运行状态：succeeded", { exact: true }).waitFor();
+    expect(JSON.stringify(requests.at(-1).body)).toContain("M4_BROWSER_FIXED_GUIDE");
+    await alice.page.getByRole("button", { name: "删除验证会话", exact: true }).click();
+    await alice.page.getByText("验证会话已删除，Memory 将按保留策略清理。", { exact: true }).waitFor();
     await enterSkills(bob.page); await bob.page.getByRole("button", { name: /Browser guide.*3.0.0/ }).click();
     const stale = await bob.context.newPage(); stale.setDefaultTimeout(15_000); stale.on("pageerror", error => failures.push(error.message));
     await stale.goto(`${baseURL}/studio`); await enterSkills(stale); await stale.getByRole("button", { name: /Browser guide.*3.0.0/ }).click();
@@ -155,7 +218,7 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     expect(await bob.page.getByRole("button", { name: "停用", exact: true }).count()).toBe(0);
     expect((await exportSkill(bob.page, "writing-guide-1.0.0.json")).files.map(file => file.path)).toContain("SKILL.md");
     await enterSkills(alice.page); await alice.page.getByRole("button", { name: /Browser guide.*3.0.0/ }).click();
-    await alice.page.getByText(/Agent 草稿 1 个 · 历史发布版本 1 个/).waitFor();
+    await alice.page.getByText(/Agent 草稿 0 个 · 历史发布版本 1 个/).waitFor();
     if (process.env.ORBIT_SKILL_BROWSER_SCREENSHOT) await alice.page.screenshot({ path: process.env.ORBIT_SKILL_BROWSER_SCREENSHOT.replace(/\.png$/, "-desktop.png"), fullPage: true });
     await alice.page.setViewportSize({ width: 390, height: 844 });
     expect(await alice.page.locator(".tenant-studio").evaluate(root => root.scrollWidth <= root.clientWidth + 1)).toBe(true);

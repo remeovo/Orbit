@@ -2,17 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../components/beui/components/motion/button/base";
 import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
 import { getErrorMessage, UserInputError } from "../../../lib/errors/error-factory";
-import { organizationSkillPackageLimits as limits } from "@orbit/runtime-contracts";
+import { organizationSkillPackageLimits as limits, type OrganizationSkillVersion } from "@orbit/runtime-contracts";
 import type { SkillPackageInput } from "../../../api/types";
 import type { readSkillZip } from "../skill-zip";
 
-/** Prepare a new local text skill or preview a portable archive before saving. */
-export function SkillPackageEditor({ mode, submitLabel, organization = false, onSave, onClose }: {
-  mode: "create" | "import"; submitLabel: string; organization?: boolean; onSave: (input: SkillPackageInput, signal: AbortSignal) => Promise<void>; onClose: () => void;
+/** 新建个人技能、预览可移植包，或基于组织版本编辑新草稿。 */
+export function SkillPackageEditor({ mode, submitLabel, organization = false, source, onSave, onClose }: {
+  mode: "create" | "import" | "derive"; submitLabel: string; organization?: boolean;
+  source?: { version: OrganizationSkillVersion; files: SkillPackageInput["files"] }; onSave: (input: SkillPackageInput, signal: AbortSignal) => Promise<void>; onClose: () => void;
 }) {
-  const [id, setId] = useState("");
-  const [name, setName] = useState("");
-  const [version, setVersion] = useState("1.0.0");
+  const [id, setId] = useState(source?.version.skillId ?? "");
+  const [name, setName] = useState(source?.version.name ?? "");
+  const [version, setVersion] = useState(source ? "" : "1.0.0");
+  const [draftFiles, setDraftFiles] = useState(source?.files ?? []);
   const [description, setDescription] = useState("");
   const [body, setBody] = useState("");
   const [reference, setReference] = useState("");
@@ -22,6 +24,7 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, on
   const generation = useRef(0);
   const submission = useRef<AbortController>();
   useEffect(() => () => { generation.current++; submission.current?.abort(); }, []);
+  const title = mode === "create" ? "新建 Skill" : mode === "derive" ? "派生新版本" : "导入技能 ZIP";
   const hasMetadata = imported?.files.some(file => file.path === "skill.json");
   async function preview(file: File) {
     const request = ++generation.current;
@@ -51,10 +54,16 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, on
     submission.current = controller;
     setBusy(true);
     try {
-      const files = imported ? [...imported.files] : [{ path: "SKILL.md", content: `---\nname: ${id.trim()}\ndescription: ${JSON.stringify(description.trim())}\n---\n\n${body.trim()}\n` }];
-      (await import("../skill-zip")).readSkillHeader(files.find(file => file.path === "SKILL.md")!.content);
-      if (!hasMetadata) files.push({ path: "skill.json", content: JSON.stringify({ id: id.trim(), name: name.trim(), version: version.trim() }) });
-      if (!imported && reference.trim()) files.push({ path: "references/notes.txt", content: reference.trim() });
+      const files = source ? [...draftFiles] : imported ? [...imported.files] : [{ path: "SKILL.md", content: `---\nname: ${id.trim()}\ndescription: ${JSON.stringify(description.trim())}\n---\n\n${body.trim()}\n` }];
+      if (source) {
+        if (version.trim() === source.version.version) throw new UserInputError("请输入与来源不同的版本号。");
+        const metadata = files.findIndex(file => file.path === "skill.json");
+        files[metadata] = { path: "skill.json", content: JSON.stringify({ ...JSON.parse(files[metadata].content), id, name: name.trim(), version: version.trim() }) };
+      } else {
+        (await import("../skill-zip")).readSkillHeader(files.find(file => file.path === "SKILL.md")!.content);
+        if (!hasMetadata) files.push({ path: "skill.json", content: JSON.stringify({ id: id.trim(), name: name.trim(), version: version.trim() }) });
+        if (!imported && reference.trim()) files.push({ path: "references/notes.txt", content: reference.trim() });
+      }
       if (files.length > limits.files) throw new UserInputError(`技能包最多包含 ${limits.files} 个文件（含 skill.json）。`);
       if (organization) {
         const encoder = new TextEncoder();
@@ -74,20 +83,25 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, on
     } catch (cause) { if (request === generation.current) setError(getErrorMessage(cause)); }
     finally { submission.current = undefined; if (request === generation.current) setBusy(false); }
   }
-  return <form className="hub-upload-panel grid gap-3" aria-label={mode === "create" ? "新建 Skill" : "导入技能 ZIP"} aria-busy={busy}
+  return <form className="hub-upload-panel grid gap-3" aria-label={title} aria-busy={busy}
     onSubmit={event => { event.preventDefault(); void save(); }}>
-    <h2>{mode === "create" ? "新建 Skill" : "导入技能 ZIP"}</h2>
+    <h2>{title}</h2>
+    {source ? <p>来源 {source.version.name} · {source.version.version}。保存后生成待发布的新版本。</p> : null}
     {mode === "import" ? <label className="grid gap-1">选择技能 ZIP<input type="file" accept=".zip,application/zip" disabled={Boolean(submission.current)} onChange={event => {
       const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void preview(file);
     }} /></label> : null}
-    {mode === "create" || imported ? <>
+    {mode !== "import" || imported ? <>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <label className="grid gap-1">技能 ID<input className="input" required maxLength={64} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={id}
-          readOnly={!!imported} disabled={busy} onChange={event => setId(event.target.value)} placeholder="shipment-guide" /></label>
+          readOnly={Boolean(imported || source)} disabled={busy} onChange={event => setId(event.target.value)} placeholder="shipment-guide" /></label>
         <label className="grid gap-1">显示名称<input className="input" required maxLength={80} value={name} readOnly={hasMetadata} disabled={busy} onChange={event => setName(event.target.value)} /></label>
         <label className="grid gap-1">版本<input className="input" required maxLength={40} value={version} readOnly={hasMetadata} disabled={busy} onChange={event => setVersion(event.target.value)} /></label>
       </div>
-      {imported ? <><p>{imported.description}</p><ul aria-label="技能包文件" className="grid gap-1">{imported.files.map(file =>
+      {source ? <div className="grid gap-2">{draftFiles.map((file, index) => file.path === "skill.json" || file.path === "permissions.json" ? null :
+        <WorkspaceDisclosure key={file.path} label={file.path} defaultOpen={file.path === "SKILL.md"}>
+          <textarea className="input w-full" aria-label={`编辑 ${file.path}`} rows={6} value={file.content} disabled={busy}
+            onChange={event => { const content = event.target.value; setDraftFiles(current => current.map((entry, position) => position === index ? { ...entry, content } : entry)); }} />
+        </WorkspaceDisclosure>)}</div> : imported ? <><p>{imported.description}</p><ul aria-label="技能包文件" className="grid gap-1">{imported.files.map(file =>
         <li key={file.path}><WorkspaceDisclosure label={file.path}><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{file.content}</pre></WorkspaceDisclosure></li>)}</ul></>
         : <><label className="grid gap-1">何时使用<input className="input" required maxLength={1024} value={description} disabled={busy} onChange={event => setDescription(event.target.value)} /></label>
           <label className="grid gap-1">Skill 说明<textarea className="input" required rows={6} value={body} disabled={busy} onChange={event => setBody(event.target.value)} /></label>

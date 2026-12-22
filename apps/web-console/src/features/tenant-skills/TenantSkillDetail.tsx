@@ -1,3 +1,4 @@
+import { SkillPackageEditor } from "../skills/components/SkillPackageEditor";
 import { SkillZipDownload } from "../skills/components/SkillZipDownload";
 import { WorkspaceDisclosure } from "../../components/controls/WorkspaceDisclosure";
 import { WorkspaceSelect } from "../../components/controls/WorkspaceSelect";
@@ -13,13 +14,17 @@ export const skillStateLabels = { active: "可用", disabled: "已停用", withd
 const actionLabels = { disable: "停用", restore: "恢复", withdraw: "撤回", reclaim: "回收正文" };
 
 /** 固定技能的内容、引用与状态；危险操作必须确认，冲突只刷新而不重放。 */
-export function TenantSkillDetail({ value, versions, session, onSessionInvalid, onChanged, onUse }: {
-  value: OrganizationSkillVersion; versions: OrganizationSkillVersion[]; session: BrowserIdentitySession;
+export function TenantSkillDetail({ value, session, onSessionInvalid, onChanged, onUse, onDerive }: {
+  value: OrganizationSkillVersion; session: BrowserIdentitySession;
   onSessionInvalid: () => void; onChanged: (value?: OrganizationSkillVersion) => void; onUse?: (skill: OrganizationSkillVersion) => void;
+  onDerive?: (pack: OrganizationTextSkillPackage, signal: AbortSignal) => Promise<void>;
 }) {
   const { run, busy, error } = useTenantTask(onSessionInvalid);
   const [content, setContent] = useState<OrganizationTextSkillPackage>();
   const [references, setReferences] = useState<OrganizationSkillReferences>();
+  const [versions, setVersions] = useState<OrganizationSkillVersion[]>([]);
+  const [versionCursor, setVersionCursor] = useState<string>();
+  const [deriving, setDeriving] = useState(false);
   const [comparison, setComparison] = useState<OrganizationTextSkillPackage>();
   const [compareTo, setCompareTo] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -30,10 +35,20 @@ export function TenantSkillDetail({ value, versions, session, onSessionInvalid, 
     setReferences(undefined);
     void run(async signal => {
       const api = skillApi(session, signal);
-      const [refs, text] = await Promise.all([api.references(value.reference), value.state === "reclaimed" ? undefined : api.content(value.reference)]);
-      if (!signal.aborted && generation === details.current) { setReferences(refs); setContent(text); }
+      const [refs, text, family] = await Promise.all([api.references(value.reference), value.state === "reclaimed" ? undefined : api.content(value.reference), api.list(value.scope, "", { skillId: value.skillId })]);
+      if (!signal.aborted && generation === details.current) {
+        setReferences(refs); setContent(text); setVersions(family.items); setVersionCursor(family.nextCursor);
+      }
     });
   }, [value.reference, value.revision, refresh, run]);
+  const loadMoreVersions = () => void run(async signal => {
+    const generation = details.current;
+    const family = await skillApi(session, signal).list(value.scope, versionCursor, { skillId: value.skillId });
+    if (!signal.aborted && generation === details.current) {
+      setVersions(current => [...current, ...family.items.filter(item => !current.some(old => old.reference === item.reference))]);
+      setVersionCursor(family.nextCursor);
+    }
+  }, true);
   const selectComparison = (reference: string) => {
     const generation = ++reads.current; setCompareTo(reference); setComparison(undefined);
     if (reference) void run(async signal => {
@@ -102,10 +117,14 @@ export function TenantSkillDetail({ value, versions, session, onSessionInvalid, 
       </> : null}
       {canUse ? <Button type="button" variant="primary" size="sm" disabled={busy} onClick={() => onUse(value)}>用于 Agent</Button> : null}
     </div>
+    {onDerive && content && value.state !== "reclaimed" ? deriving
+      ? <SkillPackageEditor mode="derive" organization source={{ version: value, files: content.files }} submitLabel="保存新版本草稿" onSave={onDerive} onClose={() => setDeriving(false)} />
+      : <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setDeriving(true)}>派生新版本</Button> : null}
     {value.state === "reclaimed" ? <p>正文已回收，版本身份与哈希保留。</p> : content ? content.files.map(file => <WorkspaceDisclosure label={<>{file.path}</>} key={file.path} defaultOpen={file.path === "SKILL.md"}><pre>{file.content}</pre></WorkspaceDisclosure>) : <p role="status">正在读取正文…</p>}
-    {content && candidates.length ? <div><h3>版本对比</h3><label>对比基准<WorkspaceSelect aria-label="对比基准" value={compareTo} onValueChange={selectedValue => selectComparison(selectedValue)}>
-      <option value="">选择已加载的同技能版本</option>{candidates.map(item => <option key={item.reference} value={item.reference}>{item.version} · {skillStateLabels[item.state]}</option>)}
-    </WorkspaceSelect></label><p className="tenant-caption">从基准版本 → 当前 {value.version}。更多版本可在列表中继续加载。</p>
+    {content && (candidates.length || versionCursor) ? <div><h3>版本对比</h3><label>对比基准<WorkspaceSelect aria-label="对比基准" value={compareTo} onValueChange={selectedValue => selectComparison(selectedValue)}>
+      <option value="">选择同一技能的版本</option>{candidates.map(item => <option key={item.reference} value={item.reference}>{item.version} · {skillStateLabels[item.state]}</option>)}
+    </WorkspaceSelect></label><p className="tenant-caption">从基准版本 → 当前 {value.version}。</p>
+      {versionCursor ? <Button variant="ghost" size="sm" disabled={busy} onClick={loadMoreVersions}>加载更多同技能版本</Button> : null}
       {comparison && !differences.length ? <p>两个版本的文本一致。</p> : null}
       {differences.map(file => <WorkspaceDisclosure label={<>{file.kind} · {file.path}</>} key={file.path} defaultOpen>
         <div className="tenant-skill-diff"><div><h4>基准</h4><pre>{file.before ?? "（不存在）"}</pre></div><div><h4>当前</h4><pre>{file.after ?? "（不存在）"}</pre></div></div>
