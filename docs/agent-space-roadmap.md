@@ -122,14 +122,14 @@ pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
 
 ## 组织空间 · 从会话发起 Workflow
 
-- 在空间对话右侧的「Workflow」页签，选择已绑定版本，按需填写 JSON 参数后运行。BFF 从会话归属解析空间，发起人需要空间 Owner 或 Runner 角色及 `workflow.run`。组织会话和直接启动共用组织请求额度。 [会话提交](../apps/bff/src/workbench/personal-workbench.service.ts)
+- Owner 在空间详情加入已发布的固定版本。执行者在空间对话右侧的「Workflow」页签按任务名称打开表单，按该版本开始节点声明填写参数，也可展开高级 JSON 输入。BFF 从会话归属解析空间，发起人需要空间 Owner 或 Runner 角色及 `workflow.run`。组织会话和直接启动共用组织请求额度。 [会话提交](../apps/bff/src/workbench/personal-workbench.service.ts)
 - 运行 ID 在向 Runtime 提交前写入会话回合。重新提交原回合只返回原记录。启动待确认时用同一 ID 核对运行。聊天显示提交回执，右侧显示实际状态和输出。对话备注保留在私有历史，只有表单参数进入组织运行。 [运行面板](../apps/web-console/src/features/agent-spaces/SpaceWorkflowRunPanel.tsx)
 - 取消、审批和恢复沿用组织 Workflow 的权限与运行 ID，发起人不能审批自己的运行。空间降权或移除绑定会拒绝新的提交。已受理的运行继续由 Workflow 控制面管理，可以在 BFF 重启后继续审批。 [组织 Workflow 入口](workflow-authenticated-entrypoint.md)
 
 ## 组织空间 · Workflow 文件输入与产物
 
-- 右侧「Workflow」可上传或选中最多两份本空间的 CSV。Owner 和 Editor 可以上传，Owner 和 Runner 可按组织执行权限发起运行。发布版本可以在开始节点声明数组 `spaceFiles`，每项为 `{ id, name, csv }`，顺序与勾选顺序一致。合并后的参数和文件共同遵守现有 Workflow 输入上限。 [空间文件运行](../apps/bff/src/agent-spaces/space-workflow-data.ts)
-- 填写 `.csv` 产物文件名时，成功运行的最终输出需提供字符串 `csv`。产物写回发起时的空间，可在运行详情下载，也可刷新文件列表后作为下一次输入。SQLite v27 记录来源运行，重复提交、并发刷新、审批恢复和后台补收共用同一个产物。 [运行面板](../apps/web-console/src/features/agent-spaces/SpaceWorkflowRunPanel.tsx) · [后台补收](../apps/bff/src/workflow-runs/space-workflow-reconciliation.ts)
+- 右侧「Workflow」可上传或选中最多两份本空间的 CSV。Owner 和 Editor 可以上传，Owner 和 Runner 可按组织执行权限发起运行。发布版本在开始节点声明数组 `spaceFiles` 后，任务表单显示两个选文件位置。Runtime 按表单位置收到 `{ id, name, csv }`，因此两期报表可约定第一份为本期、第二份为上期。合并后的参数和文件共同遵守现有 Workflow 输入上限。 [空间文件运行](../apps/bff/src/agent-spaces/space-workflow-data.ts)
+- 结束节点声明 `csv` 输出的任务，表单默认把结果保存为 `report.csv`，执行者可以改名或清空文件名。保存时成功运行的最终输出需提供字符串 `csv`。产物写回发起时的空间，可在运行详情下载，也可刷新文件列表后作为下一次输入。SQLite v27 记录来源运行，重复提交、并发刷新、审批恢复和后台补收共用同一个产物。 [运行面板](../apps/web-console/src/features/agent-spaces/SpaceWorkflowRunPanel.tsx) · [后台补收](../apps/bff/src/workflow-runs/space-workflow-reconciliation.ts)
 - 带文件或产物的运行需要当前空间读取权限。发起人的空间运行权限被撤销、绑定被移出或输入进入回收站时会封存运行，停止审批和产物写回，由 BFF 尝试取消尚未结束的执行。已写回的产物作为共享空间文件管理。 [撤权逻辑](../apps/bff/src/agent-spaces/space-workflow-invalidation.ts)
 
 ### 本地验收记录

@@ -109,7 +109,10 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     const start = draft.nodes.find(node => node.kind === "builtin" && node.type === "start");
     const end = draft.nodes.find(node => node.kind === "builtin" && node.type === "end");
     if (start?.kind !== "builtin" || start.type !== "start" || end?.kind !== "builtin" || end.type !== "end") throw new Error("Missing workflow boundaries");
-    start.config.inputs.push({ id: "spaceFiles", name: "Space files", dataType: "array", required: true });
+    start.config.inputs.push(
+      { id: "month", name: "报表月份", dataType: "string", required: true },
+      { id: "spaceFiles", name: "销售 CSV（先本期，再上期）", dataType: "array", required: true },
+    );
     start.ports = builtinNodeRegistry.get("start")!.createPorts(start.config);
     end.config.outputs.push({ id: "csv", name: "Report", value: { scope: "workflow-input", inputId: "spaceFiles", path: ["0", "csv"] } });
     const approval = builtinNodeRegistry.get("human-approval")!;
@@ -133,6 +136,16 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     await workflows.getByRole("button", { name: "加入 Workflow", exact: true }).click();
     const bound = workflows.getByRole("listitem").filter({ hasText: "销售月报 · v1" });
     await bound.waitFor();
+    const updatedDraft = structuredClone(draft);
+    const updatedStart = updatedDraft.nodes.find(node => node.id === "start");
+    if (updatedStart?.kind !== "builtin" || updatedStart.type !== "start") throw new Error("Missing updated start node");
+    const month = updatedStart.config.inputs.find(field => field.id === "month")!;
+    month.name = "新版月份";
+    updatedStart.ports = builtinNodeRegistry.get("start")!.createPorts(updatedStart.config);
+    const updated = await admin.page.request.put(`${workflowURL}/${draft.id}`, { data: { draft: updatedDraft, expectedRevision: 0 }, headers: { Origin: baseURL } });
+    expect(updated.status(), await updated.text()).toBe(200);
+    const publishedAgain = await setup(`${workflowURL}/${draft.id}/publish`, { expectedRevision: 1 });
+    expect(publishedAgain.status(), await publishedAgain.text()).toBe(201);
     await member.page.getByRole("button", { name: "刷新空间" }).click();
     await member.page.getByText("你的空间角色为编辑者。", { exact: true }).waitFor();
     const memberWorkflows = member.page.getByRole("region", { name: "空间 Workflow" });
@@ -149,17 +162,50 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     expect(await rail.isVisible()).toBe(false);
     await admin.page.getByRole("button", { name: "展开 Agent 空间", exact: true }).click();
     const csv = "region,total\nEast,30\n";
-    await rail.getByLabel("上传 Workflow 输入 CSV").setInputFiles({ name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
-    await rail.getByRole("checkbox", { name: "sales.csv", exact: true }).waitFor();
+    const previousCsv = "region,total\nEast,20\n";
+    const upload = async (fileName: string, content: string) => {
+      const field = rail.getByLabel("上传 Workflow 输入 CSV");
+      await expect.poll(() => field.isEnabled()).toBe(true);
+      const [response] = await Promise.all([
+        admin.page.waitForResponse(reply => reply.url() === `${spaceURL}/files` && reply.request().method() === "POST"),
+        field.setInputFiles({ name: fileName, mimeType: "text/csv", buffer: Buffer.from(content) }),
+      ]);
+      expect(response.status()).toBe(200);
+    };
+    await upload("sales.csv", csv);
+    await upload("previous.csv", previousCsv);
     const launch = async (inputFile = "sales.csv") => {
-      await rail.getByRole("button", { name: "运行 Workflow 版本", exact: true }).click();
-      await admin.page.getByRole("option", { name: "销售月报 · v1", exact: true }).click();
-      await rail.getByRole("textbox", { name: "空间 Workflow 输入 JSON" }).fill('{"month":"2026-12"}');
-      await rail.getByRole("checkbox", { name: inputFile, exact: true }).check();
-      await rail.getByRole("textbox", { name: "CSV 产物文件名（可选）" }).fill("monthly-report.csv");
+      await rail.getByRole("button", { name: "销售月报", exact: true }).click();
+      const startButton = rail.getByRole("button", { name: "运行 Workflow", exact: true });
+      await rail.getByRole("textbox", { name: "报表月份", exact: true }).waitFor();
+      expect(await rail.getByRole("textbox", { name: "新版月份", exact: true }).count()).toBe(0);
+      expect(await rail.getByRole("textbox", { name: "空间 Workflow 输入 JSON" }).count()).toBe(0);
+      if (inputFile === "sales.csv") {
+        const advanced = rail.getByRole("checkbox", { name: "高级 JSON 输入" });
+        await advanced.check();
+        await rail.getByRole("textbox", { name: "空间 Workflow 输入 JSON" }).fill("{");
+        await startButton.click();
+        await rail.getByRole("alert").getByText("运行输入需要是有效的 JSON 对象。", { exact: true }).waitFor();
+        await advanced.uncheck();
+      }
+      await startButton.click();
+      await rail.getByRole("alert").getByText("报表月份 是必填输入。", { exact: true }).waitFor();
+      await rail.getByRole("textbox", { name: "报表月份", exact: true }).fill("2026-12");
+      await startButton.click();
+      await rail.getByRole("alert").getByText("请选择第一份 CSV。", { exact: true }).waitFor();
+      const choose = async (label: string, file: string) => {
+        await rail.getByRole("button", { name: label, exact: true }).click();
+        await admin.page.getByRole("option", { name: file, exact: true }).click();
+      };
+      // 先点第二个位置，仍须按表单槽位传给 Runtime。
+      await choose("第二份 CSV（可选）", "previous.csv");
+      await choose("第一份 CSV", inputFile);
+      const output = rail.getByRole("textbox", { name: "CSV 产物文件名（可选）" });
+      expect(await output.inputValue()).toBe("report.csv");
+      await output.fill("monthly-report.csv");
       const [response] = await Promise.all([
         admin.page.waitForResponse(reply => /\/api\/organization-workbench\/sessions\/[^/]+\/messages$/.test(reply.url()) && reply.request().method() === "POST"),
-        rail.getByRole("button", { name: "运行 Workflow", exact: true }).click(),
+        startButton.click(),
       ]);
       expect(response.status(), await response.text()).toBe(202);
       return { turn: (await response.json()).data.turn, messageURL: response.url(), input: response.request().postDataJSON() };
@@ -173,7 +219,9 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     expect((await member.page.request.get(first.messageURL.replace(/\/messages$/, ""))).status()).toBe(404);
     expect((await other.page.request.get(runURL(runId))).status()).toBe(404);
     const waiting: BrowserWorkflowRun = (await (await member.page.request.get(runURL(runId))).json()).data;
-    expect(waiting).toMatchObject({ versionId: first.turn.workflowRun.versionId, initiatedBy: admin.subject, inputs: { month: "2026-12", spaceFiles: [{ name: "sales.csv", csv }] } });
+    expect(waiting).toMatchObject({ versionId: first.turn.workflowRun.versionId, initiatedBy: admin.subject, inputs: {
+      month: "2026-12", spaceFiles: [{ name: "sales.csv", csv }, { name: "previous.csv", csv: previousCsv }],
+    } });
     const interrupt = waiting.waiting?.waiting;
     if (interrupt?.kind !== "approval") throw new Error("Expected the space Workflow to wait for approval");
     const decision = { interruptId: interrupt.interruptId, idempotencyKey: randomUUID(), action: "approve", data: {} };
@@ -187,8 +235,15 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     const replay = await setup(first.messageURL, first.input);
     expect(replay.status()).toBe(202);
     expect((await replay.json()).data).toMatchObject({ replayed: true, turn: { workflowRun: { runId } } });
-    const approved = await member.page.request.post(`${runURL(runId)}/resume`, { data: decision, headers: { Origin: baseURL } });
+    await member.page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "Workflow", exact: true }).click();
+    await member.page.getByRole("button", { name: "销售月报", exact: true }).click();
+    await member.page.getByRole("button", { name: `${runId} · waiting`, exact: true }).click();
+    const [approved] = await Promise.all([
+      member.page.waitForResponse(response => response.url() === `${runURL(runId)}/resume` && response.request().method() === "POST"),
+      member.page.getByRole("button", { name: "同意并继续", exact: true }).click(),
+    ]);
     expect(approved.status(), await approved.text()).toBe(200);
+    await member.page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "组织空间", exact: true }).click();
     await runDetail.getByText("已完成", { exact: true }).waitFor();
     const download = runDetail.getByRole("link", { name: "下载产物 monthly-report.csv", exact: true });
     const [report] = await Promise.all([admin.page.waitForEvent("download"), download.click()]);
@@ -221,7 +276,7 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     expect(secondId).not.toBe(runId);
     await runDetail.getByText("等待审批", { exact: true }).waitFor();
     const next = (await (await member.page.request.get(runURL(secondId))).json()).data as BrowserWorkflowRun;
-    expect(next.inputs).toMatchObject({ spaceFiles: [{ name: "monthly-report.csv", csv }] });
+    expect(next.inputs).toMatchObject({ spaceFiles: [{ name: "monthly-report.csv", csv }, { name: "previous.csv", csv: previousCsv }] });
     await admin.page.setViewportSize({ width: 1280, height: 820 });
     await admin.page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "组织空间", exact: true }).click();
     await bound.waitFor();
