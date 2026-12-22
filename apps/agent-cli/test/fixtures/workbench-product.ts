@@ -3,6 +3,8 @@ import { AgentSpaceFiles } from "../../../bff/src/agent-spaces/agent-space-files
 import { AgentSpaceRuns } from "../../../bff/src/agent-spaces/agent-space-runs.js";
 import { SqliteAgentVersionRepository } from "../../../bff/src/agents/sqlite-agent-version.repository.js";
 import { WorkbenchSpaceTools } from "../../../bff/src/workbench/workbench-space-tools.service.js";
+import { WorkbenchWorkspaceTools } from "../../../bff/src/workbench/workbench-workspace-tools.service.js";
+import { SettingsService } from "../../../bff/src/workspace/settings.service.js";
 import { ProfileService } from "../../../bff/src/workspace/profile.service.js";
 import { WorkbenchFiles } from "../../../bff/src/workbench/workbench-files.service.js";
 import { WorkbenchSkillTools } from "../../../bff/src/workbench/workbench-skill-tools.service.js";
@@ -31,7 +33,7 @@ export async function createWorkbenchProduct() {
   const models = new WorkbenchModelTools(qa.proxy), tools = new WorkbenchAgentTools(qa.agents, qa.versions, qa.workbench, qa.runs, models);
   const access = new AgentSpaceAccess(qa.database);
   const spaceRuns = new AgentSpaceRuns(qa.database, new SqliteAgentVersionRepository(qa.database), access, new AgentSpaceFiles(qa.database, access), qa.proxy);
-  const registry = createWorkbenchToolRegistry(tools, tasks, workflowTools, skillTools, models, new WorkbenchSpaceTools(repository, spaceRuns), new WorkbenchFiles(qa.database, repository), new ProfileService(qa.store));
+  const registry = createWorkbenchToolRegistry(tools, tasks, workflowTools, skillTools, models, new WorkbenchSpaceTools(repository, spaceRuns), new WorkbenchFiles(qa.database, repository), new WorkbenchWorkspaceTools(new ProfileService(qa.store), new SettingsService(qa.store)));
   const operations = new WorkbenchOperations(repository, state, grants, registry);
   const session = state.create({ modelId: "qa" }); let index = 0;
   function begin(message: string) { const turnId = `turn${++index}`; state.begin(session.id, { turnId, revision: state.get(session.id).revision, message }); const scope = grants.open(session.id, turnId); scope.grant.mainProgress = { generation: { calls: 1, completedCalls: 0, knownUsageCalls: 0 }, summary: { calls: 0, completedCalls: 0, knownUsageCalls: 0 }, reservedTokens: 5000, contextWindowTokens: 16000 }; return { ...scope, turnId }; }

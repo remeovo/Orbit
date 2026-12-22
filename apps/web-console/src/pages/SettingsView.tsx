@@ -82,7 +82,7 @@ export function SettingsView({
             {activeSection === "profile"
               ? "用于会话默认署名与本地档案，全部存储于本机。"
               : activeSection === "preferences"
-                ? "主题、语言与动效等本地偏好。"
+                ? "主题、语言与动效设置。"
                 : activeSection === "models" ? "配置模型与 API Key，供多个 Agent 复用。"
                 : "查看运行连接和测试会话状态。"}
           </p>
@@ -145,10 +145,10 @@ export function SettingsView({
                   <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>深色 / 浅色</div>
                 </div>
                 <div className="seg">
-                  <Button variant="ghost" size="sm" className={theme === "dark" ? "on" : ""} onClick={() => theme !== "dark" && onThemeToggle()}>
+                  <Button variant="ghost" size="sm" aria-pressed={theme === "dark"} className={theme === "dark" ? "on" : ""} onClick={() => theme !== "dark" && onThemeToggle()}>
                     深色
                   </Button>
-                  <Button variant="ghost" size="sm" className={theme === "light" ? "on" : ""} onClick={() => theme !== "light" && onThemeToggle()}>
+                  <Button variant="ghost" size="sm" aria-pressed={theme === "light"} className={theme === "light" ? "on" : ""} onClick={() => theme !== "light" && onThemeToggle()}>
                     浅色
                   </Button>
                 </div>

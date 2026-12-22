@@ -1,5 +1,7 @@
+import { isWorkspaceTheme, type WorkspaceTheme } from "@orbit/runtime-contracts";
+
 /** Visual themes supported by the Web console. */
-export type ThemeMode = "dark" | "light";
+export type ThemeMode = WorkspaceTheme;
 
 const STORAGE_KEY = "agent-web-console-theme";
 
@@ -7,7 +9,7 @@ type ThemeStorage = Pick<Storage, "getItem" | "setItem">;
 
 /** Returns a supported theme mode, falling back to dark for unknown values. */
 export function resolveInitialTheme(value: string | null | undefined): ThemeMode {
-  return value === "light" || value === "dark" ? value : "dark";
+  return isWorkspaceTheme(value) ? value : "dark";
 }
 
 /** Reads the persisted theme from browser storage. */

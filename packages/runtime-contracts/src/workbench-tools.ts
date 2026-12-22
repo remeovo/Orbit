@@ -1,4 +1,5 @@
 import { validateWorkflowJsonSchema, type WorkflowJsonSchema } from "@orbit/workflow-core";
+import { WORKSPACE_THEMES } from "./workspace-settings.js";
 import { workbenchId } from "./workbench-input.js";
 
 const text: WorkflowJsonSchema = { type: "string" }, revision: WorkflowJsonSchema = { type: "integer", minimum: 0 };
@@ -22,6 +23,13 @@ export const WORKBENCH_SKILL_TOOLS = {
 export const WORKBENCH_PROFILE_TOOLS = {
   get_my_profile: { description: "读取当前本地工作台用户的昵称和简介。用户身份由服务端决定。", effect: "read", schema: object({}) },
   update_my_display_name: { description: "用户明确要求修改自己的昵称时调用。先用 get_my_profile 读取最新昵称并作为 expectedDisplayName，displayName 是用户指定的新昵称，保留简介。", effect: "write", schema: object({ displayName: text, expectedDisplayName: text }, ["displayName", "expectedDisplayName"]) },
+} as const;
+
+const theme: WorkflowJsonSchema = { type: "string", enum: [...WORKSPACE_THEMES] };
+
+export const WORKBENCH_PREFERENCE_TOOLS = {
+  get_my_theme: { description: "查询当前本地工作台使用的是深色或浅色主题。", effect: "read", schema: object({}) },
+  update_my_theme: { description: "用户明确要求切换 Orbit 界面主题时调用。先用 get_my_theme 读取当前主题作为 expectedTheme；theme 为用户指定的 dark（深色）或 light（浅色）。", effect: "write", schema: object({ theme, expectedTheme: theme }, ["theme", "expectedTheme"]) },
 } as const;
 
 export const WORKBENCH_MODEL_TOOLS = {
@@ -73,6 +81,7 @@ export const WORKBENCH_TOOLS = {
   ...WORKBENCH_SKILL_TOOLS,
   ...WORKBENCH_MODEL_TOOLS,
   ...WORKBENCH_PROFILE_TOOLS,
+  ...WORKBENCH_PREFERENCE_TOOLS,
   ...WORKBENCH_DESIGN_TASK_TOOLS,
   ...WORKBENCH_WORKFLOW_TOOLS,
   ...WORKBENCH_AGENT_TOOLS,

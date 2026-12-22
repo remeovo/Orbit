@@ -2,6 +2,8 @@ import { AgentSpaceAccess } from "../../src/agent-spaces/agent-space-access.js";
 import { AgentSpaceFiles } from "../../src/agent-spaces/agent-space-files.js";
 import { AgentSpaceRuns } from "../../src/agent-spaces/agent-space-runs.js";
 import { WorkbenchSpaceTools } from "../../src/workbench/workbench-space-tools.service.js";
+import { WorkbenchWorkspaceTools } from "../../src/workbench/workbench-workspace-tools.service.js";
+import { SettingsService } from "../../src/workspace/settings.service.js";
 import { ProfileService } from "../../src/workspace/profile.service.js";
 import { WorkbenchFiles } from "../../src/workbench/workbench-files.service.js";
 import { WorkbenchAttachments } from "../../src/workbench/workbench-attachments.service.js";
@@ -64,7 +66,7 @@ export async function createWorkbenchFixture(fetchImpl?: typeof fetch) {
   const spaceAccess = new AgentSpaceAccess(db);
   const spaceRuns = new AgentSpaceRuns(db, versionRepository, spaceAccess, new AgentSpaceFiles(db, spaceAccess), proxy);
   const profile = new ProfileService(store);
-  const registry = createWorkbenchToolRegistry(tools, taskTools, workflowTools, skillTools, models, new WorkbenchSpaceTools(repository, spaceRuns), new WorkbenchFiles(db, repository), profile);
+  const registry = createWorkbenchToolRegistry(tools, taskTools, workflowTools, skillTools, models, new WorkbenchSpaceTools(repository, spaceRuns), new WorkbenchFiles(db, repository), new WorkbenchWorkspaceTools(profile, new SettingsService(store)));
   const operations = new WorkbenchOperations(repository, state, grants, registry);
   return { profile, attachments, skills, skillTools, root, db, store, proxy, agents, versions, runs, tests, repository, state, grants, tools, registry, operations, builder, taskTools, workflowTools, workflows, workflowDesigns,
     close: async () => { db.onModuleDestroy(); store.onModuleDestroy(); await rm(root, { recursive: true, force: true }); } };

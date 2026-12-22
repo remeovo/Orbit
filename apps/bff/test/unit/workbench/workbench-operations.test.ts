@@ -1,3 +1,4 @@
+import { SettingsService } from "../../../src/workspace/settings.service.js";
 import { WorkbenchError } from "../../../src/workbench/workbench.errors.js";
 import { WORKBENCH_AGENT_TOOLS, WORKBENCH_TOOLS } from "@orbit/runtime-contracts";
 import { WorkbenchOperations } from "../../../src/workbench/workbench-operations.service.js";
@@ -220,5 +221,29 @@ it("主对话与资料页共用本人资料，修改不同字段可合并，同�
     const stale = await qa.operations.call(token, auth, { ...edit, operationId: "stale-name" });
     expect(stale).toMatchObject({ status: "failed", error: { code: "PROFILE_CONFLICT" } });
     expect(await qa.profile.getProfile()).toEqual({ displayName: "验收用户", description: "页面简介" });
+  } finally { await qa.close(); }
+});
+
+it("本地主对话和资料设置共用主题，拒绝旧值或额外字段，重放不覆盖手动修改", async () => {
+  const qa = await createWorkbenchFixture();
+  const settings = new SettingsService(qa.store);
+  try {
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "theme", revision: 0, message: "把界面切到浅色主题" });
+    const { token } = qa.grants.open(session.id, "theme");
+    expect(await qa.operations.call(token, auth, { operationId: "read-theme", tool: "get_my_theme", arguments: {} })).toMatchObject({ status: "succeeded", result: { theme: "dark" } });
+    await settings.patchSettings({ language: "en-US" });
+    expect(await settings.getSettings()).toMatchObject({ themeStored: false });
+    const set = { operationId: "set-theme", tool: "update_my_theme", arguments: { theme: "light", expectedTheme: "dark" } };
+    await expect(qa.operations.call(token, auth, { ...set, arguments: { ...set.arguments, language: "zh-CN" } })).rejects.toMatchObject({ status: 400 });
+    await expect(qa.operations.call(token, auth, { ...set, arguments: { ...set.arguments, theme: "system" } })).rejects.toMatchObject({ status: 400 });
+    const saved = await qa.operations.call(token, auth, set);
+    expect(saved).toMatchObject({ status: "succeeded", result: { theme: "light" } });
+    expect(await settings.getSettings()).toMatchObject({ themeStored: true, settings: { theme: "light", language: "en-US" } });
+    await expect(settings.patchSettings({ theme: "dark", expectedTheme: null })).rejects.toMatchObject({ status: 409, code: "SETTINGS_THEME_CONFLICT" });
+    expect(await qa.operations.call(token, auth, { ...set, operationId: "stale-theme" })).toMatchObject({ status: "failed", error: { code: "SETTINGS_THEME_CONFLICT" } });
+    await settings.patchSettings({ theme: "dark" });
+    expect(await qa.operations.call(token, auth, set)).toEqual(saved);
+    expect(await settings.getSettings()).toMatchObject({ settings: { theme: "dark", language: "en-US" } });
   } finally { await qa.close(); }
 });

@@ -1,6 +1,6 @@
 # Orbit 主 Agent 模块化路线图
 
-更新于 2026-12-22。阶段 1、2 已完成，Workflow 的现有设计、运行和右侧排查链路已通过本地精调验收。阶段 3 的 Mastra 原生委派待迁移。阶段 4 已接入主对话读资料与改昵称，个人偏好待接入。[现有能力及入口](workbench-capability-coverage.md) · [既有实现与验收记录](workbench-assistant-roadmap.md)
+更新于 2026-12-22。阶段 1、2 已完成，Workflow 的现有设计、运行和右侧排查链路已通过本地精调验收。阶段 3 的 Mastra 原生委派待迁移。阶段 4 已接入主对话读资料、改昵称与切换深浅主题。界面语言与减弱动效待接入实际功能。[现有能力及入口](workbench-capability-coverage.md) · [既有实现与验收记录](workbench-assistant-roadmap.md)
 
 ## 目标架构
 
@@ -35,7 +35,7 @@
 | 1. 模块注册（已完成） | 已有 Agent、Workflow、Skill 和模型工具通过注册执行 | 当前主助手闭环 |
 | 2. 原生配置子 Agent（已完成） | 首页可通过 Mastra 原生委派完成多轮配置、保存和试跑 | 阶段 1 |
 | 3. 原生 Workflow 设计子 Agent | 首页可通过原生委派复用或补齐角色，保存并执行 Workflow | 阶段 2 |
-| 4. 账号与个人设置（资料首批已验收） | 首页可查当前账号资料、读偏好、更新允许的字段 | 阶段 1，可与阶段 2、3 并行 |
+| 4. 账号与个人设置（资料、主题已验收） | 首页可查当前账号资料、读偏好、更新允许的字段 | 阶段 1，可与阶段 2、3 并行 |
 | 5. Workflow 附件与导入 | 首页可上传、预览、导入草稿，并打开画布或继续设计 | 导入依赖阶段 1，续接原生设计依赖阶段 3 |
 | 6. 扩展与综合验收 | 模块可装配和停用，验证跨模块任务及各 Tab 操作覆盖 | 阶段 1–5 |
 
@@ -82,11 +82,14 @@ DeepSeek Flash 完成术语翻译和行动项提取两个独立用例，分别�
 
 - [x] 本地主对话通过 `get_my_profile` 读取昵称和简介。用户明确要求时，`update_my_display_name` 按最新昵称修改，回复采用保存回执。
 - [x] 资料页和主对话共用 `ProfileService`。页面只提交有变化的字段与对应原值。SQLite 在同一个事务中核对原值后合并。不同字段可合并，同字段冲突返回 `PROFILE_CONFLICT` 并保留页面草稿。
-- [ ] 接入个人偏好，先核实服务端设置与浏览器本地偏好的来源，再开放相应读写。
+- [x] `get_my_theme` 和 `update_my_theme` 读取或切换深浅主题。主对话、设置页与侧栏共用 `SettingsService`，成功的对话工具回执触发 Web 重新读取。浏览器在服务端尚无主题时迁移已有浅色偏好。
+- [ ] 接入界面语言和减弱动效的实际生效链路，再开放对应读写。
 
 **本地验收。** 用真实 DeepSeek Flash 主对话查询昵称与简介、改昵称、由资料页接口改回，并在同一会话重新读取。Chromium 走通聊天改名后打开资料页、页面改名后返回聊天查询，以及同字段冲突后取消草稿并读取最新昵称。浏览器也验证了简介保存与同期昵称修改的合并。BFF 回归覆盖无效字段、过期原值、重放和 SaaS 路由隔离。`pnpm build`、结构与 Workflow 边界检查通过，Runtime 32 项、BFF 33 项、Web 45 项、共享契约 38 项通过。真实模型 smoke 用独立临时数据复跑两次通过。
 
 复跑入口为 `workbench-profile-live.test.ts`，启用 `ORBIT_WORKBENCH_PROFILE_LIVE=1`，提供 `ORBIT_WORKBENCH_LIVE_MODEL` 和 `ORBIT_WORKBENCH_LIVE_CONNECTION_ROOT`。
+
+**主题验收。** Chromium 使用真实 DeepSeek Flash 读取并切换主题，页面即时生效。设置页切回后刷新仍保留，同一主对话读取到最新值。验证旧浏览器浅色偏好迁移到空设置、保留已有语言和快捷键字段。BFF 和 Web 回归覆盖不合法主题、旧值冲突、重放和迁移条件。`pnpm build`、结构和边界检查通过，Runtime 28 项、BFF 41 项、Web 42 项、共享契约 39 项通过。
 
 [个人资料与设置入口](../apps/bff/src/workspace/workspace.controller.ts) · [产品身份路由](../apps/bff/src/identity/identity-http.ts)
 

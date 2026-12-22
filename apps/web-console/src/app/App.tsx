@@ -16,6 +16,7 @@ import type { AppView } from "./types";
 import { useChat } from "../features/chat/hooks/use-chat";
 import { useAgents } from "../features/agents/hooks/use-agents";
 import { useSkills } from "../features/skills/hooks/use-skills";
+import { useWorkspaceTheme } from "../features/settings/hooks/use-workspace-theme";
 import { useProfile } from "../features/settings/hooks/use-profile";
 import { AppSidebar } from "../components/layout/AppSidebar";
 import { ChatApp } from "../components/beui/components/agents/chat-app";
@@ -173,13 +174,14 @@ export function App() {
     profileDraft,
     setProfileDraft,
     editingProfile,
-    theme,
     refreshProfile,
-    handleThemeToggle,
     toggleProfileEdit,
     cancelProfileEdit,
     saveProfile,
   } = useProfile(setError, view === "settings" && settingsSection === "profile");
+
+  const themeOperationId = workbench.session?.operations.filter(operation => operation.tool === "update_my_theme" && operation.status === "succeeded").at(-1)?.id;
+  const { theme, handleThemeToggle, themeError } = useWorkspaceTheme(themeOperationId);
 
   async function bootstrap(): Promise<void> {
     setLoadState("loading");
@@ -372,6 +374,7 @@ export function App() {
             onQueryChange={setTopQuery}
           />}
           <div className={view === "chat" ? "view workspace-chat-view" : "view"} ref={viewScroller}>
+            {themeError ? <ErrorNotice message={themeError} /> : null}
             {error && view !== "chat" && !(view === "agent" && error === agentError) ? (
               <ErrorNotice message={error} onRetry={() => void bootstrap()} />
             ) : null}

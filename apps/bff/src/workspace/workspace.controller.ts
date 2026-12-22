@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Inject, Patch, Put, Res } from "@nestjs/common";
 import type { ServerResponse } from "node:http";
 import { ProfileError, ProfileService } from "./profile.service.js";
-import { SettingsService } from "./settings.service.js";
+import { SettingsError, SettingsService } from "./settings.service.js";
 import { errorPayload, writeJson } from "../http/http-utils.js";
 
 /** 工作区个人资料和界面设置接口。 */
@@ -29,12 +29,17 @@ export class WorkspaceController {
 
   @Get("settings")
   async settings(@Res() res: ServerResponse): Promise<void> {
-    writeJson(res, 200, { ok: true, settings: await this.settingsService.getSettings() });
+    writeJson(res, 200, { ok: true, ...await this.settingsService.getSettings() });
   }
 
   @Patch("settings")
   async patchSettings(@Body() body: unknown, @Res() res: ServerResponse): Promise<void> {
-    writeJson(res, 200, { ok: true, settings: await this.settingsService.patchSettings(body) });
+    try {
+      writeJson(res, 200, { ok: true, settings: await this.settingsService.patchSettings(body) });
+    } catch (error) {
+      if (!(error instanceof SettingsError)) throw error;
+      writeJson(res, error.status, errorPayload(error.code, error.message));
+    }
   }
 
 }

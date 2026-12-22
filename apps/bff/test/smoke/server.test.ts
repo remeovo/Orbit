@@ -837,6 +837,7 @@ describe("bff server", () => {
       status: 200,
       body: {
         ok: true,
+        themeStored: false,
         settings: { theme: "dark", language: "zh-CN", shortcutHints: true, markdownRendering: true },
       },
     });
@@ -852,6 +853,19 @@ describe("bff server", () => {
         ok: true,
         settings: { theme: "light", language: "zh-CN", shortcutHints: false, markdownRendering: true },
       },
+    });
+    await expect(requestJson(`${bffBaseUrl}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme: "dark", expectedTheme: null }),
+    })).resolves.toMatchObject({ status: 409, body: { error: { code: "SETTINGS_THEME_CONFLICT" } } });
+    await expect(requestJson(`${bffBaseUrl}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme: "system" }),
+    })).resolves.toMatchObject({ status: 400, body: { error: { code: "SETTINGS_THEME_INVALID" } } });
+    await expect(requestJson(`${bffBaseUrl}/api/settings`)).resolves.toMatchObject({
+      status: 200, body: { themeStored: true, settings: { theme: "light", shortcutHints: false } },
     });
   });
 

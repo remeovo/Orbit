@@ -6,14 +6,7 @@ import {
   updateProfile,
   type UserProfile,
 } from "../../../api/index";
-import {
-  getNextTheme,
-  readStoredTheme,
-  writeStoredTheme,
-  type ThemeMode,
-} from "../lib/theme";
-
-/** 管理个人资料编辑和主题偏好。 */
+/** 管理个人资料编辑与刷新。 */
 export function useProfile(setError: (error: string | null) => void, profileVisible = false) {
   const [profile, setProfile] = useState<UserProfile>(defaultUserProfile);
   const [profileDraft, setProfileDraft] = useState<UserProfile>(profile);
@@ -21,12 +14,6 @@ export function useProfile(setError: (error: string | null) => void, profileVisi
   const editingBase = useRef(profile);
   const refreshGeneration = useRef(0);
   const wasVisible = useRef(profileVisible);
-  const [theme, setTheme] = useState<ThemeMode>(() =>
-    typeof window === "undefined"
-      ? "dark"
-      : readStoredTheme(window.localStorage),
-  );
-
   const refreshProfile = useCallback(async () => {
     const generation = ++refreshGeneration.current;
     const nextProfile = await fetchProfile();
@@ -38,14 +25,6 @@ export function useProfile(setError: (error: string | null) => void, profileVisi
     wasVisible.current = profileVisible;
     if (entering) void refreshProfile().catch(error => setError(getErrorMessage(error)));
   }, [profileVisible, refreshProfile, setError]);
-
-  function handleThemeToggle(): void {
-    setTheme((current) => {
-      const next = getNextTheme(current);
-      writeStoredTheme(window.localStorage, next);
-      return next;
-    });
-  }
 
   function toggleProfileEdit(): void {
     if (editingProfile) {
@@ -85,18 +64,12 @@ export function useProfile(setError: (error: string | null) => void, profileVisi
     }
   }
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
-
   return {
     profile,
     profileDraft: editingProfile ? profileDraft : profile,
     setProfileDraft,
     editingProfile,
-    theme,
     refreshProfile,
-    handleThemeToggle,
     toggleProfileEdit,
     cancelProfileEdit,
     saveProfile,
