@@ -350,7 +350,17 @@ DeepSeek Flash 的 12 轮对话通过。扩展到 20 轮后，在第 18 轮用�
 
 六对运行中位耗时分别为 3.39 秒和 9.78 秒。含主对话工具调度及轮询的中位耗时分别为 6.04 秒和 12.45 秒。Langfuse 按运行 ID 找回 12 条工作流 Trace，独立路径每次 1 次模型生成，协作每次 3 次，业务模型用量中位数分别为 759 和 2,658 tokens。此次清晰样本尚未显示协作有稳定的准确性收益。后续应针对已知漏项、错误条件和审校误报单独验收，再评估何时启用审校和汇总。[独立审批拆解 Trace](http://127.0.0.1:3300/project/orbit-runtime/traces/c9232470d90cf73d17d7cbb096d2da7e) · [协作审批 Trace](http://127.0.0.1:3300/project/orbit-runtime/traces/d1ba9589c3094cd34e8c43fb032fee5f)
 
-初次出现三组运行完成后，在同一会话的第四个 Workflow 请求进入工具前触发 `WORKBENCH_CONTEXT_FAILED`（回合 `5796c42c-7b9a-4cea-a82a-dd606ea58638`），本次对照改用独立会话完成。四轮以上的同一会话连续操作仍需单独复现。复跑入口为 `workbench-collaboration-live.test.ts`，打开 `ORBIT_WORKBENCH_COLLABORATION_LIVE=1`，沿用 `ORBIT_WORKBENCH_LIVE_MODEL` 和 `ORBIT_WORKBENCH_LIVE_CONNECTION_ROOT`。
+#### 同一主会话连续试跑
+
+初次对照中，同一会话的第四次 Workflow 请求在调用工具前触发 `WORKBENCH_CONTEXT_FAILED`（回合 `5796c42c-7b9a-4cea-a82a-dd606ea58638`）。回归测试复现了一个触发条件。首份摘要比历史原文短，但和当前任务资料、工具及输入一起仍超出窗口。主助手和 Agent 设计助手现在用最小实际提示检查候选摘要。超限时，在原调用额度内用同一批完整历史和更紧的摘要目标重试一次，目标包含回填引文。通过窗口校验后才推进历史覆盖位置。回归同时验证再次超限时明确报错。
+
+第一次修复后，DeepSeek Flash 复跑的第四次请求（`f25d7fe9-b876-43b7-9b45-a8df23ce67b9`）在另一条摘要路径被截断。Langfuse 记录的结束原因为 `length`，输出额度 4,096 tokens 中有 3,887 用于推理。现在对明确截断的摘要用同一批完整原文重试一次，要求直接返回紧凑 JSON，截断的候选不写入记忆。DeepSeek 协议回归覆盖首次截断后恢复，以及连续截断时明确失败。[摘要截断 Trace](http://127.0.0.1:3300/project/orbit-runtime/traces/ef734825f86acf4b9254ccfeb6adf87e)
+
+复跑入口为 `workbench-collaboration-live.test.ts`。同时开启 `ORBIT_WORKBENCH_COLLABORATION_LIVE=1` 和 `ORBIT_WORKBENCH_COLLABORATION_CONTINUITY=1`，沿用 `ORBIT_WORKBENCH_LIVE_MODEL` 和 `ORBIT_WORKBENCH_LIVE_CONNECTION_ROOT`。两轮设计与确认及六次试跑共用同一会话，独立 Agent 对照仍使用独立会话。
+
+DeepSeek Flash 最终复跑八轮全部成功。同一草稿产生六个运行，逐次核对三个固定 Agent 版本、原文输入、节点间交接及最终输出。六次试跑分别调用摘要 `0 / 0 / 2 / 3 / 1 / 1` 次，最大估算输入为 `11,831 / 11,904` tokens。第四次请求为 `137bdc26-88a3-4f7f-bf19-a6fd6b702037`，最后一次运行为 `a93e49ef-3a74-4587-9d25-8eb70920758d`。修复前有一次同样的真实对话跑完，最终复跑的摘要生成均正常结束。两类失败分别由上下文单测和 Mastra 协议回归稳定覆盖。
+
+`pnpm build`、`pnpm check:structure`、`pnpm check:workflow-boundaries`、Runtime 全包 731 项、BFF 会话与记忆专项 14 项及真实对话 smoke 1 项全部通过。
 
 ## 4. 关键数据与接口
 

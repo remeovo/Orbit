@@ -110,7 +110,7 @@ export class MastraWorkbenchAdapter {
           if (next.messages !== messages) return { messages: next.messages };
         } catch (error) { budgetError = error instanceof Error ? error : new Error("预算无效"); abort(budgetError.message); }
       } } satisfies Processor);
-      const context = await prepareWorkbenchContext(input, { contextWindow, outputReserveTokens: outputTokens, toolTokens: toolCost + imageTokens, imageCount: images.length }, (previous, messages, signal) => summarizeBuilderHistory({ resolver, modelId: input.modelId, sessionId: input.sessionId, previous, messages, signal, secrets, processors: [guard("summary")], onUsage: usage => run.complete("summary", usage) }), signal);
+      const context = await prepareWorkbenchContext(input, { contextWindow, outputReserveTokens: outputTokens, toolTokens: toolCost + imageTokens, imageCount: images.length }, (previous, messages, signal, summaryOptions) => summarizeBuilderHistory({ resolver, modelId: input.modelId, sessionId: input.sessionId, previous, messages, signal, ...summaryOptions, secrets, processors: [guard("summary")], onUsage: usage => run.complete("summary", usage) }), signal);
       const command: AgentExecutionContext = { agentId: `orbit-workbench-${input.turnId}`, agentVersion: "1.0.0", modelId: input.modelId,
         sessionId: input.sessionId, resourceId: `workbench:${input.sessionId}`, threadId: `workbench:${input.sessionId}:${input.turnId}`,
         skillBindings: [], requestContext: { ownerId: "local-workbench" }, policy: { allowedToolIds: Object.keys(tools), allowedSkillIds: [] }, memory: false,

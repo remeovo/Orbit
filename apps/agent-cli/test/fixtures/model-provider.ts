@@ -1,7 +1,7 @@
 import { createServer, type ServerResponse } from "node:http";
 
 /** 协议测试端点；只模拟供应商 HTTP，SDK、Mastra Agent 和工具执行使用真实实现。 */
-export async function startModelProvider(options: { tool?: { name: string; input: Record<string, unknown> }; selectTool?: (body: Record<string, any>) => { name: string; input: Record<string, unknown> } | undefined; textOnly?: boolean; repeatTool?: boolean; omitUsage?: boolean; text?: (body: Record<string, any>) => string | Promise<string> } = {}) {
+export async function startModelProvider(options: { tool?: { name: string; input: Record<string, unknown> }; selectTool?: (body: Record<string, any>) => { name: string; input: Record<string, unknown> } | undefined; textOnly?: boolean; repeatTool?: boolean; omitUsage?: boolean; chatFinishReason?: (body: Record<string, any>) => "length" | undefined; text?: (body: Record<string, any>) => string | Promise<string> } = {}) {
   const requests: Array<{
     path: string;
     headers: Record<string, unknown>;
@@ -173,6 +173,7 @@ export async function startModelProvider(options: { tool?: { name: string; input
       sse(response, { type: "response.output_item.done", output_index: 0, item });
       sse(response, { type: "response.completed", response: payload });
     } else if (path.includes("/chat/completions")) {
+      const finishReason = options.chatFinishReason?.(body) ?? (useTool ? "tool_calls" : "stop");
       const tool_calls = [
         { id: toolCallId, type: "function", function: { name: toolName, arguments: input } },
       ];
@@ -191,7 +192,7 @@ export async function startModelProvider(options: { tool?: { name: string; input
                   content: useTool ? null : text,
                   ...(useTool ? { tool_calls } : {}),
                 },
-                finish_reason: useTool ? "tool_calls" : "stop",
+                finish_reason: finishReason,
               },
             ],
             usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 },
@@ -204,7 +205,7 @@ export async function startModelProvider(options: { tool?: { name: string; input
             : { role: "assistant", content: text },
           finish_reason: null,
         },
-        { delta: {}, finish_reason: useTool ? "tool_calls" : "stop" },
+        { delta: {}, finish_reason: finishReason },
       ])
         sse(response, {
           id: "chat_1",

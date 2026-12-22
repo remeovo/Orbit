@@ -76,3 +76,26 @@ it("归纳是必需的时只重试一次来源错误，并用验证后的原文�
   await expect(prepareHistoryContext(contextInput, alwaysInvalid, new AbortController().signal)).rejects.toBe(bad);
   expect(alwaysInvalid).toHaveBeenCalledTimes(2);
 });
+
+it("首份摘要比原文短但仍超出可用窗口时，用同批完整原文生成更短的摘要", async () => {
+  const longTurn = history.slice(2, 4);
+  const contextWindow = input.outputReserveTokens + input.toolReserveTokens + builderTokens(input.compose([])) + 7200 + 120;
+  const options = { ...input, history: longTurn, contextWindow, toolTokens: 7200 };
+  const tooLarge = { summary: "重复的背景和解释".repeat(45), confirmedConstraints: [], openQuestions: [] };
+  const fact = { text: longTurn[0]!.content.slice(0, 30), sourceMessageId: longTurn[0]!.id };
+  const fitting = { summary: "已核对历史出货记录", confirmedConstraints: [fact], openQuestions: [] };
+  const summarize = vi.fn().mockResolvedValueOnce(tooLarge).mockResolvedValueOnce(fitting);
+  const result = await prepareHistoryContext(options, summarize, new AbortController().signal);
+  expect(summarize).toHaveBeenCalledTimes(2);
+  expect(summarize.mock.calls[0]?.[1]).toEqual(longTurn);
+  expect(summarize.mock.calls[1]?.[1]).toEqual(longTurn);
+  expect(summarize.mock.calls[1]?.[3]?.maxMemoryTokens).toBeGreaterThan(0);
+  expect(summarize.mock.calls[1]?.[3]?.maxMemoryTokens).toBeLessThan(builderTokens(tooLarge));
+  expect(result.memory).toMatchObject({ ...fitting, revision: 1, coveredThroughMessageId: longTurn[1]!.id });
+  expect(result.snapshot).toMatchObject({ includedMessageIds: [], summaryCalls: 2 });
+  expect(result.snapshot.estimatedInputTokens).toBeLessThanOrEqual(result.snapshot.inputBudgetTokens);
+
+  const alwaysTooLarge = vi.fn().mockResolvedValue(tooLarge);
+  await expect(prepareHistoryContext(options, alwaysTooLarge, new AbortController().signal)).rejects.toThrow("设计摘要与当前方案超过上下文预算");
+  expect(alwaysTooLarge).toHaveBeenCalledTimes(2);
+});

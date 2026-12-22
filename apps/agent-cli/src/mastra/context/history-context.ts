@@ -1,14 +1,17 @@
 import { BUILDER_RUN_LIMITS, parseBuilderMemory, type AgentBuilderMessage, type BuilderDesignMemory, type BuilderContextSnapshot, type AgentInputMessage } from "@orbit/runtime-contracts";
 import { summarySources } from "./summary-sources.js";
 import { estimateTokenCount } from "tokenx";
-import { BuilderRuntimeError, BuilderSummaryReferenceError } from "../builder/builder-runtime-error.js";
+import { BuilderRuntimeError, BuilderSummaryReferenceError, BuilderSummaryTruncatedError } from "../builder/builder-runtime-error.js";
 
 /** 使用 tokenx 与20%余量估算，不能作为供应商精确计费。 */
 export function builderTokens(value: unknown) {
   return Math.ceil(estimateTokenCount(typeof value === "string" ? value : JSON.stringify(value)) * 1.2) + 16;
 }
+/** 摘要重试时限制注入主提示的记忆长度，或要求模型直接生成简短输出。 */
+export interface BuilderSummaryOptions { maxMemoryTokens?: number; retryTruncated?: true }
+
 /** 归纳器只接收完整历史资料，不允许执行领域工具。 */
-export type BuilderSummarizer = (previous: BuilderDesignMemory | undefined, messages: AgentBuilderMessage[], signal: AbortSignal) => Promise<Pick<BuilderDesignMemory, "summary" | "confirmedConstraints" | "openQuestions">>;
+export type BuilderSummarizer = (previous: BuilderDesignMemory | undefined, messages: AgentBuilderMessage[], signal: AbortSignal, options?: BuilderSummaryOptions) => Promise<Pick<BuilderDesignMemory, "summary" | "confirmedConstraints" | "openQuestions">>;
 /** 两种助手共用完整回合选择、来源验证与有界归纳；领域上下文由各自 compose 提供。 */
 export async function prepareHistoryContext(input: {
   history: AgentBuilderMessage[]; memory?: BuilderDesignMemory; contextWindow: number;
@@ -44,6 +47,7 @@ export async function prepareHistoryContext(input: {
   const summaryBudget = input.contextWindow - Math.max(outputReserveTokens, BUILDER_RUN_LIMITS.summaryOutputTokens) - 1024;
   let summaryCalls = 0;
   let retriedInvalidReference = false;
+  let summaryOptions: BuilderSummaryOptions | undefined;
   while (pending.length || cost(selected.flat()) > inputBudgetTokens) {
     signal.throwIfAborted();
     if (!pending.length) {
@@ -62,9 +66,15 @@ export async function prepareHistoryContext(input: {
     if (++summaryCalls > BUILDER_RUN_LIMITS.maxSummaryCalls) throw new BuilderRuntimeError("BUILDER_RESOURCE_LIMIT", "本轮需要归纳的历史过多，请分步整理，原始记录仍保留。");
     let compact: Awaited<ReturnType<BuilderSummarizer>>;
     try {
-      compact = await summarize(memory, batch, signal);
+      compact = await summarize(memory, batch, signal, summaryOptions);
     } catch (error) {
       signal.throwIfAborted();
+      if (error instanceof BuilderSummaryTruncatedError) {
+        if (summaryOptions?.retryTruncated || summaryCalls >= BUILDER_RUN_LIMITS.maxSummaryCalls) throw error;
+        summaryOptions = { ...summaryOptions, retryTruncated: true };
+        pending.unshift(...batchRounds);
+        continue;
+      }
       if (!(error instanceof BuilderSummaryReferenceError)) throw error;
       // 未验证的候选不进入记忆。完整原文可用时直接继续，否则只重试同一批一次。
       if (cost([...batchRounds, ...pending, ...selected].flat()) <= inputBudgetTokens) {
@@ -97,6 +107,16 @@ export async function prepareHistoryContext(input: {
         throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "设计摘要没有缩减上下文，请重试；原始历史仍保留。");
       }
       pending.push(...batchRounds, selected.shift()!);
+      continue;
+    }
+    const minimumCost = cost([], candidate);
+    if (minimumCost > inputBudgetTokens) {
+      // 摘要变短仍可能超过剩余窗口。用同一批原文再归纳，未采用的候选不推进覆盖位置。
+      if (summaryOptions?.maxMemoryTokens !== undefined || summaryCalls >= BUILDER_RUN_LIMITS.maxSummaryCalls) {
+        throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "设计摘要与当前方案超过上下文预算，请缩小需求。");
+      }
+      summaryOptions = { ...summaryOptions, maxMemoryTokens: Math.max(1, builderTokens(candidate) - (minimumCost - inputBudgetTokens)) };
+      pending.unshift(...batchRounds);
       continue;
     }
     memory = candidate;

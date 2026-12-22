@@ -96,14 +96,17 @@ it.skipIf(!process.env.ORBIT_WORKBENCH_COLLABORATION_LIVE)("真实主对话：�
     const workflowId = workflows[0]!.id;
     console.log("COLLAB_DESIGN", JSON.stringify({ designTurn: proposed.id, confirmTurn: confirmed.id, workflowId, versions: versions.map(version => version.id) }));
 
+    let workflowView = process.env.ORBIT_WORKBENCH_COLLABORATION_CONTINUITY ? confirmed.view : undefined;
     for (const repeat of [1, 2]) {
       for (const item of cases) {
         const input = { text: item.text };
         const single = await execute(await newSession(), `请读取「Orbit 验收拆解」Agent（卡片 ID ${versions[0]!.agentProfileId}），按它最新保存的修订，独立试跑一次。请把以下 JSON 原样传入试跑 ${JSON.stringify(input)}。`, "test_agent");
-        const flow = await execute(await newSession(), `请试跑已有的「Orbit 需求验收审校」Workflow ${workflowId} 一次。输入为 ${JSON.stringify(input)}。请逐字保留输入，保持草稿原样。`, "run_workflow");
+        const flow = await execute(workflowView ?? await newSession(), `请试跑${workflowView ? "刚保存" : "已有"}的「Orbit 需求验收审校」Workflow ${workflowId} 一次。输入为 ${JSON.stringify(input)}。请逐字保留输入，保持草稿原样。`, "run_workflow");
+        if (workflowView) workflowView = flow.view;
         expect(single.run.inputs.testInputs).toEqual(input);
         resultText(single.run.output?.result);
         expect(single.run.inputs.testConfiguration).toMatchObject({ contentHash: versions[0]!.contentHash, modelId });
+        expect(flow.run.workflowId).toBe(workflowId);
         expect(flow.run.inputs).toEqual(input);
         const children = Object.values(flow.run.childRuns ?? {}).filter(child => child.agentVersion);
         expect(children.map(child => child.agentVersion!.id).sort()).toEqual(versions.map(version => version.id).sort());
@@ -116,10 +119,17 @@ it.skipIf(!process.env.ORBIT_WORKBENCH_COLLABORATION_LIVE)("真实主对话：�
         expect(summary!.input).toEqual({ reviewed: reviewedText });
         expect(flow.run.output).toEqual({ text: finalText });
         console.log("COLLAB_PAIR", JSON.stringify({ case: item.id, repeat,
+          context: flow.view.turns.find(turn => turn.id === flow.id)?.contextSnapshot,
           single: { run: single.run.id, turn: single.id, durationMs: single.durationMs, requestMs: single.requestMs, output: single.run.output },
           flow: { run: flow.run.id, turn: flow.id, durationMs: flow.durationMs, requestMs: flow.requestMs, firstText, reviewedText, finalText },
         }));
       }
+    }
+    if (workflowView) {
+      expect(workflowView.resources.filter(item => item.type === "workflow").map(item => item.id)).toEqual([workflowId]);
+      expect(workflowView.resources.filter(item => item.type === "run")).toHaveLength(6);
+      expect(workflowView.history.totalTurns).toBe(8);
+      expect(workflowView.turns.map(turn => turn.status)).toEqual(Array(8).fill("succeeded"));
     }
   } finally {
     await qa.close();
