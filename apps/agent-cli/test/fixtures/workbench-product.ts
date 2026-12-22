@@ -1,3 +1,5 @@
+import { ProfileService } from "../../../bff/src/workspace/profile.service.js";
+import { WorkbenchFiles } from "../../../bff/src/workbench/workbench-files.service.js";
 import { WorkbenchSkillTools } from "../../../bff/src/workbench/workbench-skill-tools.service.js";
 import { WorkbenchAttachments } from "../../../bff/src/workbench/workbench-attachments.service.js";
 import { SkillValidatorService } from "../../../bff/src/skills/skill-validator.service.js";
@@ -22,7 +24,7 @@ export async function createWorkbenchProduct() {
   const attachments = new WorkbenchAttachments(qa.store, state, new SkillValidatorService());
   const skillTools = new WorkbenchSkillTools(qa.skills, attachments, qa.agents, state);
   const models = new WorkbenchModelTools(qa.proxy), tools = new WorkbenchAgentTools(qa.agents, qa.versions, qa.workbench, qa.runs, models);
-  const registry = createWorkbenchToolRegistry(tools, tasks, workflowTools, skillTools, models);
+  const registry = createWorkbenchToolRegistry(tools, tasks, workflowTools, skillTools, models, new WorkbenchFiles(qa.database, repository), new ProfileService(qa.store));
   const operations = new WorkbenchOperations(repository, state, grants, registry);
   const session = state.create({ modelId: "qa" }); let index = 0;
   function begin(message: string) { const turnId = `turn${++index}`; state.begin(session.id, { turnId, revision: state.get(session.id).revision, message }); const scope = grants.open(session.id, turnId); scope.grant.mainProgress = { generation: { calls: 1, completedCalls: 0, knownUsageCalls: 0 }, summary: { calls: 0, completedCalls: 0, knownUsageCalls: 0 }, reservedTokens: 5000, contextWindowTokens: 16000 }; return { ...scope, turnId }; }

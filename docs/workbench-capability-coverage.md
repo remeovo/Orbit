@@ -1,6 +1,6 @@
 # 工作台主助手能力覆盖表
 
-截至 2026-12-08，首页主助手与配置、流程两个专业子 Agent 在本地单用户模式可用。表中「原页面」是该能力的产品入口。完整阶段和验收命令见[工作台主助手实现路线](workbench-assistant-roadmap.md)。
+截至 2026-12-22，首页主助手与配置、流程两个专业子 Agent 在本地单用户模式可用。表中「原页面」是该能力的产品入口。完整阶段和验收命令见[工作台主助手实现路线](workbench-assistant-roadmap.md)。
 
 | 板块 | 主助手入口 | 权限和副作用 | 验证 |
 | --- | --- | --- | --- |
@@ -14,6 +14,7 @@
 | Skill 附件与导入 | 输入框附件、`get_skill_attachment`、`import_skill_attachment` | 本会话暂存 JSON，工具读取校验摘要。确认后导入本机 Skill Hub。暂存期限为 24 小时 | 校验、跨会话、过期、大小、内容哈希和浏览器恢复 |
 | Skill 生命周期 | `list_skills`、`get_skill`、`install_skill`、`bind_agent_skill`、`uninstall_skill` | 精确版本，按 Agent 修订绑定或解除。卸载保留本地包。下载、更新、回滚和远端发布走 Skills 页 | 两类技能真实导入、安装、试跑生效、解除与卸载 |
 | 模型配置与连接检测 | `list_models`、`test_model_connection`、设置快捷入口 | 模型与密钥通过专用表单维护。显式测试使用当前连接引用和一次无工具文本请求，消耗少量额度 | 真实连接、旧引用、取消、并发、失败脱敏 |
-| 普通聊天、个人设置和 CLI | 业务聊天、设置页、`orbit` | 分别通过现有产品入口执行。主助手回合与业务聊天会话各自保存 | 原入口回归 |
+| 本人资料 | `get_my_profile`、`update_my_display_name`、个人资料页 | 本地昵称与简介共用存储。聊天写入范围为昵称，按原值校验同字段冲突 | 真实主对话与页面双向同步、字段合并、冲突、重放 |
+| 普通聊天、界面偏好和 CLI | 业务聊天、设置页、`orbit` | 分别通过现有产品入口执行。主助手回合与业务聊天会话各自保存 | 原入口回归 |
 
 工具定义见 [WORKBENCH_TOOLS](../packages/runtime-contracts/src/workbench-tools.ts)。页面与 API 共享原有领域服务，后续可按板块定位到 [Web 主对话](../apps/web-console/src/features/workbench)、[BFF 主会话和操作](../apps/bff/src/workbench)、[Mastra 主助手运行时](../apps/agent-cli/src/mastra/workbench)。

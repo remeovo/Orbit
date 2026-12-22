@@ -196,3 +196,28 @@ it("停止回合时取消查询退避，停掉后续重试", async () => {
     expect(read).toHaveBeenCalledOnce();
   } finally { await qa.close(); }
 });
+
+it("主对话与资料页共用本人资料，修改不同字段可合并，同字段冲突与重放有明确结果", async () => {
+  const qa = await createWorkbenchFixture();
+  try {
+    await qa.store.writeSection("profile", { displayName: "原昵称", description: "原简介", subject: "旧资料中的身份字段" });
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "profile", revision: 0, message: "查询我的昵称，再把昵称改成验收用户" });
+    const { token } = qa.grants.open(session.id, "profile");
+    const read = { operationId: "profile-read", tool: "get_my_profile", arguments: {} };
+    const edit = { operationId: "profile-write", tool: "update_my_display_name", arguments: { displayName: " 验收用户 ", expectedDisplayName: "原昵称" } };
+    expect(await qa.operations.call(token, auth, read)).toMatchObject({ status: "succeeded", result: { profile: { displayName: "原昵称", description: "原简介" } } });
+    expect((await qa.operations.call(token, auth, read)).result).toEqual({ profile: { displayName: "原昵称", description: "原简介" } });
+    await expect(qa.operations.call(token, auth, { ...edit, arguments: { ...edit.arguments, userId: "another" } })).rejects.toMatchObject({ status: 400 });
+    await expect(qa.operations.call(token, auth, { ...edit, arguments: { ...edit.arguments, displayName: " " } })).rejects.toMatchObject({ status: 400 });
+    const saved = await qa.operations.call(token, auth, edit);
+    expect(saved).toMatchObject({ status: "succeeded", resources: [], result: { profile: { displayName: "验收用户", description: "原简介" } } });
+    await qa.profile.updateProfile({ description: "页面简介", expected: { description: "原简介" } });
+    expect(await qa.operations.call(token, auth, edit)).toEqual(saved);
+    expect(await qa.profile.getProfile()).toEqual({ displayName: "验收用户", description: "页面简介" });
+    await expect(qa.profile.updateProfile({ displayName: "旧页面昵称", expected: { displayName: "原昵称" } })).rejects.toMatchObject({ code: "PROFILE_CONFLICT" });
+    const stale = await qa.operations.call(token, auth, { ...edit, operationId: "stale-name" });
+    expect(stale).toMatchObject({ status: "failed", error: { code: "PROFILE_CONFLICT" } });
+    expect(await qa.profile.getProfile()).toEqual({ displayName: "验收用户", description: "页面简介" });
+  } finally { await qa.close(); }
+});

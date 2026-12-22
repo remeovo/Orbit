@@ -211,6 +211,8 @@ export const domainErrors: Record<
   WORKBENCH_RESULT_INVALID: { kind: "invalid-response", message: "主助手结果未完整返回，请查询已产生的操作与资源。" },
   WORKBENCH_EXECUTION_FAILED: { kind: "server", message: "主助手执行未完成，已产生资源保留，请查看操作记录。" },
   WORKBENCH_INPUT_INVALID: { kind: "validation", message: "主会话参数无效，请检查模型、输入或分页范围。" },
+  PROFILE_CONFLICT: { kind: "conflict", message: "这项资料已更新。当前编辑仍保留，请核对最新资料后再修改。" },
+  PROFILE_INPUT_INVALID: { kind: "validation", message: "个人资料参数无效，请检查昵称和简介。" },
   WORKBENCH_CONFLICT: { kind: "conflict", message: "主会话已更新，请刷新后继续；已产生的资源仍保留。" },
   WORKBENCH_BUSY: { kind: "conflict", message: "主会话已有活动任务，请等待完成或先停止。" },
   WORKBENCH_READ_ONLY: { kind: "validation", message: "主会话已归档，请恢复后继续。" },

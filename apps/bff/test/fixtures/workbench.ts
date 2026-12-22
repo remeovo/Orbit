@@ -1,3 +1,4 @@
+import { ProfileService } from "../../src/workspace/profile.service.js";
 import { WorkbenchFiles } from "../../src/workbench/workbench-files.service.js";
 import { WorkbenchAttachments } from "../../src/workbench/workbench-attachments.service.js";
 import { WorkbenchSkillTools } from "../../src/workbench/workbench-skill-tools.service.js";
@@ -56,8 +57,9 @@ export async function createWorkbenchFixture(fetchImpl?: typeof fetch) {
   const workflowTools = new WorkbenchWorkflowTools(builder, workflowDesigns, state, runner, workflows, runs, versions);
   const taskTools = new WorkbenchTaskTools(builder, state, agents, runner);
   const attachments = new WorkbenchAttachments(store, state, validator), skillTools = new WorkbenchSkillTools(skills, attachments, agents, state);
-  const registry = createWorkbenchToolRegistry(tools, taskTools, workflowTools, skillTools, models, new WorkbenchFiles(db, repository));
+  const profile = new ProfileService(store);
+  const registry = createWorkbenchToolRegistry(tools, taskTools, workflowTools, skillTools, models, new WorkbenchFiles(db, repository), profile);
   const operations = new WorkbenchOperations(repository, state, grants, registry);
-  return { attachments, skills, skillTools, root, db, store, proxy, agents, versions, runs, tests, repository, state, grants, tools, registry, operations, builder, taskTools, workflowTools, workflows, workflowDesigns,
+  return { profile, attachments, skills, skillTools, root, db, store, proxy, agents, versions, runs, tests, repository, state, grants, tools, registry, operations, builder, taskTools, workflowTools, workflows, workflowDesigns,
     close: async () => { db.onModuleDestroy(); store.onModuleDestroy(); await rm(root, { recursive: true, force: true }); } };
 }

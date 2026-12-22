@@ -121,7 +121,7 @@ export function App() {
     toggleProfileEdit,
     cancelProfileEdit,
     saveProfile,
-  } = useProfile(setError);
+  } = useProfile(setError, view === "settings" && settingsSection === "profile");
 
   async function bootstrap(): Promise<void> {
     setLoadState("loading");
