@@ -168,6 +168,7 @@ it("keeps referenced files and derived outputs inside the authorized space and w
   const results = await Promise.all([runner, approver, owner].map(actor => actor(`/workflow-runs/${id}`).then(response => data<BrowserWorkflowRun>(response))));
   const artifact = results[0].spaceWorkflow?.artifact;
   expect(artifact).toMatchObject({ name: "report.csv", id: expect.any(String) });
+  expect(results[0].spaceWorkflow).toMatchObject({ inputFileIds: [file.id], requestedOutputName: "report.csv" });
   expect(results.map(run => run.spaceWorkflow?.artifact)).toEqual([artifact, artifact, artifact]);
   expect(await (await runner(`${space}/files/${artifact!.id}`)).text()).toBe(snapshot.output.csv);
   expect((await outsider(`${space}/files/${artifact!.id}`)).status).toBe(404);
@@ -182,6 +183,8 @@ it("keeps referenced files and derived outputs inside the authorized space and w
   workflowSnapshots.set(blocked, { ...snapshot, id: blocked });
   const invalidated = await data<BrowserWorkflowRun>(await owner(`/workflow-runs/${blocked}`));
   expect(invalidated).toMatchObject({ status: "succeeded", spaceWorkflow: { invalidated: true }, inputs: {}, nodeRuns: {} });
+  expect(invalidated.spaceWorkflow?.inputFileIds).toBeUndefined();
+  expect(invalidated.spaceWorkflow?.requestedOutputName).toBeUndefined();
   expect(invalidated.output).toBeUndefined();
   const third = await chat();
   const { url: cancelURL, ...cancelMessage } = third;

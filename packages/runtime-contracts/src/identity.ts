@@ -27,6 +27,9 @@ export interface BrowserIdentitySession {
 /** 当前组织可读的运行投影，发起人来自 BFF 持久化记录。 */
 export type BrowserWorkflowRun = WorkflowRunSnapshot & { initiatedBy: string | null; spaceWorkflow?: {
   spaceId: string; invalidated: boolean; artifact?: AgentSpaceFile; artifactError?: string;
+  /** 已授权并按提交顺序记录的文件引用，可用于填写下一次运行。 */
+  inputFileIds?: string[];
+  requestedOutputName?: string;
 } };
 /** 列表只暴露小型索引，不携带输入、输出或完整节点快照。 */
 export type BrowserWorkflowRunSummary = Pick<BrowserWorkflowRun, "id" | "workflowId" | "mode" | "status" | "createdAt" | "initiatedBy">;

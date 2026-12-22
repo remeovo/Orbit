@@ -174,13 +174,13 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     };
     await upload("sales.csv", csv);
     await upload("previous.csv", previousCsv);
-    const launch = async (inputFile = "sales.csv") => {
+    const launch = async () => {
       await rail.getByRole("button", { name: "销售月报", exact: true }).click();
       const startButton = rail.getByRole("button", { name: "运行 Workflow", exact: true });
       await rail.getByRole("textbox", { name: "报表月份", exact: true }).waitFor();
       expect(await rail.getByRole("textbox", { name: "新版月份", exact: true }).count()).toBe(0);
       expect(await rail.getByRole("textbox", { name: "空间 Workflow 输入 JSON" }).count()).toBe(0);
-      if (inputFile === "sales.csv") {
+      {
         const advanced = rail.getByRole("checkbox", { name: "高级 JSON 输入" });
         await advanced.check();
         await rail.getByRole("textbox", { name: "空间 Workflow 输入 JSON" }).fill("{");
@@ -199,7 +199,7 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
       };
       // 先点第二个位置，仍须按表单槽位传给 Runtime。
       await choose("第二份 CSV（可选）", "previous.csv");
-      await choose("第一份 CSV", inputFile);
+      await choose("第一份 CSV", "sales.csv");
       const output = rail.getByRole("textbox", { name: "CSV 产物文件名（可选）" });
       expect(await output.inputValue()).toBe("report.csv");
       await output.fill("monthly-report.csv");
@@ -281,12 +281,30 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     expect((await restoredRun.json()).data).toMatchObject({ status: "succeeded", spaceWorkflow: { artifact: { name: "monthly-report.csv", workflowRunId: runId } } });
     expect((await other.page.request.get(runURL(runId))).status()).toBe(404);
 
-    const second = await launch("monthly-report.csv");
-    const secondId = second.turn.workflowRun.runId as string;
+    const beforeReuse = await admin.page.request.get(first.messageURL.replace(/\/messages$/, ""));
+    const revision = (await beforeReuse.json()).data.revision;
+    await rail.getByRole("button", { name: "沿用本次输入", exact: true }).click();
+    const monthField = rail.getByRole("textbox", { name: "报表月份", exact: true });
+    await expect.poll(() => monthField.inputValue()).toBe("2026-12");
+    const firstFile = rail.getByRole("button", { name: "第一份 CSV", exact: true });
+    await firstFile.getByText("sales.csv", { exact: true }).waitFor();
+    await rail.getByRole("button", { name: "第二份 CSV（可选）", exact: true }).getByText("previous.csv", { exact: true }).waitFor();
+    expect(await rail.getByRole("textbox", { name: "CSV 产物文件名（可选）" }).inputValue()).toBe("monthly-report.csv");
+    const afterReuse = await admin.page.request.get(first.messageURL.replace(/\/messages$/, ""));
+    expect((await afterReuse.json()).data.revision).toBe(revision);
+    await monthField.fill("2027-01");
+    await firstFile.click();
+    await admin.page.getByRole("option", { name: "monthly-report.csv", exact: true }).click();
+    const [second] = await Promise.all([
+      admin.page.waitForResponse(reply => reply.url() === first.messageURL && reply.request().method() === "POST"),
+      rail.getByRole("button", { name: "运行 Workflow", exact: true }).click(),
+    ]);
+    expect(second.status(), await second.text()).toBe(202);
+    const secondId = (await second.json()).data.turn.workflowRun.runId as string;
     expect(secondId).not.toBe(runId);
     await runDetail.getByText("等待审批", { exact: true }).waitFor();
     const next = (await (await member.page.request.get(runURL(secondId))).json()).data as BrowserWorkflowRun;
-    expect(next.inputs).toMatchObject({ spaceFiles: [{ name: "monthly-report.csv", csv }, { name: "previous.csv", csv: previousCsv }] });
+    expect(next.inputs).toMatchObject({ month: "2027-01", spaceFiles: [{ name: "monthly-report.csv", csv }, { name: "previous.csv", csv: previousCsv }] });
     expect((await (await member.page.request.get(inboxURL)).json()).data.items).toMatchObject([{ id: secondId }]);
     await admin.page.setViewportSize({ width: 1280, height: 820 });
     await admin.page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "组织空间", exact: true }).click();

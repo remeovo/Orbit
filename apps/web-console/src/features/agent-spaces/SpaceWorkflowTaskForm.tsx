@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SPACE_WORKFLOW_FILES_INPUT, type AgentSpaceFile, type BrowserIdentitySession, type SpaceWorkflowBinding, type SpaceWorkflowRunSelection } from "@orbit/runtime-contracts";
 import { assertWorkflowInputBudget, type WorkflowVersion } from "@orbit/workflow-core";
 import { fetchWorkflowVersion } from "../../api/workflows";
@@ -7,14 +7,16 @@ import { WorkspaceSelect } from "../../components/controls/WorkspaceSelect";
 import { getErrorMessage, UserInputError } from "../../lib/errors/error-factory";
 import { useTenantTask } from "../tenant-skills/use-tenant-task";
 import { collectWorkflowInputs, WorkflowInputControl, workflowInputFields } from "../workflow/runs/components/WorkflowInputControl";
+import { prefillWorkflowInputs } from "./space-workflow-prefill";
 
 const fileLabels = ["第一份 CSV", "第二份 CSV（可选）"];
 const textFieldClass = "min-w-0 rounded-md border border-border bg-background p-2";
 
 /** 使用空间已绑定的固定版本生成业务表单，并沿用空间的文件引用和运行入口。 */
-export function SpaceWorkflowTaskForm({ binding, files, session, busy, onSessionInvalid, onStart }: {
+export function SpaceWorkflowTaskForm({ binding, files, session, busy, onSessionInvalid, onStart, previous }: {
   binding: SpaceWorkflowBinding; files: AgentSpaceFile[]; session: BrowserIdentitySession; busy: boolean;
   onSessionInvalid: () => void; onStart: (selection: SpaceWorkflowRunSelection) => void;
+  previous?: SpaceWorkflowRunSelection;
 }) {
   const { run, error, busy: loading } = useTenantTask(onSessionInvalid);
   const [definition, setDefinition] = useState<WorkflowVersion>();
@@ -24,26 +26,38 @@ export function SpaceWorkflowTaskForm({ binding, files, session, busy, onSession
   const [advanced, setAdvanced] = useState(false);
   const [raw, setRaw] = useState("{}");
   const [inputError, setInputError] = useState("");
+  const form = useRef<HTMLFormElement>(null);
   const load = () => void run(async signal => {
     const version = await fetchWorkflowVersion(binding.workflowId, binding.versionId, session, signal);
     if (!signal.aborted) setDefinition(version);
   }, true);
   useEffect(load, [binding.workflowId, binding.versionId]);
+  const fields = useMemo(() => definition ? workflowInputFields(definition.nodes) : [], [definition]);
+  const fileField = fields.find(field => field.id === SPACE_WORKFLOW_FILES_INPUT && field.dataType === "array");
+  const savesCsv = definition?.nodes.some(node => node.kind === "builtin" && node.type === "end" && node.config.outputs.some(output => output.id === "csv"));
+  useEffect(() => {
+    if (!definition || !previous) return;
+    const { values, raw, advanced } = prefillWorkflowInputs(fields.filter(field => field !== fileField), previous.inputs ?? {});
+    setValues(values);
+    setRaw(raw);
+    setAdvanced(advanced || Boolean(previous.fileIds?.length && !fileField) || Boolean(previous.outputName && !savesCsv));
+    setFileSlots(fileLabels.map((_, index) => previous.fileIds?.[index] ?? ""));
+    setOutputOverride(previous.outputName ?? "");
+    setInputError("");
+    form.current?.focus();
+  }, [definition, fields, fileField, previous, savesCsv]);
 
   if (!definition) return error ? <div className="space-y-1">
     <p role="alert" className="text-xs text-destructive">{error}</p>
     <Button size="sm" variant="ghost" disabled={loading || busy} onClick={load}>重试读取任务</Button>
   </div> : <p role="status" className="text-xs text-muted-foreground">正在读取任务参数…</p>;
 
-  const fields = workflowInputFields(definition.nodes);
-  const fileField = fields.find(field => field.id === SPACE_WORKFLOW_FILES_INPUT && field.dataType === "array");
   const typedFields = fields.filter(field => field !== fileField);
-  const savesCsv = definition.nodes.some(node => node.kind === "builtin" && node.type === "end" && node.config.outputs.some(output => output.id === "csv"));
   const outputName = outputOverride ?? (savesCsv ? "report.csv" : "");
   const showFiles = Boolean(fileField) || advanced;
   const filesRequired = !advanced && fileField?.required && fileField.defaultValue === undefined;
 
-  return <form className="grid min-w-0 gap-2 text-sm" noValidate onSubmit={event => {
+  return <form ref={form} tabIndex={-1} aria-label="Workflow 运行参数" className="grid min-w-0 gap-2 text-sm" noValidate onSubmit={event => {
     event.preventDefault();
     if (busy) return;
     setInputError("");
