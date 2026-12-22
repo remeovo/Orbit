@@ -130,7 +130,8 @@ describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("真实身份、凭据与
       return;
     }
     if (process.env.ORBIT_SKILL_BROWSER_SMOKE === "1" && process.env.ORBIT_SKILL_BROWSER_ONLY === "1") {
-      await verifySkillManagementBrowser({ baseURL, identity, modelReference: created.data.reference, requests: upstream.requests });
+      const beta = await api(mallory, "/api/organization-model-connections", modelInput); expect(beta.status).toBe(201);
+      await verifySkillManagementBrowser({ baseURL, identity, modelReference: created.data.reference, betaModelReference: beta.data.reference, requests: upstream.requests });
       return;
     }
     expect((await api(bob, "/api/organization-model-connections")).status).toBe(403);
@@ -233,7 +234,7 @@ describe.skipIf(process.env.ORBIT_MODEL_SMOKE !== "1")("真实身份、凭据与
       const remaining = JSON.parse(await readFile(join(root, ".runtime", "organization-chat.json"), "utf8"));
       expect(remaining.sessions).toEqual({}); expect(Object.keys(remaining.purged)).toHaveLength(1);
     }
-    if (process.env.ORBIT_SKILL_BROWSER_SMOKE === "1") await verifySkillManagementBrowser({ baseURL, identity, modelReference: updated.data.reference, requests: upstream.requests });
+    if (process.env.ORBIT_SKILL_BROWSER_SMOKE === "1") await verifySkillManagementBrowser({ baseURL, identity, modelReference: updated.data.reference, betaModelReference: betaModel.data.reference, requests: upstream.requests });
     for (const secret of [keys.alpha, keys.beta, bffToken, executorToken]) expect(agent.output()).not.toContain(secret);
     const inspect = async (directory: string): Promise<void> => {
       for (const entry of await readdir(directory, { withFileTypes: true })) {

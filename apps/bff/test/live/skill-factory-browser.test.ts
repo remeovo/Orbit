@@ -66,17 +66,36 @@ it.skipIf(!enabled)("Chrome：创建、安装、试跑和重新导入本机 Skil
       card.getByRole("button", { name: "安装", exact: true }).click(),
     ]);
     expect(installed.status(), await installed.text()).toBe(200);
-    const send = (path: string, data: unknown) => page.request.post(`${origin}/api/${path}`, { data, headers: { Origin: origin } });
-    const created = await send("agents", { name: "术语试跑 Agent", systemPrompt: "Translate sales text.", configuration: { modelId: "skill-factory-test" }, skills: [
-      { skillId: "shipment-guide", version: "1.0.0", sourceType: "custom", registrySource: "local" },
-    ] });
+    await page.getByRole("button", { name: "Agent", exact: true }).click();
+    await page.getByRole("button", { name: "新建 Agent", exact: true }).click();
+    await page.locator("#agent-name").fill("术语试跑 Agent");
+    await page.getByLabel(/系统提示/).fill("Translate sales text.");
+    await page.getByRole("button", { name: "高级：模型引用", exact: true }).click();
+    await page.getByLabel("模型引用", { exact: true }).fill("skill-factory-test");
+    await page.getByRole("button", { name: "技能 · 已绑定 0 项", exact: true }).click();
+    await page.getByRole("checkbox", { name: "出货术语", exact: true }).click();
+    const [created] = await Promise.all([
+      page.waitForResponse(response => response.url() === `${origin}/api/agents` && response.request().method() === "POST"),
+      page.getByRole("button", { name: "创建 Agent", exact: true }).click(),
+    ]);
     expect(created.status(), await created.text()).toBe(201);
     const profile = (await created.json()).agent;
-    const trial = await send(`agents/${profile.id}/tests`, { inputs: { message: "出货" } });
+    expect(profile.skills).toEqual([expect.objectContaining({ skillId: "shipment-guide", version: "1.0.0" })]);
+    await page.getByRole("dialog", { name: "Agent 详情" }).getByRole("button", { name: "在对话中打开" }).click();
+    await page.getByRole("button", { name: "Agent 配置", exact: true }).click();
+    await page.getByRole("dialog", { name: "Agent 配置" }).getByRole("tab", { name: "试跑", exact: true }).click();
+    await page.getByLabel("测试输入 · JSON").fill(JSON.stringify({ message: "出货" }));
+    const [trial] = await Promise.all([
+      page.waitForResponse(response => response.url() === `${origin}/api/agents/${profile.id}/tests` && response.request().method() === "POST"),
+      page.getByRole("button", { name: "开始试跑", exact: true }).click(),
+    ]);
     expect(trial.ok(), await trial.text()).toBe(true);
     await expect.poll(() => provider.requests.some(item => JSON.stringify(item.body).includes("Use shipment for 出货"))).toBe(true);
     const runId = (await trial.json()).data.run.id;
     await expect.poll(async () => (await (await page.request.get(`${origin}/api/workflow-runs/${runId}`)).json()).data?.status, { timeout: 10_000 }).toBe("succeeded");
+    await page.getByText("运行成功", { exact: true }).first().waitFor();
+    await page.getByRole("dialog", { name: "Agent 配置" }).getByRole("button", { name: "返回对话", exact: true }).click();
+    await page.getByRole("button", { name: "Skills", exact: true }).click();
     await page.getByRole("button", { name: "出货术语", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "技能详情", exact: true });
     const [download] = await Promise.all([page.waitForEvent("download"), drawer.getByRole("button", { name: "下载技能 ZIP", exact: true }).click()]);

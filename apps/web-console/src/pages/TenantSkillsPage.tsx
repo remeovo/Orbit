@@ -71,6 +71,7 @@ export function TenantSkillsPage({ session, onSessionInvalid, onUse }: {
     }
   };
   const changed = (value?: OrganizationSkillVersion) => {
+    if (filters.status) { reload(); return; }
     if (value) setItems(current => current.map(item => item.reference === value.reference ? value : item));
     else void run(async signal => {
       const latest = await skillApi(session, signal).get(selected);

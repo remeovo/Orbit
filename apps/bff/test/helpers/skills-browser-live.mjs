@@ -1,10 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { expect } from "vitest";
+import { browserOrganizationContext } from "@orbit/runtime-contracts";
 import { writeSkillZip } from "../../../web-console/src/features/skills/skill-zip.ts";
 import { organizationSkillFixture } from "./organization-skills-live.ts";
 
 /** 真浏览器连接同一 BFF、Keycloak、OpenBao、Agent 与隔离供应商；不拦截业务请求。 */
-export async function verifySkillManagementBrowser({ baseURL, identity, modelReference, requests }) {
+export async function verifySkillManagementBrowser({ baseURL, identity, modelReference, betaModelReference, requests }) {
   const { chromium } = await import(process.env.ORBIT_PLAYWRIGHT_MODULE || "playwright");
   const browser = await chromium.launch({ headless: true, ...(process.env.ORBIT_BROWSER_EXECUTABLE ? { executablePath: process.env.ORBIT_BROWSER_EXECUTABLE } : {}) });
   const failures = [], apiRequests = [];
@@ -13,7 +14,7 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     await identity.setRoles("alice", ["editor"]);
     await identity.addMembership("alice", "beta", ["viewer"]);
     await identity.setRoles("bob", ["publisher"]);
-    const login = async username => {
+    const login = async (username, organization = "alpha") => {
       const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1360, height: 1100 } });
       context.on("request", request => { if (request.url().startsWith(`${baseURL}/api/`)) apiRequests.push({ username, method: request.method(), path: new URL(request.url()).pathname }); });
       const page = await context.newPage(); page.setDefaultTimeout(15_000); page.on("pageerror", error => failures.push(error.message));
@@ -24,7 +25,7 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
       if (!(await password.isVisible())) await page.locator('button[type="submit"], input[type="submit"]').first().click();
       await password.fill(credentials.password);
       await page.locator('button[type="submit"], input[type="submit"]').first().click();
-      await page.waitForURL(`${baseURL}/studio`); await select(page, "当前组织", "alpha");
+      await page.waitForURL(`${baseURL}/studio`); await select(page, "当前组织", organization);
       return { context, page };
     };
     const select = async (page, label, option) => {
@@ -228,13 +229,98 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     if (process.env.ORBIT_SKILL_BROWSER_SCREENSHOT) await alice.page.screenshot({ path: process.env.ORBIT_SKILL_BROWSER_SCREENSHOT.replace(/\.png$/, "-detail.png"), fullPage: true });
     const other = await alice.context.newPage(); await other.goto(`${baseURL}/studio`);
     await other.getByRole("button", { name: "Agent 配置", exact: true }).click(); await other.getByRole("button", { name: /Browser fixed agent/ }).waitFor();
+    const alphaSession = await (await alice.page.request.get(`${baseURL}/api/auth/session`)).json();
     await select(alice.page, "当前组织", "beta");
     await other.getByRole("button", { name: "当前组织", exact: true }).getByText("beta", { exact: true }).waitFor();
-    await enterSkills(alice.page); await alice.page.getByText("此目录暂无技能。", { exact: true }).waitFor();
+    await enterSkills(alice.page);
+    await alice.page.getByLabel("搜索技能", { exact: true }).fill("browser-guide");
+    await alice.page.getByRole("button", { name: "搜索", exact: true }).click();
+    await alice.page.getByText("没有符合条件的技能版本。", { exact: true }).waitFor();
     expect(await alice.page.getByText(/M4_BROWSER_FIXED_GUIDE/).count()).toBe(0);
     expect(await other.getByRole("button", { name: /Browser fixed agent/ }).count()).toBe(0);
+    const staleRead = await other.request.get(`${baseURL}/api/organization-skills`, {
+      headers: { "X-Orbit-Organization-Context": browserOrganizationContext(alphaSession) },
+    });
+    expect(staleRead.status()).toBe(409);
+    expect((await staleRead.json()).error.code).toBe("ORGANIZATION_CONTEXT_CHANGED");
+
+    const beta = await login("mallory", "beta");
+    await enterSkills(beta.page);
+    const alphaPackageURL = `${baseURL}/api/organization-skills/${encodeURIComponent(one.reference)}/package`;
+    expect((await beta.page.request.get(alphaPackageURL)).status()).toBe(404);
+    const foreignBinding = await beta.page.request.post(`${baseURL}/api/organization-agents`, { headers: { Origin: baseURL }, data: {
+      name: "Cross-organization reference check", instructions: "Explain the provided material.", modelReference: betaModelReference, skillReferences: [one.reference],
+    } });
+    expect(foreignBinding.status()).toBe(404);
+    expect((await foreignBinding.json()).error.code).toBe("SKILL_NOT_FOUND");
+    const imported = await uploadZip(beta.page, zip);
+    expect(imported).toMatchObject({ skillId: one.skillId, version: one.version, packageSha256: one.packageSha256, published: false });
+    expect(imported.reference).not.toBe(one.reference);
+    const betaPackageURL = `${baseURL}/api/organization-skills/${encodeURIComponent(imported.reference)}/package`;
+    expect((await bob.page.request.get(betaPackageURL)).status()).toBe(404);
+    await alice.page.getByRole("button", { name: "刷新技能列表" }).click();
+    await alice.page.getByRole("heading", { name: "Browser guide 3.0.0", exact: true }).waitFor();
+    expect(await alice.page.getByRole("button", { name: "导入技能 ZIP", exact: true }).count()).toBe(0);
+    expect(await alice.page.getByRole("button", { name: "发布此版本", exact: true }).count()).toBe(0);
+    const viewerUpload = await alice.page.request.post(`${baseURL}/api/organization-skills`, { headers: { Origin: baseURL }, data: downloaded });
+    expect(viewerUpload.status()).toBe(403);
+    await beta.page.getByRole("button", { name: "发布此版本", exact: true }).click();
+    await beta.page.getByRole("region", { name: "技能详情" }).getByText(/可用 · 已发布/).waitFor();
+
+    await select(bob.page, "技能来源", "组织私有");
+    await select(bob.page, "版本状态", "已发布可用");
+    const original = bob.page.getByRole("button", { name: /Browser guide.*3.0.0/ });
+    await original.click();
+    const [withdrawn] = await Promise.all([
+      bob.page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/lifecycle/withdraw")),
+      bob.page.getByRole("button", { name: "撤回", exact: true }).click(),
+    ]);
+    expect(withdrawn.status(), await withdrawn.text()).toBe(200);
+    await original.waitFor({ state: "hidden" });
+    await select(bob.page, "版本状态", "已撤回");
+    await original.click();
+    await bob.page.getByRole("region", { name: "技能详情" }).getByText(/已撤回 · 已发布/).waitFor();
+    await beta.page.getByRole("button", { name: "刷新技能详情" }).click();
+    await beta.page.getByRole("button", { name: "用于 Agent", exact: true }).click();
+    await beta.page.getByRole("button", { name: "新建 Agent", exact: true }).click();
+    await beta.page.getByLabel("Agent 名称", { exact: true }).fill("Beta portable agent");
+    await beta.page.getByLabel("Agent 职责", { exact: true }).fill("Use the imported guide for this organization.");
+    await beta.page.getByRole("button", { name: "模型连接", exact: true }).click();
+    await beta.page.getByRole("option", { name: /组织模型 · 修订/ }).click();
+    await beta.page.getByRole("button", { name: "加入 Browser guide · 3.0.0", exact: true }).click();
+    const [betaAgent] = await Promise.all([
+      beta.page.waitForResponse(response => new URL(response.url()).pathname === "/api/organization-agents" && response.request().method() === "POST"),
+      beta.page.getByRole("button", { name: "保存 Agent 草稿", exact: true }).click(),
+    ]);
+    expect(betaAgent.status(), await betaAgent.text()).toBe(201);
+    expect((await betaAgent.json()).data.skills).toEqual([expect.objectContaining({ skillId: imported.reference, packageSha256: imported.packageSha256 })]);
+    await beta.page.getByRole("button", { name: "发布 Agent 版本", exact: true }).click();
+    await select(beta.page, "验证发布版本", "v1");
+    await beta.page.getByLabel("验证消息").fill("Use this organization's imported guide.");
+    await beta.page.getByRole("button", { name: "发送验证消息", exact: true }).click();
+    await beta.page.getByText("运行状态：succeeded", { exact: true }).waitFor();
+    expect(JSON.stringify(requests.at(-1).body)).toContain("M4_BROWSER_FIXED_GUIDE");
+    await beta.page.getByRole("button", { name: "删除验证会话", exact: true }).click();
+    await beta.page.getByText("验证会话已删除，Memory 将按保留策略清理。", { exact: true }).waitFor();
+    await identity.removeMembership("mallory");
+    await identity.logout("mallory");
+    await expect.poll(async () => (await beta.page.request.get(betaPackageURL)).status(), { timeout: 10_000 }).toBe(401);
+    expect((await alice.page.request.get(betaPackageURL)).status()).toBe(200);
+    await select(alice.page, "当前组织", "alpha");
+    await alice.page.getByRole("button", { name: "Agent 配置", exact: true }).click();
+    await alice.page.getByRole("button", { name: /Browser fixed agent/ }).click();
+    await select(alice.page, "验证发布版本", "v1");
+    await alice.page.getByLabel("验证消息").fill("Check the withdrawn fixed guide.");
+    const upstreamCount = requests.length;
+    const [blocked] = await Promise.all([
+      alice.page.waitForResponse(response => new URL(response.url()).pathname === "/api/organization-sessions" && response.request().method() === "POST"),
+      alice.page.getByRole("button", { name: "发送验证消息", exact: true }).click(),
+    ]);
+    expect(blocked.status()).toBe(409);
+    expect((await blocked.json()).error.code).toBe("SKILL_UNAVAILABLE_FOR_USE");
+    expect(requests).toHaveLength(upstreamCount);
     expect(failures).toEqual([]);
-    console.info("M4 browser: upload/preview/diff/publish/binding/chat/lifecycle/conflict/roles/organization/mobile passed", { references: [one.reference, two.reference] });
+    console.info("M4 browser: ZIP exchange, directory, version pinning, runtime, mobile layout and organization transfer passed", { references: [one.reference, two.reference, three.reference, imported.reference] });
   } catch (error) {
     if (alice && !alice.page.isClosed()) console.error("M4 browser failure:", (await alice.page.locator("body").innerText()).slice(0, 1800));
     throw error;

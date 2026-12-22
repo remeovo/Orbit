@@ -84,12 +84,17 @@ describe("组织说明型技能", () => {
     const { service } = fixture();
     as(["admin"], () => {
       const input = textPackage();
-      input.files.push({ path: "LICENSE", content: "Legal terms." }, { path: "references/guide.v1.MD", content: "Dotted reference." });
+      input.files.push(
+        { path: "LICENSE", content: "Legal terms." },
+        { path: "LICENSE.md", content: "Existing text instructions." },
+        { path: "references/guide.v1.MD", content: "Dotted reference." },
+      );
       const item = service.upload(input);
       service.publish(item.reference, { packageSha256: item.packageSha256 });
       expect(service.download(item.reference).files).toEqual(expect.arrayContaining(input.files));
       const [instructions] = service.instructions(service.bind([item.reference]));
       expect(instructions).toContain("Dotted reference.");
+      expect(instructions).toContain("Existing text instructions.");
       expect(instructions).not.toContain("Legal terms.");
     });
   });

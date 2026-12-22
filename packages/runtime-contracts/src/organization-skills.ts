@@ -12,9 +12,9 @@ export function isPortableSkillTextPath(path: string): boolean {
   );
 }
 
-/** 许可文件随包转移，模型调用时无需加载。 */
+/** 无扩展名的许可文件随包转移，模型调用时无需加载。 */
 export function isSkillLicensePath(path: string): boolean {
-  return /^(LICENSE|NOTICE)(\.(md|txt))?$/i.test(path);
+  return /^(LICENSE|NOTICE)$/i.test(path);
 }
 
 /** 搜索匹配名称、ID 与版本；状态筛选把活跃草稿和发布版本分开。 */
