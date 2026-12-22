@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { browserOrganizationContext, type AgentSpaceFile, type BrowserIdentitySession } from "@orbit/runtime-contracts";
-import { requestJson } from "../../api/client";
+import { ApiRequestError, jsonRequest, requestJson } from "../../api/client";
 import { useTenantTask } from "../tenant-skills/use-tenant-task";
+import { readSpaceCsv } from "./read-space-csv";
 
-/** 显示当前组织空间可下载的 CSV，刷新时由服务端重新校验空间访问权限。 */
-export function OrganizationSpaceFiles({ path, session, onSessionInvalid }: {
-  path: string; session: BrowserIdentitySession; onSessionInvalid: () => void;
+/** 使用当前组织的文件接口查看、上传和下载空间 CSV。 */
+export function OrganizationSpaceFiles({ path, session, onSessionInvalid, canUpload }: {
+  path: string; session: BrowserIdentitySession; onSessionInvalid: () => void; canUpload: boolean;
 }) {
   const { run, busy, error } = useTenantTask(onSessionInvalid);
   const [files, setFiles] = useState<AgentSpaceFile[]>();
@@ -17,14 +18,32 @@ export function OrganizationSpaceFiles({ path, session, onSessionInvalid }: {
     if (!signal.aborted) setFiles(data.filter(file => !file.trashed));
   }, true);
   useEffect(refresh, [endpoint]);
+  const upload = (file: File) => void run(async signal => {
+    const csv = await readSpaceCsv(file);
+    if (signal.aborted) return;
+    try {
+      const { data } = await requestJson<{ data: AgentSpaceFile }>(endpoint, { ...jsonRequest("POST", { name: file.name, csv }), signal }, session);
+      if (signal.aborted) return;
+      setFiles(current => [data, ...(current ?? [])]);
+      setQuery("");
+    } catch (reason) {
+      if (!signal.aborted && reason instanceof ApiRequestError && reason.status === 404) setFiles(undefined);
+      throw reason;
+    }
+  }, true);
   const term = query.trim().toLowerCase();
   const matches = files?.filter(file => file.name.toLowerCase().includes(term)) ?? [];
   const scope = new URLSearchParams({ organizationContext: browserOrganizationContext(session) });
 
   return <section className="tenant-card" aria-label="空间文件">
     <div className="space-heading"><h3>空间文件</h3><button type="button" disabled={busy} onClick={refresh}>刷新文件</button></div>
-    {error ? <p role="alert" className="tenant-error">{error}</p>
-      : !files ? <p role="status">正在读取文件…</p>
+    {error ? <p role="alert" className="tenant-error">{error}</p> : null}
+    {canUpload && files ? <label>上传 CSV<input type="file" accept=".csv,text/csv" disabled={busy} onChange={event => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      if (file) upload(file);
+    }} /></label> : null}
+    {!files ? !error && <p role="status">正在读取文件…</p>
         : !files.length ? <p>空间暂无可下载的文件。</p> : <>
           <label>搜索文件名<input type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>
           {matches.length ? <ul className="space-rows">{matches.map(file => <li key={file.id}>

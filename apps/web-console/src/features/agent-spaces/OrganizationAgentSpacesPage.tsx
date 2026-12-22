@@ -115,6 +115,7 @@ function OrganizationSpaceMembers({ id, session, onSessionInvalid, onUnavailable
     </section> : <section className="tenant-card"><p>你的空间角色为{roleLabel[detail.role]}。</p></section>}
     {workflowEnabled && session.permissions.includes("workflow.read") ? <OrganizationSpaceWorkflows path={path} session={session}
       onSessionInvalid={onSessionInvalid} canManage={detail.role === "owner"} /> : null}
-    {filesEnabled ? <OrganizationSpaceFiles path={path} session={session} onSessionInvalid={onSessionInvalid} /> : null}
+    {filesEnabled ? <OrganizationSpaceFiles path={path} session={session} onSessionInvalid={onSessionInvalid}
+      canUpload={detail.role === "owner" || detail.role === "editor"} /> : null}
   </>;
 }

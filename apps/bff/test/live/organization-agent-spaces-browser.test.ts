@@ -98,6 +98,7 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     await admin.page.getByRole("heading", { name, exact: true }).waitFor();
     const adminFiles = admin.page.getByRole("region", { name: "空间文件", exact: true });
     await adminFiles.getByText("空间暂无可下载的文件。", { exact: true }).waitFor();
+    await adminFiles.getByLabel("上传 CSV", { exact: true }).waitFor();
     expect((await other.page.request.get(spaceURL)).status()).toBe(404);
     expect(await member.page.getByRole("button", { name: "创建空间" }).count()).toBe(0);
     expect((await member.page.request.get(spaceURL)).status()).toBe(404);
@@ -153,6 +154,21 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     const memberWorkflows = member.page.getByRole("region", { name: "空间 Workflow" });
     await memberWorkflows.getByText("销售月报 · v1", { exact: true }).waitFor();
     expect(await memberWorkflows.getByRole("button", { name: "加入 Workflow", exact: true }).count()).toBe(0);
+    const filesURL = `${spaceURL}/files`;
+    const csv = "region,total\nEast,30\n";
+    const previousCsv = "region,total\nEast,20\n";
+    const memberFiles = member.page.getByRole("region", { name: "空间文件", exact: true });
+    const memberUpload = memberFiles.getByLabel("上传 CSV", { exact: true });
+    await memberUpload.setInputFiles({ name: "invalid.csv", mimeType: "text/csv", buffer: Buffer.from([0xff]) });
+    await memberFiles.getByRole("alert").getByText("无法读取文件。请将表格保存为 UTF-8 CSV 后重试。", { exact: true }).waitFor();
+    expect((await (await member.page.request.get(filesURL)).json()).data).toEqual([]);
+    const [uploaded] = await Promise.all([
+      member.page.waitForResponse(reply => reply.url() === filesURL && reply.request().method() === "POST"),
+      memberUpload.setInputFiles({ name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from(csv) }),
+    ]);
+    expect(uploaded.status(), await uploaded.text()).toBe(200);
+    await memberFiles.getByRole("link", { name: "下载 sales.csv", exact: true }).waitFor();
+    await memberFiles.getByRole("alert").waitFor({ state: "hidden" });
     await admin.page.getByRole("button", { name: "在空间中新建对话", exact: true }).click();
     const rail = admin.page.getByRole("complementary", { name, exact: true });
     await rail.waitFor();
@@ -163,8 +179,6 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     await admin.page.getByRole("button", { name: "收起 Agent 空间", exact: true }).click();
     expect(await rail.isVisible()).toBe(false);
     await admin.page.getByRole("button", { name: "展开 Agent 空间", exact: true }).click();
-    const csv = "region,total\nEast,30\n";
-    const previousCsv = "region,total\nEast,20\n";
     const upload = async (fileName: string, content: string) => {
       const field = rail.getByLabel("上传 Workflow 输入 CSV");
       await expect.poll(() => field.isEnabled()).toBe(true);
@@ -174,7 +188,6 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
       ]);
       expect(response.status()).toBe(200);
     };
-    await upload("sales.csv", csv);
     await upload("previous.csv", previousCsv);
     const launch = async () => {
       await rail.getByRole("button", { name: "销售月报", exact: true }).click();
@@ -260,7 +273,6 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     const download = runDetail.getByRole("link", { name: "下载产物 monthly-report.csv", exact: true });
     const [report] = await Promise.all([admin.page.waitForEvent("download"), download.click()]);
     expect(await readFile((await report.path())!, "utf8")).toBe(csv);
-    const filesURL = `${spaceURL}/files`;
     const files = (await (await member.page.request.get(filesURL)).json()).data;
     expect(files.filter((file: { workflowRunId?: string }) => file.workflowRunId === runId)).toHaveLength(1);
     expect((await other.page.request.get(filesURL)).status()).toBe(404);
@@ -283,7 +295,6 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     expect((await restoredRun.json()).data).toMatchObject({ status: "succeeded", spaceWorkflow: { artifact: { name: "monthly-report.csv", workflowRunId: runId } } });
     expect((await other.page.request.get(runURL(runId))).status()).toBe(404);
 
-    const memberFiles = member.page.getByRole("region", { name: "空间文件", exact: true });
     await memberFiles.getByRole("button", { name: "刷新文件", exact: true }).click();
     const fileSearch = memberFiles.getByRole("searchbox", { name: "搜索文件名", exact: true });
     await fileSearch.fill("  MISSING ");
@@ -353,6 +364,9 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     await memberRow.getByText(/查看者/).waitFor();
     await member.page.getByRole("button", { name: "刷新详情" }).click();
     await member.page.getByText("你的空间角色为查看者。", { exact: true }).waitFor();
+    expect(await memberUpload.count()).toBe(0);
+    const blockedUpload = await member.page.request.post(filesURL, { data: { name: "blocked.csv", csv }, headers: { Origin: baseURL } });
+    expect(blockedUpload.status(), await blockedUpload.text()).toBe(403);
     const reportPath = await reportLink.getAttribute("href");
     const viewerReport = await member.page.request.get(`${baseURL}${reportPath}`);
     expect(viewerReport.status()).toBe(200);

@@ -128,7 +128,7 @@ pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
 
 ## 组织空间 · Workflow 文件输入与产物
 
-- 启用组织 CSV Agent 或 Workflow 时，空间详情提供「空间文件」，成员可按文件名搜索并下载。列表区分上传文件、Agent 产物和 Workflow 产物，过滤回收站中的文件。刷新和下载都沿用当前空间读取权限。 [空间文件列表](../apps/web-console/src/features/agent-spaces/OrganizationSpaceFiles.tsx)
+- 启用组织 CSV Agent 或 Workflow 时，空间详情提供「空间文件」，成员可按文件名搜索并下载，Owner 和 Editor 可直接上传一份 UTF-8 CSV（不超过 128 KiB）。列表区分上传文件、Agent 产物和 Workflow 产物，过滤回收站中的文件。刷新和下载都沿用当前空间读取权限。 [空间文件列表](../apps/web-console/src/features/agent-spaces/OrganizationSpaceFiles.tsx)
 - 右侧「Workflow」可上传或选中最多两份本空间的 CSV。Owner 和 Editor 可以上传，Owner 和 Runner 可按组织执行权限发起运行。发布版本在开始节点声明数组 `spaceFiles` 后，任务表单显示两个选文件位置。Runtime 按表单位置收到 `{ id, name, csv }`，因此两期报表可约定第一份为本期、第二份为上期。合并后的参数和文件共同遵守现有 Workflow 输入上限。 [空间文件运行](../apps/bff/src/agent-spaces/space-workflow-data.ts)
 - 结束节点声明 `csv` 输出的任务，表单默认把结果保存为 `report.csv`，执行者可以改名或清空文件名。保存时成功运行的最终输出需提供字符串 `csv`。产物写回发起时的空间，可在运行详情下载，也可刷新文件列表后作为下一次输入。SQLite v27 记录来源运行，重复提交、并发刷新、审批恢复和后台补收共用同一个产物。 [运行面板](../apps/web-console/src/features/agent-spaces/SpaceWorkflowRunPanel.tsx) · [后台补收](../apps/bff/src/workflow-runs/space-workflow-reconciliation.ts)
 - 处理重复任务时，在当前对话选中已成功的运行，点「沿用本次输入」。右栏带入同一个仍绑定的固定版本、原参数、CSV 选择顺序和产物文件名。核对或替换本期文件后，再点「运行 Workflow」发起新运行。旧运行的空间授权、版本和文件仍按当前权限检查。
