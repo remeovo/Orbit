@@ -151,7 +151,7 @@ export function useWorkflowRun(input: {
 
   const selectHistory = useCallback(async (id: string) => {
     const epoch = ++generation.current;
-    input.onReset(); setRun(null); setDefinition(null); setEvents([]); setMessage(""); setDecisionPending(false); setPhase("preparing");
+    input.onReset(); setOpen(true); setRun(null); setDefinition(null); setEvents([]); setMessage(""); setDecisionPending(false); setPhase("preparing");
     try {
       const snapshot = await fetchWorkflowRun(id);
       const savedDefinition = await fetchWorkflowRunDefinition(id);

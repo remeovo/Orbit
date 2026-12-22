@@ -217,9 +217,11 @@ export async function fetchWorkflowRuns(workflowId: string): Promise<WorkflowRun
 /** 查询运行最新快照。 */
 export async function fetchWorkflowRun(
   runId: string,
+  signal?: AbortSignal,
 ): Promise<WorkflowRunSnapshot> {
   const response = await requestJson<{ data?: unknown }>(
     `/api/workflow-runs/${encodeURIComponent(runId)}`,
+    signal ? { signal } : undefined,
   );
   return workflowRun(response.data);
 }

@@ -16,4 +16,6 @@ export interface WorkflowCanvasProps {
   onRecoveryChange?: (draft: WorkflowDraft) => void;
   onBack: () => void;
   onOpenLifecycle: () => void;
+  requestedRunId?: string;
+  onConsumeRun?: () => void;
 }

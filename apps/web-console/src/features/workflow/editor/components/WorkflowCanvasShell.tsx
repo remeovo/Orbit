@@ -27,6 +27,8 @@ export function WorkflowCanvasShell({
   onRecoveryChange,
   onBack,
   onOpenLifecycle,
+  requestedRunId,
+  onConsumeRun,
   theme,
   onThemeToggle,
   saveState,
@@ -49,6 +51,11 @@ export function WorkflowCanvasShell({
     onReset: editor.clearRunState,
   });
   useEffect(() => { setPreviewOpen(run.open); }, [run.open]);
+  useEffect(() => {
+    if (!requestedRunId) return;
+    onConsumeRun?.();
+    void run.selectHistory(requestedRunId);
+  }, [requestedRunId]);
   const [runSelectedNode, setRunSelectedNode] = useState<WorkflowNode | null>(null);
   const [interactionMode, setInteractionMode] = useState<"select" | "pan">(
     "select",

@@ -65,6 +65,7 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
   const [canvasGeneration, setCanvasGeneration] = useState(0);
   const [hasPendingChanges, setHasPendingChanges] = useState(false);
   const [lifecycleOpen, setLifecycleOpen] = useState(false);
+  const [requestedRunId, setRequestedRunId] = useState<string>();
   const [lifecycleState, setLifecycleState] = useState<LifecycleState>("idle");
   const [lifecycleMessage, setLifecycleMessage] = useState("");
   const [releaseNotes, setReleaseNotes] = useState("");
@@ -394,13 +395,14 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
             onRecoveryChange={handleRecoveryChange}
             onBack={() => { void handleBack(); }}
             onOpenLifecycle={openLifecycle}
+            requestedRunId={requestedRunId}
+            onConsumeRun={() => setRequestedRunId(undefined)}
           />
         </Suspense>
         {compositionPanel}
         <WorkflowLifecyclePanel
-          open={lifecycleOpen}
-          draftName={editing.name}
-          revision={editing.revision}
+          open={lifecycleOpen && active}
+          draft={editing}
           versions={versions}
           releaseNotes={releaseNotes}
           state={lifecycleState}
@@ -410,6 +412,7 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
           onPublish={() => { void handlePublish(); }}
           onRestore={(versionId) => { void handleRestoreVersion(versionId); }}
           onRefresh={() => { void loadVersions(editing.id); }}
+          onOpenRun={id => { setRequestedRunId(id); setLifecycleOpen(false); }}
           onClose={() => setLifecycleOpen(false)}
         />
       </section>

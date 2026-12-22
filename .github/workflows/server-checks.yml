@@ -58,6 +58,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm --filter agent-bff exec playwright install --with-deps chromium
+      - name: Verify Workflow pre-release regression in Chromium
+        env:
+          ORBIT_WORKFLOW_REGRESSION_BROWSER_SMOKE: "1"
+        run: pnpm --filter agent-bff test test/live/workflow-regression-browser.test.ts
       - name: Verify Workflow approvals, artifacts and SQLite recovery
         run: pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
       - name: Verify organization Agent CSV on Docker
