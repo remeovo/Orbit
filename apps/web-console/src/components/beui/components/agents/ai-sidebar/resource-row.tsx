@@ -12,7 +12,7 @@ import {
   Pencil,
   Undo2,
 } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotionConfig } from "motion/react";
 import {
   type ComponentProps,
   type DragEvent,
@@ -112,7 +112,7 @@ export function ResourceRow({
   setRef,
   t,
 }: ResourceRowProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const canTouch = useTouchCapable();
   const [hovered, setHovered] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);

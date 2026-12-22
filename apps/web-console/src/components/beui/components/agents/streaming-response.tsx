@@ -9,7 +9,7 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { type ReactNode, useCallback, useId, useState } from "react";
 import { AgentDisclosure } from "./agent-disclosure";
 import {
@@ -93,7 +93,7 @@ function ResponseAction({
   onClick: () => void;
   children: ReactNode;
 }) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
 
   return (
     <Tooltip content={label} side="top">
@@ -139,7 +139,7 @@ export function StreamingResponse({
   actionsClassName,
 }: StreamingResponseProps) {
   const t = useMessages("streamingResponse", streamingResponseMessages, labels);
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const baseId = useId();
   const { copied, copy: handleCopy } = useCopy({ text: copyText, onCopy });
   const [internalFeedback, setInternalFeedback] =

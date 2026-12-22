@@ -241,7 +241,8 @@ it("附件正文超出窗口时保留读取记录并提示分轮处理", async (
   const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
     const { operationId, tool, arguments: { part } } = JSON.parse(String(init?.body));
     return Response.json({ ok: true, data: { id: operationId, sessionId: "s", turnId: "t", tool, status: "succeeded", resources: [],
-      result: { file, part, text: `第 ${part} 段\n${"每个步骤都需要检查实际结果。".repeat(210)}` } } });
+      // 第一段可在完整工具目录下进入模型，后续段落累积后才触发窗口限制。
+      result: { file, part, text: `第 ${part} 段\n${"每个步骤都需要检查实际结果。".repeat(150)}` } } });
   });
   const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
   const adapter = new MastraWorkbenchAdapter({ mastra, catalog, env: {}, fetchImpl });

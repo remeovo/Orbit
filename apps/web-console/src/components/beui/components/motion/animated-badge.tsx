@@ -13,7 +13,7 @@ import {
 import {
   AnimatePresence,
   motion,
-  useReducedMotion,
+  useReducedMotionConfig,
   type HTMLMotionProps,
   type Variants,
 } from "motion/react";
@@ -134,7 +134,7 @@ export function AnimatedBadge({
   style,
   ...rest
 }: AnimatedBadgeProps) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   // Reduced motion skips the layout projection altogether: a zero-duration
   // layout animation still paints one transformed frame.
   const slotLayout = reduce ? false : ("position" as const);

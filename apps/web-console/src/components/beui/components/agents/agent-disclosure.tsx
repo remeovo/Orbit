@@ -1,6 +1,6 @@
 "use client";
 
-import { motion, type HTMLMotionProps, useReducedMotion } from "motion/react";
+import { motion, type HTMLMotionProps, useReducedMotionConfig } from "motion/react";
 import { type CSSProperties, useState } from "react";
 import { EASE_OUT } from "../../lib/ease";
 import { cn } from "../../lib/utils";
@@ -26,7 +26,7 @@ export function AgentDisclosure({
   onAnimationComplete,
   ...props
 }: AgentDisclosureProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const [collapsed, setCollapsed] = useState(!open);
   if (open && collapsed) setCollapsed(false);
 

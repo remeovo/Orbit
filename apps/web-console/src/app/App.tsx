@@ -1,3 +1,6 @@
+import { LocaleProvider } from "../components/beui/lib/i18n";
+import { englishWorkspaceMessages, workspaceShellMessages } from "../features/settings/lib/workspace-messages";
+import { MotionConfig } from "motion/react";
 import { readChatNavigation, saveChatNavigation } from "../features/chat/lib/chat-navigation-storage";
 import { useSpaceNavigation } from "../features/agent-spaces/use-space-navigation";
 import { useWorkbench } from "../features/workbench/use-workbench";
@@ -16,7 +19,7 @@ import type { AppView } from "./types";
 import { useChat } from "../features/chat/hooks/use-chat";
 import { useAgents } from "../features/agents/hooks/use-agents";
 import { useSkills } from "../features/skills/hooks/use-skills";
-import { useWorkspaceTheme } from "../features/settings/hooks/use-workspace-theme";
+import { useWorkspacePreferences } from "../features/settings/hooks/use-workspace-preferences";
 import { useProfile } from "../features/settings/hooks/use-profile";
 import { AppSidebar } from "../components/layout/AppSidebar";
 import { ChatApp } from "../components/beui/components/agents/chat-app";
@@ -180,8 +183,10 @@ export function App() {
     saveProfile,
   } = useProfile(setError, view === "settings" && settingsSection === "profile");
 
-  const themeOperationId = workbench.session?.operations.filter(operation => operation.tool === "update_my_theme" && operation.status === "succeeded").at(-1)?.id;
-  const { theme, handleThemeToggle, themeError } = useWorkspaceTheme(themeOperationId);
+  const preferenceOperationId = workbench.session?.operations.filter(operation => operation.status === "succeeded"
+    && (operation.tool === "update_my_theme" || operation.tool === "update_my_motion_preference" || operation.tool === "update_my_interface_language")).at(-1)?.id;
+  const { theme, reduceMotion, language, effectiveReducedMotion, saving: savingPreferences, preferenceError,
+    handleThemeToggle, handleReduceMotionChange, handleLanguageChange } = useWorkspacePreferences(preferenceOperationId);
 
   async function bootstrap(): Promise<void> {
     setLoadState("loading");
@@ -329,23 +334,26 @@ export function App() {
     onRefresh: () => void refreshAgentsSafely(),
   };
 
+  const shell = language === "en-US" ? englishWorkspaceMessages.workspaceShell : workspaceShellMessages;
   const topMeta: Record<AppView, { title: string; search?: string }> = {
-    chat: { title: "对话" },
+    chat: { title: shell.chat },
     agent: {
-      title: agentCreating ? "新建 Agent" : "Agent",
-      search: agentCreating ? undefined : "搜索 Agent…",
+      title: agentCreating ? shell.newAgent : "Agent",
+      search: agentCreating ? undefined : shell.searchAgents,
     },
     skills: {
       title: "Skills",
-      search: "搜索技能…",
+      search: shell.searchSkills,
     },
-    builder: { title: "Workflow", search: "搜索工作流…" },
-    settings: { title: "设置" },
+    builder: { title: "Workflow", search: shell.searchWorkflows },
+    settings: { title: shell.settings },
   };
 
   return (
+    <LocaleProvider locale={language} messages={language === "en-US" ? englishWorkspaceMessages : undefined}>
+    <MotionConfig reducedMotion={effectiveReducedMotion ? "always" : "never"} skipAnimations={effectiveReducedMotion}>
     <div className="orbit-studio compact-console">
-      <ChatApp sidebarWidth={`var(--workspace-sidebar-width, ${defaultWorkspaceSidebarWidth}px)`} className="workspace-frame h-full" labels={{ toggle: "切换侧栏", close: "关闭侧栏" }}>
+      <ChatApp sidebarWidth={`var(--workspace-sidebar-width, ${defaultWorkspaceSidebarWidth}px)`} className="workspace-frame h-full" labels={{ toggle: shell.toggleSidebar, close: shell.closeSidebar }}>
         <AppSidebar
           current={view}
           theme={theme}
@@ -374,17 +382,17 @@ export function App() {
             onQueryChange={setTopQuery}
           />}
           <div className={view === "chat" ? "view workspace-chat-view" : "view"} ref={viewScroller}>
-            {themeError ? <ErrorNotice message={themeError} /> : null}
+            {preferenceError ? <ErrorNotice message={preferenceError} /> : null}
             {error && view !== "chat" && !(view === "agent" && error === agentError) ? (
               <ErrorNotice message={error} onRetry={() => void bootstrap()} />
             ) : null}
             <div className="h-full min-h-0" hidden={!workbenchActive}>
-              <Suspense fallback={<p role="status">正在加载主助手…</p>}><WorkbenchView {...chatWorkspace} workspaceId={activeWorkspaceId} workbench={workbench} active={workbenchActive}
+              <Suspense fallback={<p role="status">{shell.loadAssistant}</p>}><WorkbenchView {...chatWorkspace} workspaceId={activeWorkspaceId} workbench={workbench} active={workbenchActive}
                 onAgent={id => { const agent = agents.find(agent => agent.id === id); if (agent) openChatConfig(agent); else void refreshAgentsSafely(); }}
                 onSkill={id => { setRequestedSkillId(id); navigate("skills"); }} onOpenWorkflow={id => { setRequestedWorkflowId(id); navigate("builder"); }} onModels={() => openSettings("models")} /></Suspense>
             </div>
             {view === "chat" && chatMode === "business" && builderMode !== "active" ? (
-              <Suspense fallback={<p role="status">正在加载对话…</p>}>
+              <Suspense fallback={<p role="status">{shell.loadChat}</p>}>
                 <ChatView
                   agents={agents}
                   selectedAgentId={chatAgentId}
@@ -497,6 +505,11 @@ export function App() {
               sessionCount={sessions.length}
               streamState={streamState}
               theme={theme}
+              reduceMotion={reduceMotion}
+              language={language}
+              onLanguageChange={handleLanguageChange}
+              savingPreferences={savingPreferences}
+              onReduceMotionChange={handleReduceMotionChange}
               editingProfile={editingProfile}
               profile={profile}
               profileDraft={profileDraft}
@@ -512,5 +525,7 @@ export function App() {
         </AnimatedSidebarInset>
       </ChatApp>
     </div>
+    </MotionConfig>
+    </LocaleProvider>
   );
 }

@@ -1,22 +1,24 @@
-import { isWorkspaceTheme, type WorkspaceTheme } from "@orbit/runtime-contracts";
+import { isWorkspaceTheme, resolveWorkspaceLanguage, type WorkspaceAppearance, type WorkspaceLanguage } from "@orbit/runtime-contracts";
 import { asObject, requestJson, type JsonObject } from "./client";
 
-/** 读取主题以及服务端是否已有显式设置。 */
-export async function fetchWorkspaceTheme() {
-  const response = await requestJson<JsonObject>("/api/settings");
-  const { theme } = asObject(response.settings);
+function appearanceSettings(value: unknown): WorkspaceAppearance {
+  const { theme, reduceMotion, language } = asObject(value);
   if (!isWorkspaceTheme(theme)) throw new Error("设置服务返回了无效主题。");
-  return { theme, stored: response.themeStored !== false };
+  return { theme, reduceMotion: reduceMotion === true, language: resolveWorkspaceLanguage(language) };
 }
 
-/** 手动切换主题，或在服务端尚无设置时迁移旧浏览器偏好。 */
-export async function updateWorkspaceTheme(theme: WorkspaceTheme, expectedTheme?: null) {
+/** 读取界面偏好以及服务端是否已有显式主题。 */
+export async function fetchWorkspaceAppearance() {
+  const response = await requestJson<JsonObject>("/api/settings");
+  return { appearance: appearanceSettings(response.settings), themeStored: response.themeStored !== false };
+}
+
+/** 只写变更字段。迁移旧浏览器主题时要求服务端尚无设置。 */
+export async function updateWorkspaceAppearance(patch: Partial<WorkspaceAppearance> & { expectedTheme?: null; expectedLanguage?: WorkspaceLanguage }) {
   const response = await requestJson<JsonObject>("/api/settings", {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ theme, expectedTheme }),
+    body: JSON.stringify(patch),
   });
-  const saved = asObject(response.settings).theme;
-  if (!isWorkspaceTheme(saved)) throw new Error("设置服务返回了无效主题。");
-  return saved;
+  return appearanceSettings(response.settings);
 }

@@ -2,7 +2,7 @@
 // beui.dev/components/motion/dropdown-menu
 
 import { Check, ChevronRight } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import {
   cloneElement,
   createContext,
@@ -83,7 +83,7 @@ export function DropdownMenu({
   const triggerRef = useRef<HTMLElement | null>(null);
   const menuId = useId();
   const triggerId = useId();
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const playOpen = useSound(openSound, { enabled: sound });
   const playClose = useSound(closeSound, { enabled: sound });
   const playSelect = useSound(selectSound, { enabled: sound });

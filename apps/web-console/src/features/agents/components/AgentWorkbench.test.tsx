@@ -1,16 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentWorkbench } from "./AgentWorkbench";
 
-const state = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0, workbench: {} as any }));
+const state = vi.hoisted(() => ({
+  values: [] as unknown[], cursor: 0, workbench: {} as any,
+  reduceMotion: false, scrollIntoView: vi.fn(),
+}));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useEffect: () => {},
-  useRef: (value: unknown) => ({ current: value }),
+  useRef: (value: unknown) => ({ current: value ?? { scrollIntoView: state.scrollIntoView } }),
   useState: (initial: unknown) => {
     const index = state.cursor++;
     if (!(index in state.values)) state.values[index] = initial;
     return [state.values[index], (next: unknown) => { state.values[index] = next; }];
   },
+}));
+vi.mock("motion/react", async original => ({
+  ...(await original<typeof import("motion/react")>()),
+  useReducedMotionConfig: () => state.reduceMotion,
 }));
 vi.mock("../hooks/use-agent-workbench", () => ({ useAgentWorkbench: () => state.workbench }));
 function find(node: any, predicate: (item: any) => boolean): any {
@@ -27,6 +34,8 @@ const render = (dirty = false, view: "test" | "versions" = "test") => {
 };
 beforeEach(() => {
   state.values = []; state.cursor = 0;
+  state.reduceMotion = false;
+  state.scrollIntoView.mockClear();
   state.workbench = { versions: [], history: [], current: null, logs: [], test: vi.fn(), publish: vi.fn(), setError: vi.fn() };
 });
 describe("Agent 试跑入口", () => {
@@ -48,5 +57,12 @@ describe("Agent 试跑入口", () => {
     expect(button.props.disabled).toBe(false);
     button.props.onClick();
     expect(state.workbench.test).toHaveBeenCalledWith({ source: "Hello" }, "v1");
+  });
+  it("开启减少动效时试跑直接定位结果", () => {
+    state.reduceMotion = true;
+    find(render(), (item) => item.type?.name === "AgentJsonInput").props.onChange('{"source":"Hello"}');
+    find(render(), (item) => item.props?.children === "开始试跑").props.onClick();
+    expect(state.scrollIntoView).toHaveBeenCalledWith({ block: "nearest", behavior: "auto" });
+    expect(state.workbench.test).toHaveBeenCalledOnce();
   });
 });

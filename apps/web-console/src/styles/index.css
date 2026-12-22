@@ -5682,6 +5682,15 @@ button.settings-row:hover {
 .syn-fn { color: #60a5fa; }
 .syn-comment { color: var(--text-muted); font-style: italic; }
 
+:root[data-reduce-motion],
+:root[data-reduce-motion] *,
+:root[data-reduce-motion] *::before,
+:root[data-reduce-motion] *::after {
+  scroll-behavior: auto !important;
+  transition: none !important;
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

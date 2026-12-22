@@ -1592,7 +1592,7 @@
 }
 
 /* ===== Settings ===== */
-.orbit-studio .set { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; max-width: 1000px; margin: 0 auto; }
+.orbit-studio .set { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
 .orbit-studio .settings-tabs { display: flex; gap: 24px; overflow-x: auto; border-bottom: 1px solid var(--border-subtle); }
 .orbit-studio .settings-tabs button { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 12px 2px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-muted); font-size: 13px; cursor: pointer; }
 .orbit-studio .settings-tabs button svg { width: 16px; height: 16px; }

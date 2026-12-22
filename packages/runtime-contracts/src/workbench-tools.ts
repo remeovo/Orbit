@@ -1,5 +1,5 @@
 import { validateWorkflowJsonSchema, type WorkflowJsonSchema } from "@orbit/workflow-core";
-import { WORKSPACE_THEMES } from "./workspace-settings.js";
+import { WORKSPACE_LANGUAGES, WORKSPACE_THEMES } from "./workspace-settings.js";
 import { workbenchId } from "./workbench-input.js";
 
 const text: WorkflowJsonSchema = { type: "string" }, revision: WorkflowJsonSchema = { type: "integer", minimum: 0 };
@@ -26,10 +26,16 @@ export const WORKBENCH_PROFILE_TOOLS = {
 } as const;
 
 const theme: WorkflowJsonSchema = { type: "string", enum: [...WORKSPACE_THEMES] };
+const language: WorkflowJsonSchema = { type: "string", enum: [...WORKSPACE_LANGUAGES] };
+const toggle: WorkflowJsonSchema = { type: "boolean" };
 
 export const WORKBENCH_PREFERENCE_TOOLS = {
   get_my_theme: { description: "查询当前本地工作台使用的是深色或浅色主题。", effect: "read", schema: object({}) },
   update_my_theme: { description: "用户明确要求切换 Orbit 界面主题时调用。先用 get_my_theme 读取当前主题作为 expectedTheme；theme 为用户指定的 dark（深色）或 light（浅色）。", effect: "write", schema: object({ theme, expectedTheme: theme }, ["theme", "expectedTheme"]) },
+  get_my_motion_preference: { description: "查询 Orbit 设置页的减少动效开关。reduceMotion=false 表示工作台沿用设备的减少动效偏好。", effect: "read", schema: object({}) },
+  update_my_motion_preference: { description: "用户明确要求开启或关闭 Orbit 的减少动效设置时调用。先用 get_my_motion_preference 读取当前开关作为 expectedReduceMotion；reduceMotion=true 开启，false 恢复跟随设备偏好。", effect: "write", schema: object({ reduceMotion: toggle, expectedReduceMotion: toggle }, ["reduceMotion", "expectedReduceMotion"]) },
+  get_my_interface_language: { description: "查询 Orbit 工作台界面语言。只表示界面显示语言，不影响对话、Agent 或 Workflow 的内容语言。", effect: "read", schema: object({}) },
+  update_my_interface_language: { description: "用户明确要求切换 Orbit 界面语言时调用。先用 get_my_interface_language 读取当前语言作为 expectedLanguage。language 可为 zh-CN（简体中文）或 en-US（English）。目前覆盖导航、设置和主对话常用控件。", effect: "write", schema: object({ language, expectedLanguage: language }, ["language", "expectedLanguage"]) },
 } as const;
 
 export const WORKBENCH_MODEL_TOOLS = {

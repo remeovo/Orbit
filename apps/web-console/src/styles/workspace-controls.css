@@ -1,27 +1,68 @@
 .compact-console .settings-tab-list {
-  display: flex;
-  flex-wrap: nowrap;
-  width: max-content;
-  max-width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  width: 100%;
   gap: 4px;
-  margin-bottom: 16px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
+  border-bottom-color: var(--border-subtle);
 }
 
 .compact-console .settings-tab-list [role="tab"] {
-  flex-shrink: 0;
-  white-space: nowrap;
+  min-width: 0;
+  justify-content: center;
+  margin-bottom: 0;
+  padding: 8px;
+  border-radius: 6px 6px 0 0;
+  color: var(--text-muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.compact-console .settings-tab-list [role="tab"]:is(:hover, [aria-selected="true"]) {
+  background: var(--surface-hover);
+  color: var(--text-main);
+}
+
+.compact-console .settings-tab-indicator {
+  height: 2px;
+  background: var(--text-main);
 }
 
 @container workspace (max-width: 430px) {
   .compact-console .settings-tab-list [role="tab"] {
-    padding-inline: 8px;
+    padding-inline: 4px;
+    font-size: 13px;
   }
 
-  .compact-console .settings-tab-list [role="tab"] svg {
+  .compact-console .settings-tab-list [role="tab"] > [aria-hidden="true"] {
     display: none;
   }
+}
+
+@container workspace (max-width: 350px) {
+  .compact-console .settings-tab-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.compact-console .settings-preferences .seg {
+  flex-shrink: 0;
+  white-space: nowrap;
+  margin-inline-start: 12px;
+}
+
+.compact-console .settings-preferences .seg button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.compact-console .settings-preferences [role="switch"] {
+  background: var(--text-muted);
+}
+
+.compact-console .settings-preferences [role="switch"][aria-checked="true"] {
+  background: var(--control-bg);
 }
 
 .workspace-select {

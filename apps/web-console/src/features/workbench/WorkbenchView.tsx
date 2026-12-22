@@ -1,3 +1,5 @@
+import { workspaceAssistantMessages as messages } from "../../features/settings/lib/workspace-messages";
+import { useMessages } from "../../components/beui/lib/i18n";
 import { SpacePromptFiles } from "../agent-spaces/SpacePromptFiles";
 import { useWorkbenchSpace } from "../agent-spaces/use-workbench-space";
 import { WorkbenchSpacePanel } from "../agent-spaces/WorkbenchSpacePanel";
@@ -24,10 +26,11 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
   workbench: ReturnType<typeof useWorkbench>; active: boolean; onAgent: (id: string) => void;
   onOpenWorkflow: (id: string) => void; onSkill: (id: string) => void; onModels: () => void;
 } & Pick<ComponentProps<typeof ChatView>, "workspaceName" | "workspaces" | "draftWorkspaceId" | "onWorkspaceChange">) {
+  const t = useMessages("workspaceAssistant", messages);
   const spacePanelId = useId();
   const [spaceOpen, setSpaceOpen] = useState(true);
   const spaceName = active && workspaceId ? workspace.workspaceName : undefined;
-  const spaceToggleLabel = spaceOpen ? "收起 Agent 空间" : "展开 Agent 空间";
+  const spaceToggleLabel = spaceOpen ? t("collapseSpace") : t("expandSpace");
   const [spaceTabs, setSpaceTabs] = useState<Record<string, "files" | "runs">>({});
   const [runId, setRunId] = useState<string>();
   const [taskId, setTaskId] = useState<string>();
@@ -37,7 +40,7 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
   const [localError, setLocalError] = useState("");
   useEffect(() => { setLocalError(""); setTaskId(undefined); setRunId(undefined); setWorkflowId(undefined); }, [wb.id]);
   const latestTurn = wb.session?.turns.at(-1);
-  const turnNotice = latestTurn?.status === "cancelled" ? "本轮已停止。" : latestTurn?.error?.message;
+  const turnNotice = latestTurn?.status === "cancelled" ? t("cancelled") : latestTurn?.error?.message;
   const space = useWorkbenchSpace(active ? workspaceId : undefined, wb.id, latestTurn?.status === "running");
   const tabKey = `${workspaceId ?? ""}:${wb.id ?? "draft"}`;
   const tab = spaceTabs[tabKey] ?? (latestTurn?.spaceRun ? "runs" : "files");
@@ -54,14 +57,14 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
   const models = wb.catalog.models.map(model => ({ value: model.reference, label: model.name }));
   // 老会话可能绑定已从可选目录移除的模型修订。
   if (sessionModel && !models.some(model => model.value === sessionModel)) {
-    models.push({ value: sessionModel, label: "当前会话模型" });
+    models.push({ value: sessionModel, label: t("currentModel") });
   }
   const transcript = (wb.session?.turns ?? []).flatMap<{ key: string; message: SessionDetail["messages"][number]; turn?: WorkbenchTurn; files?: WorkbenchFile[] }>(turn => {
     const user = { role: "user" as const, content: turn.message };
     const reply = turn.status === "running"
       ? { role: "assistant" as const, content: turn.partialReply ?? "", name: "streaming" }
       : turn.reply || turn.partialReply
-        ? { role: "assistant" as const, content: turn.reply ?? `未完成的回复：\n${turn.partialReply}` }
+        ? { role: "assistant" as const, content: turn.reply ?? `${t("partial")}\n${turn.partialReply}` }
         : undefined;
     return reply
       ? [{ key: `${turn.id}:user`, message: user, files: turn.files }, { key: `${turn.id}:assistant`, message: reply, turn }]
@@ -105,17 +108,17 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
       onAskAgent={() => askAgent(`请调整当前 Workflow 设计任务 ${task.id} 的方案。我想修改：`)} /> : null;
   return <>
     <div className="workbench-layout"><div className="workbench-chat">
-    <ChatView {...workspace} agents={[]} selectedAgentId="" onConfig={() => {}} showConfig={false} plainAssistantReplies title="Orbit 主助手"
-      sending={Boolean(wb.busy)} onStop={() => void wb.stop()} notice={wb.uncertain ? "本轮提交结果暂未确认，正在查询；不会自动重发。" : wb.notice || turnNotice || ""}
+    <ChatView {...workspace} agents={[]} selectedAgentId="" onConfig={() => {}} showConfig={false} plainAssistantReplies title={t("assistant")}
+      sending={Boolean(wb.busy)} onStop={() => void wb.stop()} notice={wb.uncertain ? t("pending") : wb.notice || turnNotice || ""}
       activeSession={view} activeSessionId={wb.id ?? wb.session?.id ?? null} draft={wb.draft} isBusy={Boolean(wb.busy)} loading={wb.loading || wb.posting}
       error={localError || wb.error || null} textareaRef={wb.textareaRef} onDraftChange={wb.setDraft} onSend={async () => { await send(); }}
       onTask={(kind, request) => { if (kind === "builder") wb.setDraft(request || "我想设计一个 Workflow，请先和我确认输入、角色、步骤和产物。"); else wb.setDraft(request || "我想设计一个 Agent，请先和我确认用途、职责与偏好。"); }} onBootstrap={() => void wb.refresh()}
-      sendLabel={fileRun ? "运行任务" : undefined} submitDisabled={space.saving || Boolean(fileHint)} showPromptActions={!fileRun}
-      promptPlaceholder={fileRun ? "例如，按照地区汇总销售额" : workspaceId ? "输入消息，或从空间选择文件运行任务" : undefined}
+      sendLabel={fileRun ? t("runTask") : undefined} submitDisabled={space.saving || Boolean(fileHint)} showPromptActions={!fileRun}
+      promptPlaceholder={fileRun ? t("filePrompt") : workspaceId ? t("spacePrompt") : undefined}
       spacePanel={spaceName ? workflowPanel ?? <WorkbenchSpacePanel key={workspaceId} id={spacePanelId} name={spaceName} space={space} sessionId={wb.id}
         busy={Boolean(wb.busy)} tab={tab} hidden={!spaceOpen} onTabChange={pickSpaceTab} /> : undefined}
       headerActions={<>
-        <Button variant="ghost" size="sm" className="shrink-0 whitespace-nowrap" onClick={onModels}>模型配置</Button>
+        <Button variant="ghost" size="sm" className="shrink-0 whitespace-nowrap" onClick={onModels}>{t("models")}</Button>
         {spaceName && !workflowPanel ? <Button variant="ghost" size="icon" className="shrink-0" aria-controls={spacePanelId} aria-expanded={spaceOpen}
           aria-label={spaceToggleLabel} title={spaceToggleLabel} onClick={() => setSpaceOpen(open => !open)}>
           {spaceOpen ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
@@ -126,10 +129,10 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
         ...(!fileRun ? {
           leadingAction: <>
             <WorkbenchFilePicker disabled={Boolean(wb.busy || wb.loading || dirty)} onFiles={wb.addDraftFiles} />
-            {!models.length && !wb.id ? <span className="text-xs text-muted-foreground">请在设置中添加模型</span> : null}
+            {!models.length && !wb.id ? <span className="text-xs text-muted-foreground">{t("configure")}</span> : null}
           </>,
           allowEmptySubmit: wb.draftFiles.length > 0,
-          attachments: wb.draftFiles.length ? <ul aria-label="待发送附件" className="mb-1 grid max-h-36 grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-1.5 overflow-y-auto px-1 py-1">
+          attachments: wb.draftFiles.length ? <ul aria-label={t("attachments")} className="mb-1 grid max-h-36 grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-1.5 overflow-y-auto px-1 py-1">
             {wb.draftFiles.map((file, index) => <DraftFileCard key={`${file.name}-${file.lastModified}-${index}`} file={file} disabled={Boolean(wb.busy)} onRemove={() => wb.removeDraftFile(index)} />)}
           </ul> : null,
           onPaste: event => {
@@ -149,7 +152,7 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
       }}
       inputExtras={fileRun ? <SpacePromptFiles files={space.files} inputIds={space.selection.inputIds} hint={fileHint} disabled={Boolean(wb.busy || space.saving)} onRemove={space.toggleFile} />
         : <WorkbenchAttachments sessionId={wb.id} sequence={wb.session?.lastSequence ?? 0} busy={Boolean(wb.busy || dirty)} ensureSession={wb.ensureSession} onUploaded={wb.attachToDraft} />}
-      beforeMessages={wb.session?.history.nextBefore !== undefined ? <Button variant="ghost" size="sm" disabled={wb.loading} onClick={() => void wb.loadEarlier()}>加载更早回合</Button> : null}
+      beforeMessages={wb.session?.history.nextBefore !== undefined ? <Button variant="ghost" size="sm" disabled={wb.loading} onClick={() => void wb.loadEarlier()}>{t("older")}</Button> : null}
       messageKey={index => transcript[index]!.key}
       renderUserFiles={index => {
         const files = transcript[index]?.files;
@@ -157,7 +160,7 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
       }}
       pendingReplyLabel={index => {
         const progress = transcript[index]?.turn?.progress;
-        return progress && progress.summary.calls > 0 && progress.generation.calls === 0 ? "正在压缩上下文…" : undefined;
+        return progress && progress.summary.calls > 0 && progress.generation.calls === 0 ? t("compressing") : undefined;
       }}
       renderBeforeReply={index => {
         const turn = transcript[index]?.turn;

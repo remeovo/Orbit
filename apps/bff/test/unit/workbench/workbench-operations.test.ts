@@ -247,3 +247,46 @@ it("本地主对话和资料设置共用主题，拒绝旧值或额外字段，�
     expect(await settings.getSettings()).toMatchObject({ settings: { theme: "dark", language: "en-US" } });
   } finally { await qa.close(); }
 });
+
+it("减少动效默认沿用系统，聊天与设置共享开关，过期回执与重放不覆盖新值", async () => {
+  const qa = await createWorkbenchFixture();
+  const settings = new SettingsService(qa.store);
+  try {
+    await qa.store.writeSection("settings", { theme: "light", language: "en-US", shortcutHints: false });
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "motion", revision: 0, message: "帮我开启减少动效" });
+    const { token } = qa.grants.open(session.id, "motion");
+    const read = { operationId: "read-motion", tool: "get_my_motion_preference", arguments: {} };
+    expect(await qa.operations.call(token, auth, read)).toMatchObject({ status: "succeeded", result: { reduceMotion: false } });
+    const update = { operationId: "set-motion", tool: "update_my_motion_preference", arguments: { reduceMotion: true, expectedReduceMotion: false } };
+    await expect(qa.operations.call(token, auth, { ...update, arguments: { ...update.arguments, reduceMotion: "true" } })).rejects.toMatchObject({ status: 400 });
+    const saved = await qa.operations.call(token, auth, update);
+    expect(saved).toMatchObject({ status: "succeeded", result: { reduceMotion: true } });
+    expect(await settings.getSettings()).toMatchObject({ settings: { reduceMotion: true, theme: "light", language: "en-US", shortcutHints: false } });
+    expect(await qa.operations.call(token, auth, { ...update, operationId: "stale-motion" })).toMatchObject({ status: "failed", error: { code: "SETTINGS_MOTION_CONFLICT" } });
+    await settings.patchSettings({ reduceMotion: false });
+    expect(await qa.operations.call(token, auth, update)).toEqual(saved);
+    expect(await qa.operations.call(token, auth, { ...read, operationId: "read-motion-again" })).toMatchObject({ status: "succeeded", result: { reduceMotion: false } });
+  } finally { await qa.close(); }
+});
+
+it("主对话读写界面语言，兼容旧值并保留其他偏好", async () => {
+  const qa = await createWorkbenchFixture();
+  const settings = new SettingsService(qa.store);
+  try {
+    await qa.store.writeSection("settings", { language: "en", theme: "light", reduceMotion: true });
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "language", revision: 0, message: "把工作台界面改成中文" });
+    const { token } = qa.grants.open(session.id, "language");
+    const read = { operationId: "read-language", tool: "get_my_interface_language", arguments: {} };
+    expect(await qa.operations.call(token, auth, read)).toMatchObject({ status: "succeeded", result: { language: "en-US" } });
+    const write = { operationId: "set-language", tool: "update_my_interface_language", arguments: { language: "zh-CN", expectedLanguage: "en-US" } };
+    await expect(qa.operations.call(token, auth, { ...write, arguments: { ...write.arguments, language: "fr-FR" } })).rejects.toMatchObject({ status: 400 });
+    const saved = await qa.operations.call(token, auth, write);
+    expect(saved).toMatchObject({ status: "succeeded", result: { language: "zh-CN" } });
+    expect(await qa.operations.call(token, auth, { ...write, operationId: "stale-language" })).toMatchObject({ status: "failed", error: { code: "SETTINGS_LANGUAGE_CONFLICT" } });
+    await settings.patchSettings({ language: "en-US", expectedLanguage: "zh-CN" });
+    expect(await qa.operations.call(token, auth, write)).toEqual(saved);
+    expect(await settings.getSettings()).toMatchObject({ settings: { language: "en-US", theme: "light", reduceMotion: true } });
+  } finally { await qa.close(); }
+});

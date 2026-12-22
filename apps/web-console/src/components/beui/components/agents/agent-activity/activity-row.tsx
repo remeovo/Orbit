@@ -11,7 +11,7 @@ import {
   SquareTerminal,
   Wrench,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { IconSwap } from "../icon-swap";
 import { EASE_OUT, SPRING_LAYOUT } from "../../../lib/ease";
 import { cn } from "../../../lib/utils";
@@ -123,7 +123,7 @@ function SearchRow({
   item: AgentActivitySearch;
   t: AgentActivityTranslate;
 }) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const enter = reduce ? { opacity: 1 } : { opacity: 0, y: 6 };
   const visible = { opacity: 1, y: 0 };
   const exit = reduce ? { opacity: 0 } : { opacity: 0, y: -3 };
