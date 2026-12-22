@@ -2,6 +2,8 @@ import { Button } from "../../../../components/beui/components/motion/button/bas
 import { Drawer } from "../../../../components/beui/components/motion/drawer";
 import { Clock3, GitCommitHorizontal, History, RefreshCw, Rocket, RotateCcw, X } from "lucide-react";
 import type { WorkflowVersionSummary } from "../../../../api/index";
+import type { WorkflowDraft } from "@orbit/workflow-core";
+import { WorkflowRegressionPanel } from "../regression/WorkflowRegressionPanel";
 
 function dateTime(value: number): string {
   return new Intl.DateTimeFormat("zh-CN", {
@@ -15,8 +17,7 @@ function dateTime(value: number): string {
 /** Workflow 发布与不可变版本轨道。 */
 export function WorkflowLifecyclePanel(props: {
   open: boolean;
-  draftName: string;
-  revision: number;
+  draft: WorkflowDraft;
   versions: WorkflowVersionSummary[];
   releaseNotes: string;
   state: "idle" | "loading" | "publishing" | "restoring" | "error";
@@ -26,6 +27,7 @@ export function WorkflowLifecyclePanel(props: {
   onPublish: () => void;
   onRestore: (versionId: string) => void;
   onRefresh: () => void;
+  onOpenRun: (id: string) => void;
   onClose: () => void;
 }) {
   return (
@@ -41,7 +43,7 @@ export function WorkflowLifecyclePanel(props: {
           <div>
             <span className="workflow-lifecycle-eyebrow"><GitCommitHorizontal aria-hidden="true" />版本轨道</span>
             <h3>发布与版本</h3>
-            <p>{props.draftName} · 草稿 rev {props.revision}</p>
+            <p>{props.draft.name} · 草稿 rev {props.draft.revision}</p>
           </div>
           <Button variant="ghost" size="sm" type="button" className="workflow-lifecycle-close" aria-label="关闭" onClick={props.onClose}><X aria-hidden="true" /></Button>
         </header>
@@ -73,6 +75,9 @@ export function WorkflowLifecyclePanel(props: {
           </Button>
           {props.message ? <div className={`workflow-lifecycle-message ${props.state === "error" ? "error" : ""}`}>{props.message}</div> : null}
         </section>
+
+        {props.open ? <WorkflowRegressionPanel key={props.draft.id} draft={props.draft} versions={props.versions}
+          canRun={props.canPublish && (props.state === "idle" || props.state === "error")} onOpenRun={props.onOpenRun} /> : null}
 
         <section className="workflow-version-section">
           <div className="workflow-version-section-head">

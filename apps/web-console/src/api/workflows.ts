@@ -134,8 +134,10 @@ export async function fetchWorkflowVersions(
 }
 
 /** 读取所选发布版本的完整定义，供运行输入和只读预览使用。 */
-export async function fetchWorkflowVersion(id: string, versionId: string): Promise<WorkflowVersion> {
-  const response = await requestJson<{ data?: unknown }>(`/api/workflows/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}`);
+export async function fetchWorkflowVersion(id: string, versionId: string, scope?: OrganizationRequestScope, signal?: AbortSignal): Promise<WorkflowVersion> {
+  const response = await requestJson<{ data?: unknown }>(
+    `/api/workflows/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}`, { signal }, scope,
+  );
   if (!isWorkflowVersion(response.data)) throw createAppError(response.data, { code: "INVALID_RESPONSE" });
   return response.data;
 }
@@ -227,9 +229,11 @@ export async function fetchWorkflowRunPage(
 /** 查询运行最新快照。 */
 export async function fetchWorkflowRun(
   runId: string,
+  signal?: AbortSignal,
 ): Promise<WorkflowRunSnapshot> {
   const response = await requestJson<{ data?: unknown }>(
     `/api/workflow-runs/${encodeURIComponent(runId)}`,
+    signal ? { signal } : undefined,
   );
   return workflowRun(response.data);
 }

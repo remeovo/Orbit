@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { AgentSpaceMember, AgentSpaceRole, BrowserIdentitySession, OrganizationAgentSpace, OrganizationAgentSpaceDetail } from "@orbit/runtime-contracts";
 import { ApiRequestError, jsonRequest, requestJson } from "../../api/client";
 import { useTenantTask } from "../tenant-skills/use-tenant-task";
+import { OrganizationSpaceFiles } from "./OrganizationSpaceFiles";
 import { OrganizationSpaceWorkflows } from "./OrganizationSpaceWorkflows";
 import "./agent-spaces.css";
 
@@ -10,7 +11,9 @@ const roleLabel: Record<AgentSpaceRole, string> = { owner: "管理员", viewer: 
 type IdentityProps = { session: BrowserIdentitySession; onSessionInvalid: () => void };
 
 /** Shows the current organization's authorized spaces and member controls. */
-export function OrganizationAgentSpacesPage({ session, onSessionInvalid, onChat, workflowEnabled }: IdentityProps & { onChat?: (spaceId: string) => void; workflowEnabled?: boolean }) {
+export function OrganizationAgentSpacesPage({ session, onSessionInvalid, onChat, workflowEnabled, filesEnabled }: IdentityProps & {
+  onChat?: (spaceId: string) => void; workflowEnabled?: boolean; filesEnabled?: boolean;
+}) {
   const { run, busy, error } = useTenantTask(onSessionInvalid);
   const [items, setItems] = useState<OrganizationAgentSpace[]>([]);
   const [selected, setSelected] = useState("");
@@ -53,7 +56,7 @@ export function OrganizationAgentSpacesPage({ session, onSessionInvalid, onChat,
     <div>
       {error ? <p role="alert" className="tenant-error">{error}</p> : null}
       {space && onChat ? <button type="button" onClick={() => onChat(space.id)}>在空间中新建对话</button> : null}
-      {space ? <OrganizationSpaceMembers key={space.id} id={space.id} session={session} onSessionInvalid={onSessionInvalid} workflowEnabled={workflowEnabled}
+      {space ? <OrganizationSpaceMembers key={space.id} id={space.id} session={session} onSessionInvalid={onSessionInvalid} workflowEnabled={workflowEnabled} filesEnabled={filesEnabled}
         onUnavailable={() => {
           setItems(current => current.filter(item => item.id !== space.id));
           setSelected(current => current === space.id ? "" : current);
@@ -63,7 +66,9 @@ export function OrganizationAgentSpacesPage({ session, onSessionInvalid, onChat,
   </main>;
 }
 
-function OrganizationSpaceMembers({ id, session, onSessionInvalid, onUnavailable, workflowEnabled }: IdentityProps & { id: string; onUnavailable: () => void; workflowEnabled?: boolean }) {
+function OrganizationSpaceMembers({ id, session, onSessionInvalid, onUnavailable, workflowEnabled, filesEnabled }: IdentityProps & {
+  id: string; onUnavailable: () => void; workflowEnabled?: boolean; filesEnabled?: boolean;
+}) {
   const { run, busy, error } = useTenantTask(onSessionInvalid);
   const [detail, setDetail] = useState<OrganizationAgentSpaceDetail>();
   const [member, setMember] = useState<AgentSpaceMember>({ subject: "", role: "viewer" });
@@ -110,5 +115,7 @@ function OrganizationSpaceMembers({ id, session, onSessionInvalid, onUnavailable
     </section> : <section className="tenant-card"><p>你的空间角色为{roleLabel[detail.role]}。</p></section>}
     {workflowEnabled && session.permissions.includes("workflow.read") ? <OrganizationSpaceWorkflows path={path} session={session}
       onSessionInvalid={onSessionInvalid} canManage={detail.role === "owner"} /> : null}
+    {filesEnabled ? <OrganizationSpaceFiles path={path} session={session} onSessionInvalid={onSessionInvalid}
+      canUpload={detail.role === "owner" || detail.role === "editor"} /> : null}
   </>;
 }

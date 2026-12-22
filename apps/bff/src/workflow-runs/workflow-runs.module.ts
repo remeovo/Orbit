@@ -7,6 +7,8 @@ import { SqliteWorkflowRunsRepository } from "./sqlite-workflow-runs.repository.
 import { WORKFLOW_RUNS_REPOSITORY } from "./workflow-runs.types.js";
 import { WorkflowRunsController } from "./workflow-runs.controller.js";
 import { WorkflowRunsService } from "./workflow-runs.service.js";
+import { WorkflowApprovalsController } from "./workflow-approvals.controller.js";
+import { WorkflowApprovalsService } from "./workflow-approvals.service.js";
 import { OrganizationAuthorizationModule } from "../identity/organization-authorization.module.js";
 
 /** 运行控制只消费 Workflow 和 Agent 版本仓库，不重新创建其他领域的存储。 */
@@ -22,11 +24,13 @@ export class WorkflowRunsModule {
     return {
       module: WorkflowRunsModule,
       imports: [options.runtime, options.database, options.versions, options.workflows, OrganizationAuthorizationModule.register(options.database), AgentSpaceStorageModule.register(options.database)],
-      controllers: [WorkflowRunsController],
+      controllers: [WorkflowRunsController, WorkflowApprovalsController],
       providers: [
         OrganizationModelConnectionsRepository,
-        { provide: WORKFLOW_RUNS_REPOSITORY, useClass: SqliteWorkflowRunsRepository },
+        SqliteWorkflowRunsRepository,
+        { provide: WORKFLOW_RUNS_REPOSITORY, useExisting: SqliteWorkflowRunsRepository },
         WorkflowRunsService,
+        WorkflowApprovalsService,
         ...(options.reconcileSpaceRuns ? [{ provide: SpaceWorkflowReconciliation, inject: [SpaceWorkflowData, WorkflowRunsService],
           useFactory: (data: SpaceWorkflowData, runs: WorkflowRunsService) => new SpaceWorkflowReconciliation(data, runs) }] : []),
       ],

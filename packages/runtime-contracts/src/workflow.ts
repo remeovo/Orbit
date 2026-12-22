@@ -86,3 +86,4 @@ export interface WorkflowRuntimePort {
 }
 
 export type { WorkflowRunSnapshot, WorkflowRuntimeEvent };
+export type { BrowserWorkflowApproval, BrowserWorkflowApprovalPage } from "./workflow-approvals.js";

@@ -14,8 +14,8 @@ import type {
 import type { WorkflowVersionSummary } from "../../../../api/index";
 import type { WorkflowRunPhase } from "../use-workflow-run";
 import { selectRunTraces } from "../run-trace";
-import { collectWorkflowRunInputs, workflowRunFields, WorkflowRunInput } from "./WorkflowRunInput";
 import { WorkflowRunInterruptCard, type WorkflowRunInterruptDecision } from "./WorkflowRunInterruptCard";
+import { collectWorkflowInputs, WorkflowInputControl, workflowInputFields } from "./WorkflowInputControl";
 
 const statusLabel: Record<string, string> = {
   queued: "排队中",
@@ -71,10 +71,10 @@ export function WorkflowRunPanel(props: {
   onClose: () => void;
 }) {
   const definition = props.definition === undefined ? props.draft : props.definition;
-  const workflowInputFields = useMemo(() => definition ? workflowRunFields(definition) : [], [definition]);
+  const workflowFields = useMemo(() => definition ? workflowInputFields(definition.nodes) : [], [definition]);
   const nodeInputFields = props.mode === "node-test" ? (props.selectedNode?.ports.inputs ?? []) : [];
   // 以输入契约隔离表单；查看节点/刷新版本列表不会清空用户已填内容。
-  const inputKey = `${props.draft.id}:${props.mode}:${props.versionId ?? ""}:${JSON.stringify(workflowInputFields)}`;
+  const inputKey = `${props.draft.id}:${props.mode}:${props.versionId ?? ""}:${JSON.stringify(workflowFields)}`;
   const nodeKey = `${inputKey}:${props.selectedNode?.id ?? ""}`;
   const [forms, setForms] = useState<Record<string, Record<string, string>>>({});
   const inputs = forms[inputKey] ?? {};
@@ -116,8 +116,8 @@ export function WorkflowRunPanel(props: {
       if (props.mode === "node-test" && !props.selectedNode) throw new UserInputError("请先在画布中选择一个节点。");
       if (props.mode === "production" && !versionId) throw new UserInputError("请先选择一个已发布版本。");
       props.onStart({
-        inputs: collectWorkflowRunInputs(workflowInputFields, inputs),
-        nodeInputs: collectWorkflowRunInputs(nodeInputFields, nodeInputs),
+        inputs: collectWorkflowInputs(workflowFields, inputs),
+        nodeInputs: collectWorkflowInputs(nodeInputFields, nodeInputs),
         targetNodeId: props.mode === "node-test" ? props.selectedNode?.id : undefined,
         versionId: props.mode === "production" ? versionId : undefined,
       });
@@ -154,10 +154,10 @@ export function WorkflowRunPanel(props: {
             </WorkspaceSelect></label>
           ) : null}
           {props.mode === "production" && props.versions.length === 0 ? <div className="workflow-run-empty">还没有可运行的发布版本。请先在右上角「发布」中创建不可变版本。</div> : null}
-          {workflowInputFields.map((field) => <WorkflowRunInput key={`workflow-${field.id}`} field={field} value={inputs[field.id] ?? ""} onChange={(value) => setForms((current) => ({ ...current, [inputKey]: { ...current[inputKey], [field.id]: value } }))} />)}
+          {workflowFields.map((field) => <WorkflowInputControl key={`workflow-${field.id}`} field={field} value={inputs[field.id] ?? ""} onChange={(value) => setForms((current) => ({ ...current, [inputKey]: { ...current[inputKey], [field.id]: value } }))} />)}
           {props.mode === "node-test" ? <div className="workflow-run-node-input-title"><FlaskConical aria-hidden="true" />{props.selectedNode ? `${props.selectedNode.label} 的节点输入` : "尚未选择节点"}</div> : null}
-          {nodeInputFields.map((field) => <WorkflowRunInput key={`node-${field.id}`} field={field} value={nodeInputs[field.id] ?? ""} onChange={(value) => setForms((current) => ({ ...current, [nodeKey]: { ...current[nodeKey], [field.id]: value } }))} />)}
-          {workflowInputFields.length === 0 && nodeInputFields.length === 0 && props.mode !== "production" ? <div className="workflow-run-empty">当前运行不需要补充输入。</div> : null}
+          {nodeInputFields.map((field) => <WorkflowInputControl key={`node-${field.id}`} field={field} value={nodeInputs[field.id] ?? ""} onChange={(value) => setForms((current) => ({ ...current, [nodeKey]: { ...current[nodeKey], [field.id]: value } }))} />)}
+          {workflowFields.length === 0 && nodeInputFields.length === 0 && props.mode !== "production" ? <div className="workflow-run-empty">当前运行不需要补充输入。</div> : null}
           <Button variant="ghost" size="sm" type="button" className="workflow-run-start" disabled={!canStart || props.phase === "preparing"} onClick={start}>
             {props.phase === "starting" || props.phase === "preparing" ? <RotateCcw className="spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
             {props.phase === "starting" ? "正在启动" : props.phase === "preparing" ? "读取版本" : props.run ? "重新运行" : "开始运行"}

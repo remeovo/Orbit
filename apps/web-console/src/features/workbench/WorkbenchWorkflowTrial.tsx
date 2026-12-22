@@ -3,7 +3,7 @@ import type { WorkflowDraft } from "@orbit/workflow-core";
 import { ApiRequestError, startWorkflowRun } from "../../api/index";
 import { Button } from "../../components/beui/components/motion/button/base";
 import { getErrorMessage } from "../../lib/errors/error-factory";
-import { collectWorkflowRunInputs, workflowRunFields, WorkflowRunInput } from "../workflow/runs/components/WorkflowRunInput";
+import { collectWorkflowInputs, workflowInputFields, WorkflowInputControl } from "../workflow/runs/components/WorkflowInputControl";
 import { WorkbenchRunDetails } from "./WorkbenchRunDetails";
 
 /** 从对话侧栏试跑已保存的草稿并查看本次结果。 */
@@ -19,7 +19,7 @@ export function WorkbenchWorkflowTrial({ draft, open, busy, starting, onStarting
   const [runId, setRunId] = useState<string>();
   const [showResult, setShowResult] = useState(false);
   const stale = conflictRevision === draft.revision;
-  const fields = workflowRunFields(draft);
+  const fields = workflowInputFields(draft.nodes);
 
   async function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -27,7 +27,7 @@ export function WorkbenchWorkflowTrial({ draft, open, busy, starting, onStarting
     setError("");
     let inputs: Record<string, unknown>;
     try {
-      inputs = collectWorkflowRunInputs(fields, Object.fromEntries(fields.map(field => [field.id, values[JSON.stringify([field.id, field.dataType])] ?? ""])));
+      inputs = collectWorkflowInputs(fields, Object.fromEntries(fields.map(field => [field.id, values[JSON.stringify([field.id, field.dataType])] ?? ""])));
     } catch (cause) {
       setError(getErrorMessage(cause, { source: "input" }));
       return;
@@ -61,7 +61,7 @@ export function WorkbenchWorkflowTrial({ draft, open, busy, starting, onStarting
       <h3 className="text-sm font-medium">试跑输入 <span className="ml-2 text-xs font-normal text-muted-foreground">修订 {draft.revision}</span></h3>
       {fields.map(field => {
         const key = JSON.stringify([field.id, field.dataType]);
-        return <WorkflowRunInput key={key} field={field} disabled={starting} value={values[key] ?? ""}
+        return <WorkflowInputControl key={key} field={field} disabled={starting} value={values[key] ?? ""}
           onChange={value => setValues(current => ({ ...current, [key]: value }))} />;
       })}
       {fields.length === 0 ? <p className="text-sm text-muted-foreground">这份草稿可以直接运行。</p> : null}

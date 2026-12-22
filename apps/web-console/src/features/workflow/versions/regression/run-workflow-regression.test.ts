@@ -1,0 +1,84 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { WorkflowDraft, WorkflowRunSnapshot } from "@orbit/workflow-core";
+import { cancelWorkflowRun, fetchWorkflowRun, startWorkflowRun } from "../../../../api/workflows";
+import { ApiRequestError } from "../../../../api/client";
+import { runWorkflowRegression } from "./run-workflow-regression";
+
+vi.mock("../../../../api/workflows");
+const draft: WorkflowDraft = { id: "sales", schemaVersion: 2, name: "Sales", summary: "", revision: 3, createdAt: 1, updatedAt: 1, nodes: [], edges: [] };
+const test = { name: "合计", inputs: { amount: 25 }, expected: { total: 25 } };
+const pending: WorkflowRunSnapshot = { id: "run-v1", workflowId: draft.id, status: "queued", mode: "production", inputs: test.inputs, createdAt: 1, nodeRuns: {} };
+const passed: WorkflowRunSnapshot = { ...pending, status: "succeeded", output: test.expected };
+
+beforeEach(() => vi.resetAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+
+it("waits for the pinned baseline and reports approvals without submitting a decision", async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const onRun = vi.fn();
+  vi.mocked(startWorkflowRun).mockResolvedValueOnce(pending).mockResolvedValueOnce({ ...passed, id: "run-draft", mode: "draft", status: "waiting" });
+  vi.mocked(fetchWorkflowRun).mockResolvedValueOnce(passed);
+  const batch = runWorkflowRegression({ cases: [test], draft, versionId: "v1", signal: controller.signal, onRun });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(startWorkflowRun).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(600);
+  await batch;
+  expect(startWorkflowRun).toHaveBeenNthCalledWith(1, { workflowId: draft.id, versionId: "v1", mode: "production", inputs: test.inputs });
+  expect(startWorkflowRun).toHaveBeenNthCalledWith(2, { workflowId: draft.id, draft, mode: "draft", inputs: test.inputs });
+  expect(onRun).toHaveBeenCalledWith(test.name, "draft", expect.objectContaining({ status: "waiting" }));
+  expect(cancelWorkflowRun).not.toHaveBeenCalled();
+});
+
+it("keeps the startup receipt when stopped in flight and cancels without launching the draft", async () => {
+  const controller = new AbortController();
+  let accept!: (run: WorkflowRunSnapshot) => void;
+  vi.mocked(startWorkflowRun).mockImplementationOnce(() => new Promise(resolve => { accept = resolve; }));
+  vi.mocked(cancelWorkflowRun).mockResolvedValueOnce({ ...pending, status: "cancelled" });
+  const onRun = vi.fn();
+  const batch = runWorkflowRegression({ cases: [test], draft, versionId: "v1", signal: controller.signal, onRun });
+  controller.abort();
+  accept(pending);
+  await batch;
+  expect(cancelWorkflowRun).toHaveBeenCalledTimes(1);
+  expect(cancelWorkflowRun).toHaveBeenCalledWith(pending.id);
+  expect(startWorkflowRun).toHaveBeenCalledTimes(1);
+  expect(onRun).toHaveBeenLastCalledWith(test.name, "baseline", expect.objectContaining({ status: "cancelled" }));
+});
+
+it("records input rejection but stops the batch on a service failure", async () => {
+  const controller = new AbortController();
+  const onRun = vi.fn();
+  vi.mocked(startWorkflowRun).mockRejectedValueOnce(new ApiRequestError("缺少必填输入", 400, "WORKFLOW_RUN_INVALID", {}))
+    .mockRejectedValueOnce(new ApiRequestError("服务不可用", 503, "WORKFLOW_RUNTIME_DRAINING", {}));
+  await expect(runWorkflowRegression({ cases: [test, { ...test, name: "第二条" }], draft, versionId: "v1", signal: controller.signal, onRun })).rejects.toMatchObject({ status: 503 });
+  expect(onRun).toHaveBeenCalledTimes(1);
+  expect(onRun).toHaveBeenCalledWith(test.name, "baseline", expect.objectContaining({ status: "rejected" }));
+  expect(startWorkflowRun).toHaveBeenCalledTimes(2);
+});
+
+it("cancels the current run at the observation deadline and starts no further runs", async () => {
+  const deadline = new AbortController();
+  vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
+  vi.mocked(startWorkflowRun).mockResolvedValueOnce(pending);
+  vi.mocked(cancelWorkflowRun).mockResolvedValueOnce({ ...pending, status: "cancelled" });
+  const batch = runWorkflowRegression({ cases: [test], draft, versionId: "v1", signal: new AbortController().signal, onRun: vi.fn() });
+  await Promise.resolve();
+  deadline.abort();
+  await expect(batch).rejects.toThrow(/超过 60 秒/);
+  expect(cancelWorkflowRun).toHaveBeenCalledWith(pending.id);
+  expect(startWorkflowRun).toHaveBeenCalledTimes(1);
+});
+
+it("shows the actual terminal result if completion races with stop", async () => {
+  const controller = new AbortController();
+  const onRun = vi.fn();
+  vi.mocked(startWorkflowRun).mockResolvedValueOnce(pending);
+  vi.mocked(cancelWorkflowRun).mockRejectedValueOnce(new ApiRequestError("运行已经完成", 409, "WORKFLOW_RUN_TERMINAL", {}));
+  vi.mocked(fetchWorkflowRun).mockResolvedValueOnce(passed);
+  const batch = runWorkflowRegression({ cases: [test], draft, versionId: "v1", signal: controller.signal, onRun });
+  controller.abort();
+  await batch;
+  expect(startWorkflowRun).toHaveBeenCalledTimes(1);
+  expect(onRun).toHaveBeenLastCalledWith(test.name, "baseline", expect.objectContaining({ status: "succeeded" }));
+});
