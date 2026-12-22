@@ -41,7 +41,7 @@ export function WorkbenchActivity({ session, turn, active, onDesign, onAgent, on
           initialStatus={initialStatus} active={active} onOpen={() => onRun(resource.id)} />;
       }
       const action = resource.type === "agent" ? onAgent : resource.type === "workflow" ? onWorkflow : onSkill;
-      const label = resource.type === "agent" ? "打开 Agent" : resource.type === "workflow" ? "打开 Workflow" : "查看 Skill";
+      const label = resource.type === "agent" ? "打开 Agent" : resource.type === "workflow" ? "在侧栏编辑 Workflow" : "查看 Skill";
       return <div key={`${resource.type}:${resource.id}`}><Button variant="outline" size="sm" onClick={() => action(resource.id)}>{label}</Button></div>;
     })}
     {showError ? <p role="status" className="text-xs text-muted-foreground">

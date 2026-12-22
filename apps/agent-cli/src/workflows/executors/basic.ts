@@ -8,6 +8,7 @@ import type {
   TemplateNodeConfig,
   VariableNodeConfig,
 } from "@orbit/workflow-core";
+import { assertWorkflowValueType } from "../context.js";
 import type { WorkflowNodeExecutor } from "../executor-registry.js";
 
 function expressionContext(inputs: Record<string, unknown>): Record<string, unknown> {
@@ -43,7 +44,11 @@ export function createBasicWorkflowExecutors(knowledgeService?: WorkflowKnowledg
       async execute(context) {
         const config = context.node.config as EndNodeConfig;
         const outputs: Record<string, unknown> = {};
-        for (const item of config.outputs) outputs[item.id] = item.value ? await context.variables.resolve(item.value) : context.inputs[item.id] ?? context.inputs.in;
+        for (const item of config.outputs) {
+          const value = item.value ? await context.variables.resolve(item.value) : context.inputs[item.id] ?? context.inputs.in;
+          if (item.dataType !== undefined) assertWorkflowValueType(`${context.node.id}.${item.id}`, item.dataType, value);
+          outputs[item.id] = value;
+        }
         if (config.outputs.length === 0) Object.assign(outputs, context.inputs);
         return { outputs };
       },
@@ -53,7 +58,12 @@ export function createBasicWorkflowExecutors(knowledgeService?: WorkflowKnowledg
       async execute(context) {
         const config = context.node.config as TemplateNodeConfig;
         const variables = await context.variables.resolveValue(config.variables) as Record<string, unknown>;
-        const text = config.template.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_match, key: string) => String(variables[key] ?? ""));
+        const text = config.template.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_match, key: string) => {
+          const value = variables[key];
+          // Agent 的 result 端口是 JSON 对象，直接转字符串会丢掉所有字段。
+          if (value !== null && typeof value === "object" && !Array.isArray(value)) return JSON.stringify(value);
+          return String(value ?? "");
+        });
         return { outputs: { text } };
       },
     },

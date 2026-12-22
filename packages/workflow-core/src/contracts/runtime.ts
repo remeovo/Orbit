@@ -4,13 +4,27 @@ export type WorkflowRunStatus = "queued" | "running" | "waiting" | "succeeded" |
 /** 节点运行状态；ready 表示依赖已经满足。 */
 export type WorkflowNodeRunStatus = "pending" | "ready" | "running" | "waiting" | "succeeded" | "failed" | "skipped" | "cancelled";
 
-/** 工作流运行模式。 */
 import type { ApprovalDisplayValue } from "./approval.js";
 import type { WorkflowJsonSchema } from "./json-schema.js";
 import { isWorkflowOutputLimitError } from "../validation/output-budget.js";
 import type { WorkflowNode } from "./nodes.js";
+import type { WorkflowDraft } from "./workflow.js";
 
+/** 工作流运行模式。 */
 export type WorkflowRunMode = "node-test" | "draft" | "production";
+
+/** BFF 启动节点试跑、草稿试跑或发布版本运行的产品请求。 */
+export type StartWorkflowRunInput = {
+  workflowId: string;
+  mode: WorkflowRunMode;
+  versionId?: string;
+  draft?: WorkflowDraft;
+  /** 仅用于试跑已保存的草稿；不能与内联草稿或生产版本同时指定。 */
+  expectedRevision?: number;
+  inputs?: Record<string, unknown>;
+  targetNodeId?: string;
+  nodeInputs?: Record<string, unknown>;
+};
 
 /** 运行或节点失败的结构化错误。 */
 export type WorkflowRuntimeError = {

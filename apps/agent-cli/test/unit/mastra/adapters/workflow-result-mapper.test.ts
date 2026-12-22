@@ -59,6 +59,13 @@ describe("mastra/adapters/workflow-result-mapper", () => {
     });
   });
 
+  it("审批等待期间保留尚未调度的节点，只把明确跳过的节点标为 skipped", () => {
+    const paused = mapMastraWorkflowResult(record, { status: "suspended", steps: {} }, false, 3);
+    expect(paused.nodeRuns.node).toMatchObject({ status: "pending", attempt: 0 });
+    const skipped = mapMastraWorkflowResult(record, { status: "suspended", steps: { node: { status: "skipped" } } }, false, 3);
+    expect(skipped.nodeRuns.node).toMatchObject({ status: "skipped", attempt: 0 });
+  });
+
   it.each([
     new DOMException("This operation was aborted", "AbortError"),
     { name: "AbortError", message: "This operation was aborted" },

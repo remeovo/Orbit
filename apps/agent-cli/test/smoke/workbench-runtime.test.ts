@@ -335,3 +335,19 @@ it("视觉模型通过真实 Mastra 收到消息图片，并且不携带内部�
     expect(body).not.toContain(input.grant);
   } finally { await mastra.shutdown(); await provider.close(); }
 });
+
+it.each([
+  { tool: "run_workflow", input: { workflowId: "flow", revision: 2, inputs: { urgent: "true" } }, error: { code: "WORKBENCH_WORKFLOW_INPUT_INVALID", message: "紧急标记（urgent）应为 boolean，实际为 string。" } },
+  { tool: "save_workflow_design", input: { taskId: "flow-task", revision: 2 }, error: { code: "WORKBENCH_DESIGN_PENDING", message: "请先确认：对外字段叫 text 还是 result？" } },
+] as const)("主助手返回 $tool 明确的阻塞原因，并停止本轮写入", async ({ tool, input, error }) => {
+  const provider = await startModelProvider({ tool: { name: tool, input } });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }) });
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => Response.json({ ok: true, data: { id: JSON.parse(String(init?.body)).operationId, sessionId: "s", turnId: "t", tool, status: "failed", resources: [], error } }));
+  const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
+  const adapter = new MastraWorkbenchAdapter({ mastra, catalog, env: {}, fetchImpl });
+  try {
+    await expect(adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: [tool], sessionRevision: 1, message: "继续当前流程", history: [], tasks: [], resources: [], operations: [] }, () => {}, new AbortController().signal)).rejects.toMatchObject(error);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(provider.requests).toHaveLength(1);
+  } finally { await mastra.shutdown(); await provider.close(); }
+});

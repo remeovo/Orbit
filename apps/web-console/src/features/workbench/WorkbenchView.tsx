@@ -6,11 +6,13 @@ import type { SessionDetail } from "../../api/index";
 import { ChatSurface as ChatView } from "../chat/components/ChatSurface";
 import { Button } from "../../components/beui/components/motion/button/base";
 import { WorkbenchWorkflowDrawer } from "./WorkbenchWorkflowDrawer";
+import { WorkbenchWorkflowDraftPanel } from "./WorkbenchWorkflowDraftPanel";
 import { WorkbenchRunDrawer } from "./WorkbenchRunDrawer";
 import { WorkbenchToolCalls } from "./WorkbenchToolCalls";
 import { WorkbenchActivity } from "./WorkbenchActivity";
 import { WorkbenchDesignDrawer } from "./WorkbenchDesignDrawer";
 import type { useWorkbench } from "./use-workbench";
+import "./workbench-workflow-panel.css";
 
 /** 首页装配主会话状态与已有 BeUI 消息组件，业务聊天仍使用原 ChatView。 */
 export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, onSkill }: {
@@ -19,10 +21,11 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
 }) {
   const [runId, setRunId] = useState<string>();
   const [taskId, setTaskId] = useState<string>();
+  const [workflowId, setWorkflowId] = useState<string>();
   const dirty = wb.designDirty;
   const setDirty = wb.setDesignDirty;
   const [localError, setLocalError] = useState("");
-  useEffect(() => { setLocalError(""); setTaskId(undefined); setRunId(undefined); }, [wb.id]);
+  useEffect(() => { setLocalError(""); setTaskId(undefined); setRunId(undefined); setWorkflowId(undefined); }, [wb.id]);
   const task = wb.session?.tasks.find(task => task.id === taskId);
   const sessionModel = wb.session?.modelId;
   const models = wb.catalog.models.map(model => ({ value: model.reference, label: model.name }));
@@ -53,8 +56,14 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
     if (dirty) { setLocalError("请先保存或撤销方案的手工修改。"); return; }
     open();
   }
-  function openDesign(id: string) { if (dirty) { setLocalError("请先保存或撤销当前方案的手工修改。"); return; } setRunId(undefined); setTaskId(id); }
+  function openDesign(id: string) { openResult(() => { setRunId(undefined); setWorkflowId(undefined); setTaskId(id); }); }
+  function openWorkflow(id: string) { openResult(() => { setRunId(undefined); setTaskId(undefined); setWorkflowId(id); }); }
+  function askAgent(prefix: string) {
+    wb.setDraft(previous => previous.startsWith(prefix) ? previous : prefix + previous);
+    wb.textareaRef.current?.focus();
+  }
   return <>
+    <div className="workbench-layout"><div className="workbench-chat">
     <ChatView agents={[]} selectedAgentId="" onConfig={() => {}} showConfig={false} plainAssistantReplies title="Orbit 主助手"
       sending={Boolean(wb.busy)} onStop={() => void wb.stop()} notice={wb.uncertain ? "本轮提交结果暂未确认，正在查询；不会自动重发。" : wb.notice}
       activeSession={view} activeSessionId={wb.id ?? wb.session?.id ?? null} draft={wb.draft} isBusy={Boolean(wb.busy)} loading={wb.loading || wb.posting}
@@ -107,13 +116,19 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
         if (!turn || !session) return null;
         return <WorkbenchActivity key={turn.id} session={session} turn={turn} active={active} onDesign={openDesign}
           onAgent={id => openResult(() => onAgent(id))} onSkill={id => openResult(() => onSkill(id))}
-          onWorkflow={id => openResult(() => onOpenWorkflow(id))}
-          onRun={id => openResult(() => { setTaskId(undefined); setRunId(id); })} />;
+          onWorkflow={openWorkflow}
+          onRun={id => openResult(() => { setTaskId(undefined); setWorkflowId(undefined); setRunId(id); })} />;
       }} />
-    {runId && wb.session?.resources.some(resource => resource.type === "run" && resource.id === runId) ? <WorkbenchRunDrawer key={runId} runId={runId} active={active} onClose={() => setRunId(undefined)} /> : null}
-    {task?.designSessionId && task.kind === "workflow-design" ? <WorkbenchWorkflowDrawer key={task.designSessionId} designSessionId={task.designSessionId} active={active} busy={Boolean(wb.busy)} sequence={wb.session?.lastSequence ?? 0} onDirtyChange={setDirty}
+    </div>
+    {active && workflowId ? <WorkbenchWorkflowDraftPanel key={workflowId} id={workflowId} busy={Boolean(wb.busy)} sequence={wb.session?.lastSequence ?? 0} onDirtyChange={setDirty}
+      onClose={() => setWorkflowId(undefined)} onOpenCanvas={() => onOpenWorkflow(workflowId)}
+      onAskAgent={() => askAgent(`请调整当前 Workflow 草稿 ${workflowId}。我想修改：`)} /> : null}
+    {active && task?.designSessionId && task.kind === "workflow-design" ? <WorkbenchWorkflowDrawer key={task.designSessionId} designSessionId={task.designSessionId} busy={Boolean(wb.busy)} sequence={wb.session?.lastSequence ?? 0} onDirtyChange={setDirty}
       onClose={() => { setTaskId(undefined); setDirty(false); }} onSave={() => wb.send(`请读取流程任务 ${task.id} 的最新设计修订；确认角色已固定且无待解问题后生成可编辑 Workflow 草稿，不发布、不运行。`)}
-      onConfigureRole={roleId => wb.send(`请为流程任务 ${task.id} 的角色 ${roleId} 开启配置子任务，读取真实角色需求，先设计并和我确认，不保存卡片、不试跑。`)} onOpen={id => { setTaskId(undefined); onOpenWorkflow(id); }} /> : null}
+      onConfigureRole={roleId => wb.send(`请为流程任务 ${task.id} 的角色 ${roleId} 开启配置子任务，读取真实角色需求，先设计并和我确认，不保存卡片、不试跑。`)} onOpen={id => { setTaskId(undefined); setWorkflowId(id); }}
+      onAskAgent={() => askAgent(`请调整当前 Workflow 设计任务 ${task.id} 的方案。我想修改：`)} /> : null}
+    </div>
+    {runId && wb.session?.resources.some(resource => resource.type === "run" && resource.id === runId) ? <WorkbenchRunDrawer key={runId} runId={runId} active={active} onClose={() => setRunId(undefined)} /> : null}
     {task?.designSessionId && task.kind === "agent-design" ? <WorkbenchDesignDrawer key={task.designSessionId} designSessionId={task.designSessionId} active={active} busy={Boolean(wb.busy)} sequence={wb.session?.lastSequence ?? 0} onDirtyChange={setDirty}
       onClose={() => { setTaskId(undefined); setDirty(false); }} onSaveToAgent={() => wb.send(`请先读取本会话配置任务 ${task.id} 的最新方案，再按其 revision 保存到 Agent 卡片，保留全部偏好与技能，不重新创建另一份方案。`)} onOpenAgent={id => { setTaskId(undefined); onAgent(id); }} /> : null}
   </>;

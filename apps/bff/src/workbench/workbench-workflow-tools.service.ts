@@ -5,6 +5,7 @@ import { AgentBuilderService, AgentBuilderError } from "../agent-builder/agent-b
 import { BuilderWorkflowService } from "../agent-builder/builder-workflow.service.js";
 import { AgentVersionService } from "../agents/agent-version.service.js";
 import { WorkflowsService } from "../workflows/workflows.service.js";
+import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
 import { WorkflowRunsService } from "../workflow-runs/workflow-runs.service.js";
 import { WorkbenchStateService } from "./workbench-state.service.js";
 import { WorkbenchDesignRunner } from "./workbench-design-runner.service.js";
@@ -30,12 +31,33 @@ export class WorkbenchWorkflowTools {
       const query = String(args.search ?? "").toLowerCase(), rows = this.workflows.listDrafts().filter(draft => `${draft.name} ${draft.summary}`.toLowerCase().includes(query));
       return { data: { workflows: rows.slice(0, 20).map(({ id, revision, name, summary }) => ({ id, revision, name, summary })), total: rows.length }, resources: empty };
     }
+    if (call.tool === "update_workflow_draft") {
+      const id = String(args.workflowId);
+      if (!linked.some(resource => resource.type === "workflow" && resource.id === id)) throw new WorkbenchError("WORKBENCH_FORBIDDEN", "工作流草稿不属于当前会话。", 403);
+      const draft = this.workflows.getDraft(id);
+      if (draft.revision !== args.revision) throw new WorkbenchError("WORKBENCH_CONFLICT", "草稿有更新，请读取最新修订后再调整。", 409);
+      const patch = args.patch as { name?: string; summary?: string; node?: { id: string; label: string } };
+      const name = patch.name?.trim(), node = patch.node;
+      if (node && !draft.nodes.some(item => item.id === node.id)) throw new WorkbenchError("WORKBENCH_NOT_FOUND", "草稿中找不到指定节点。", 404);
+      const summary = patch.summary ?? draft.summary;
+      const nodes = node ? draft.nodes.map(item => item.id === node.id ? { ...item, label: node.label.trim() } : item) : draft.nodes;
+      scope.controller.signal.throwIfAborted();
+      const saved = this.workflows.saveDraft(id, { expectedRevision: draft.revision, draft: { ...draft, name: name ?? draft.name, summary, nodes } });
+      return { data: { workflow: { id, name: saved.name, summary: saved.summary, revision: saved.revision }, ...(node ? { node: { id: node.id, label: node.label.trim() } } : {}) }, resources: [{ type: "workflow", id, revision: saved.revision }] as WorkbenchResource[] };
+    }
     if (call.tool === "get_workflow" || call.tool === "run_workflow") {
       const draft = this.workflows.getDraft(String(args.workflowId));
       if (call.tool === "get_workflow") return { data: { workflow: { id: draft.id, revision: draft.revision, name: draft.name, summary: draft.summary, nodes: draft.nodes.map(({ id, label, type }) => ({ id, label, type })), inputs: draft.nodes.flatMap(node => node.kind === "builtin" && node.type === "start" ? node.config.inputs : []), diagnostics: this.workflows.previewImport(draft).diagnostics } }, resources: empty };
       if (draft.revision !== args.revision) throw new WorkbenchError("WORKBENCH_CONFLICT", "画布已修改，请重新读取最新修订后运行。", 409);
       scope.controller.signal.throwIfAborted();
-      const run = await this.runs.start({ workflowId: draft.id, mode: "draft", draft, inputs: args.inputs as Record<string, unknown> });
+      let run;
+      try { run = await this.runs.start({ workflowId: draft.id, mode: "draft", draft, inputs: args.inputs as Record<string, unknown> }); }
+      catch (error) {
+        if (error instanceof WorkflowRunControlError && error.statusCode === 400 && error.code === "WORKFLOW_RUN_INPUT_INVALID") {
+          throw new WorkbenchError("WORKBENCH_WORKFLOW_INPUT_INVALID", error.message.slice(0, 380));
+        }
+        throw error;
+      }
       return { data: { runId: run.id, status: run.status, workflowId: draft.id, revision: draft.revision }, resources: [{ type: "workflow", id: draft.id, revision: draft.revision }, { type: "run", id: run.id }] as WorkbenchResource[] };
     }
     if (call.tool === "cancel_run") {
@@ -94,6 +116,12 @@ export class WorkbenchWorkflowTools {
       if (this.runner.active(scope)) this.state.updateTask(sessionId, turnId, task.id, { status: "succeeded", resources: [resource] });
       return { data: this.result(task, saved), resources: [resource] };
     } catch (error) {
+      const pending = error instanceof AgentBuilderError && error.code === "BUILDER_WORKFLOW_PENDING"
+        || error instanceof WorkbenchError && error.code === "WORKBENCH_DESIGN_PENDING";
+      if (pending && error instanceof Error) {
+        if (this.runner.active(scope)) this.state.updateTask(sessionId, turnId, task!.id, { status: "awaiting_user", question: error.message });
+        throw new WorkbenchError("WORKBENCH_DESIGN_PENDING", error.message);
+      }
       if (task && this.runner.active(scope) && this.state.get(sessionId).tasks.some(item => item.id === task!.id && item.status === "running")) this.state.updateTask(sessionId, turnId, task.id, { status: "failed" });
       if (error instanceof AgentBuilderError) throw new WorkbenchError(error.code === "BUILDER_CONFLICT" ? "WORKBENCH_CONFLICT" : "WORKBENCH_DESIGN_FAILED", error.message, error.status);
       throw error;
@@ -118,7 +146,10 @@ export class WorkbenchWorkflowTools {
     const design = session.workflowDesign;
     if (roleId !== undefined && !design?.roles.some(role => role.id === roleId)) throw new WorkbenchError("WORKBENCH_NOT_FOUND", "流程角色不存在。", 404);
     const references = design?.roles.flatMap(role => role.agentVersionId ? [{ ...this.versions.get(role.agentVersionId), agentVersionId: role.agentVersionId }] : []) ?? [];
+    const preview = design && previewBuilderWorkflowDesign(design, references);
     return { taskId: task.id, designSessionId: session.id, revision: session.revision, workflowDraftId: session.workflowDraftId,
-      design: design ? { name: design.draft.name, summary: design.draft.summary, openQuestions: design.openQuestions, roles: design.roles.map(role => role.id === roleId ? role : { id: role.id, purpose: role.purpose, agentVersionId: role.agentVersionId, name: role.plan?.name, modelId: role.plan?.modelId, testInputs: role.testInputs, needsAgent: Boolean(role.plan) }), nodes: design.draft.nodes.map(({ id, type, label }) => ({ id, type, label })), diagnostics: previewBuilderWorkflowDesign(design, references).diagnostics } : undefined };
+      design: design && preview ? { name: design.draft.name, summary: design.draft.summary, openQuestions: design.openQuestions,
+        canSaveDraft: preview.ok && design.openQuestions.length === 0 && design.roles.every(role => Boolean(role.agentVersionId)),
+        roles: design.roles.map(role => role.id === roleId ? role : { id: role.id, purpose: role.purpose, agentVersionId: role.agentVersionId, name: role.plan?.name, modelId: role.plan?.modelId, testInputs: role.testInputs, needsAgent: Boolean(role.plan) }), nodes: design.draft.nodes.map(({ id, type, label }) => ({ id, type, label })), diagnostics: preview.diagnostics } : null };
   }
 }

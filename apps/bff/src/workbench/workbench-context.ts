@@ -35,10 +35,12 @@ export function validateWorkbenchContext(session: WorkbenchSession, turn: Workbe
     || snapshot.contextWindowTokens !== result.progress.contextWindowTokens
     || snapshot.memoryRevision !== (memory?.revision ?? 0) || snapshot.coveredThroughMessageId !== memory?.coveredThroughMessageId) return fail();
   const original = session.memory;
-  if (!snapshot.summaryCalls && JSON.stringify(memory) !== JSON.stringify(original)) return fail();
+  const changed = JSON.stringify(memory) !== JSON.stringify(original);
   const boundary = memory && memory.coveredThroughMessageId !== original?.coveredThroughMessageId
     ? history.findIndex(pair => `w${pair.ordinal}-assistant` === memory.coveredThroughMessageId) : -1;
-  if (snapshot.summaryCalls && (!memory || boundary < 0 || memory.revision !== (original?.revision ?? 0) + snapshot.summaryCalls || memory.basedOnSessionRevision !== snapshot.sessionRevision)) return fail();
+  // 摘要调用可能未被采用，只有实际覆盖新回合的摘要推进记忆修订。
+  const revisionDelta = (memory?.revision ?? 0) - (original?.revision ?? 0);
+  if (changed && (!memory || boundary < 0 || revisionDelta < 1 || revisionDelta > snapshot.summaryCalls || revisionDelta > boundary + 1 || memory.basedOnSessionRevision !== snapshot.sessionRevision)) return fail();
   const expected = history.slice(boundary + 1).flatMap(pair => [`w${pair.ordinal}-user`, `w${pair.ordinal}-assistant`]);
   if (JSON.stringify(snapshot.includedMessageIds) !== JSON.stringify(expected)) return fail();
   if (memory) for (const [key, role] of [["confirmedConstraints", "user"], ["openQuestions", "assistant"]] as const) {

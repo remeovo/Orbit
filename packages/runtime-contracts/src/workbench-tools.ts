@@ -33,14 +33,15 @@ export const WORKBENCH_DESIGN_TASK_TOOLS = {
 } as const;
 
 export const WORKBENCH_WORKFLOW_TOOLS = {
-  design_workflow: { description: "委派流程子 Agent 澄清并设计 Workflow。新任务必须完全省略 taskId，不能填写空串、流程名或自造 ID；taskId只能使用当前已有任务索引中的真实 ID。可用 workflowId 从最新画布派生独立设计；回答或调整必须带原 taskId。只设计不创建草稿、不运行。已有固定角色优先复用，缺角色返回需求由主助手协调配置。", effect: "write", schema: object({ taskId: text, workflowId: text, message: text }, ["message"]) },
-  get_workflow_design: { description: "读取本会话流程任务最新 revision、角色需求、诊断和图摘要；完整图在方案面板。指定 roleId 可读单个角色配置。", effect: "read", schema: object({ taskId: text, roleId: text }, ["taskId"]) },
+  design_workflow: { description: "委派流程子 Agent 澄清并设计 Workflow。新任务必须完全省略 taskId，不能填写空串、流程名或自造 ID；taskId只能使用当前已有任务索引中的真实 ID。可用 workflowId 从最新画布派生独立设计；回答或调整必须带原 taskId。仅当回执 design 非 null 才有已保存的结构化方案。“保存方案”或“保存更新后的方案”应在当前设计任务内完成。已有固定角色优先复用，缺角色返回需求由主助手协调配置。", effect: "write", schema: object({ taskId: text, workflowId: text, message: text }, ["message"]) },
+  get_workflow_design: { description: "读取本会话流程任务最新 revision、设计能否生成草稿 canSaveDraft、待确认问题、角色和诊断。完整图在方案面板。指定 roleId 可读单个角色配置。", effect: "read", schema: object({ taskId: text, roleId: text }, ["taskId"]) },
   bind_workflow_role: { description: "将本会话已保存的配置子任务产物，按真实独立试跑 runId 核对精确配置后固定版本并绑定 Workflow 角色。revision 是流程设计最新修订。不能用启动中、失败或旧配置的试跑。", effect: "write", schema: object({ taskId: text, revision, roleId: text, agentTaskId: text, runId: text }, ["taskId", "revision", "roleId", "agentTaskId", "runId"]) },
-  save_workflow_design: { description: "用户确认时按最新设计 revision 生成真实可编辑 Workflow 草稿。所有角色必须复用固定版本或独立验证完成，无未解问题；不发布、不运行。人工画布修改产生冲突时保留双方成果。", effect: "write", schema: object({ taskId: text, revision }, ["taskId", "revision"]) },
+  save_workflow_design: { description: "仅当用户明确要求把方案生成可编辑 Workflow 草稿（画布）时调用，仅当最新回执 design.canSaveDraft=true 时，按该回执 revision 生成草稿。design=null 时先用原 taskId 委派 design_workflow。单纯保存设计方案使用 design_workflow。所有角色必须复用固定版本或独立验证完成，无未解问题；不发布、不运行。人工画布修改产生冲突时保留双方成果。", effect: "write", schema: object({ taskId: text, revision }, ["taskId", "revision"]) },
   abandon_workflow_design: { description: "用户明确放弃流程设计时取消任务，保留已保存草稿和历史。", effect: "write", schema: object({ taskId: text }, ["taskId"]) },
   list_workflows: { description: "查询工作流草稿目录，按名称检索，最多20项。", effect: "read", schema: object({ search: text }) },
   get_workflow: { description: "读取工作流最新 revision、公开输入、步骤和校验诊断；运行前必须读取，不从旧记忆推断配置。", effect: "read", schema: object({ workflowId: text }, ["workflowId"]) },
-  run_workflow: { description: "用户明确要求时按最新草稿 revision 启动实际 Workflow，输入从公开输入契约提供。启动不等于执行通过，需 get_run；审批在原工作流页面处理。", effect: "write", schema: object({ workflowId: text, revision, inputs: { type: "object" } }, ["workflowId", "revision", "inputs"]) },
+  update_workflow_draft: { description: "用户明确要求微调本会话已关联的 Workflow 草稿时，先用 get_workflow 读最新 revision。只改 patch 指定的名称、说明或单个节点名称，写回同一草稿。node.id 使用真实节点 ID。", effect: "write", schema: object({ workflowId: text, revision, patch: object({ name: text, summary: text, node: object({ id: text, label: text }, ["id", "label"]) }) }, ["workflowId", "revision", "patch"]) },
+  run_workflow: { description: "用户明确要求时按最新草稿 revision 启动实际 Workflow，输入从公开输入契约提供。启动后用 get_run 检查实际状态；需要审批时请用户在运行详情或工作流画布处理。", effect: "write", schema: object({ workflowId: text, revision, inputs: { type: "object" } }, ["workflowId", "revision", "inputs"]) },
   cancel_run: { description: "按用户要求取消本主会话已关联的实际运行，不删除产物。", effect: "write", schema: object({ runId: text }, ["runId"]) },
 } as const;
 
@@ -92,6 +93,11 @@ export function parseWorkbenchToolCall(value: unknown): WorkbenchToolCall {
   if (tool === "design_agent" && Boolean(args.workflowTaskId) !== Boolean(args.roleId)) throw new Error("流程角色来源需要同时提供 workflowTaskId 和 roleId。");
   if (tool === "design_agent" && args.taskId !== undefined && args.agentId !== undefined) throw new Error("继续子任务不能更换目标卡片。");
   if (tool === "update_agent" && !Object.keys(fields).length) throw new Error("修改字段不能为空。");
+  if (tool === "update_workflow_draft") {
+    const patch = args.patch as { name?: string; summary?: string; node?: { id: string; label: string } };
+    if (!Object.keys(patch).length || patch.name !== undefined && (!patch.name.trim() || patch.name.length > 120)
+      || patch.summary !== undefined && patch.summary.length > 500 || patch.node && (!patch.node.id.trim() || patch.node.id.length > 200 || !patch.node.label.trim() || patch.node.label.length > 120)) throw new Error("流程修改字段为空或超限。");
+  }
   if (args.revision !== undefined && !Number.isSafeInteger(args.revision)) throw new Error("产品修订无效。");
   if (tool === "test_agent" && !Object.keys(args.inputs as object).length) throw new Error("试跑输入不能为空。");
   return { operationId: workbenchId(input.operationId), tool, arguments: args };

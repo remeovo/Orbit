@@ -1,17 +1,26 @@
 import type { BuiltinWorkflowNode, WorkflowSubgraph } from "../contracts/nodes.js";
 import type { VariableRef, WorkflowDataType } from "../contracts/primitives.js";
-import type { WorkflowDraft } from "../contracts/workflow.js";
+import type { WorkflowDraft, WorkflowEdge } from "../contracts/workflow.js";
 import { findAncestorNodeIds } from "../graph/graph.js";
 import { stableSerialize } from "../serialization/stable.js";
 import type { WorkflowNode } from "../contracts/nodes.js";
 import type { WorkflowJsonSchema } from "../contracts/json-schema.js";
 
-function nodeOutputVariables(node: WorkflowNode): AvailableVariable[] {
+function nodeOutputVariables(node: WorkflowNode, edges: readonly WorkflowEdge[]): AvailableVariable[] {
   const variables: AvailableVariable[] = node.ports.outputs.map((port) => ({
     id: `node-output:${node.id}:${port.id}`, label: `${node.label}.${port.name}`,
     group: "上游节点", dataType: port.dataType,
     ref: { scope: "node-output", nodeId: node.id, portId: port.id },
   }));
+  if (node.kind === "builtin" && node.type === "variable" && node.config.assignments.length === 0
+    && edges.some(edge => edge.target.nodeId === node.id && edge.target.portId === "in" && edge.status !== "needs-repair")) {
+    // 多条活动连线也可能产生数组，保留实际输入类型供运行时核验。
+    variables.push({
+      id: `node-output:${node.id}:result:["in"]`, label: `${node.label}.result.in`,
+      group: "上游节点", dataType: "any",
+      ref: { scope: "node-output", nodeId: node.id, portId: "result", path: ["in"] },
+    });
+  }
   if (node.kind === "builtin" && node.type === "agent") {
     const visit = (schema: WorkflowJsonSchema, path: string[]) => {
       for (const [key, field] of Object.entries(schema.properties ?? {})) {
@@ -62,7 +71,7 @@ export function getAvailableVariables(draft: WorkflowDraft, targetNodeId: string
       });
     }
     if (!ancestors.has(node.id)) continue;
-    variables.push(...nodeOutputVariables(node));
+    variables.push(...nodeOutputVariables(node, draft.edges));
   }
   for (const item of catalog.system ?? []) variables.push({ id: `system:${item.key}`, label: item.label ?? item.key, group: "系统", dataType: item.dataType, ref: { scope: "system", key: item.key } });
   for (const item of catalog.environment ?? []) variables.push({ id: `environment:${item.key}`, label: item.label ?? item.key, group: "环境", dataType: item.dataType, ref: { scope: "environment", key: item.key } });
@@ -90,7 +99,7 @@ function getSubgraphVariables(
   const ancestors = findAncestorNodeIds(subgraph.nodes, subgraph.edges, targetNodeId);
   for (const node of subgraph.nodes) {
     if (!ancestors.has(node.id)) continue;
-    variables.push(...nodeOutputVariables(node));
+    variables.push(...nodeOutputVariables(node, subgraph.edges));
   }
   return variables;
 }

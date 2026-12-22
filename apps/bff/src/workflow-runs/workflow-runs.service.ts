@@ -24,6 +24,7 @@ import {
   stableSerialize,
   type AgentVersion,
   type AgentVersionResolver,
+  type StartWorkflowRunInput,
   type WorkflowNode,
   type WorkflowDraft,
   type WorkflowRunMode,
@@ -37,7 +38,7 @@ import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { WorkflowRunControlError } from "./workflow-runs.errors.js";
 import { WorkflowSseDecoder } from "./sse-decoder.js";
 import { WORKFLOW_RUNS_REPOSITORY, type WorkflowRunsRepository } from "./workflow-runs.types.js";
-import type { ResumeWorkflowRunInput, StartWorkflowRunInput, WorkflowRunSnapshot } from "./workflow-runs.types.js";
+import type { ResumeWorkflowRunInput, WorkflowRunSnapshot } from "./workflow-runs.types.js";
 
 function asObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -109,9 +110,14 @@ export class WorkflowRunsService {
     if (mode === "node-test" && !String(input.targetNodeId ?? "").trim()) {
       throw new WorkflowRunControlError(400, "WORKFLOW_RUN_INVALID", "单节点试运行必须指定 targetNodeId。");
     }
+    if (input.expectedRevision !== undefined && (
+      !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0 || mode === "production" || input.draft !== undefined
+    )) {
+      throw new WorkflowRunControlError(400, "WORKFLOW_RUN_INVALID", "expectedRevision 必须是试跑已保存草稿时指定的有效修订号。");
+    }
     const workflow = mode === "production"
       ? this.requireVersion(workflowId, input.versionId)
-      : this.resolveDraft(workflowId, input.draft);
+      : this.resolveDraft(workflowId, input.draft, input.expectedRevision);
     assertWorkflowDefinitionBudget(workflow, { workflowVersions: {
       resolvePublishedVersion: (workflowId, versionId) => this.workflows.getVersion(workflowId, versionId) ?? undefined,
     } });
@@ -222,16 +228,12 @@ export class WorkflowRunsService {
     this.requireReadableWorkflow(workflowId);
     const { pageSize, after } = parseWorkflowRunPagination(limit, cursor);
     let rows = this.runs.listActivityAfter(workflowId, pageSize + 1, after);
-    let statusRefreshIncomplete = false;
-    if (this.storage.isTenantScoped) {
-      const pending = rows.slice(0, pageSize).filter((row) => row.terminal === 0);
-      const checks = pending.slice(0, 10);
-      const results = await Promise.all(checks.map(({ id }) => this.refreshTerminalStatus(workflowId, id)));
-      // 终态写回会改变列表排序，游标从修复后的记录生成。
-      if (checks.length) rows = this.runs.listActivityAfter(workflowId, pageSize + 1, after);
-      const confirmed = new Set(checks.filter((_, index) => results[index]).map(({ id }) => id));
-      statusRefreshIncomplete = rows.slice(0, pageSize).some(({ id, terminal }) => terminal === 0 && !confirmed.has(id));
-    }
+    const checks = rows.slice(0, pageSize).filter(row => row.terminal === 0).slice(0, 10);
+    const results = await Promise.all(checks.map(({ id }) => this.refreshActivityStatus(workflowId, id)));
+    // 终态写回会改变列表排序，游标从核实后的记录生成。
+    if (checks.length) rows = this.runs.listActivityAfter(workflowId, pageSize + 1, after);
+    const confirmed = new Set(checks.filter((_, index) => results[index]).map(({ id }) => id));
+    const statusRefreshIncomplete = rows.slice(0, pageSize).some(({ id, terminal }) => terminal === 0 && !confirmed.has(id));
     return {
       items: rows.slice(0, pageSize).map(({ terminal, ...summary }) => summary),
       ...(rows.length > pageSize ? { nextCursor: workflowRunActivityCursor(rows[pageSize - 1]!) } : {}),
@@ -239,7 +241,7 @@ export class WorkflowRunsService {
     };
   }
 
-  private async refreshTerminalStatus(workflowId: string, id: string) {
+  private async refreshActivityStatus(workflowId: string, id: string) {
     const { issuer, tenantId } = this.storage.tenantScope();
     const key = JSON.stringify([issuer, tenantId, workflowId, id]);
     const existing = this.statusRefreshes.get(key);
@@ -259,8 +261,8 @@ export class WorkflowRunsService {
         if (error instanceof WorkflowRunControlError) return false;
         throw error;
       }
-      // 活动运行的中间状态由事件和运行详情更新。终态可安全补写。
-      if (isTerminalWorkflowRunStatus(run.status)) this.runs.saveRun(run);
+      // 本机侧栏关闭后可能无人订阅事件，回看历史时补齐实际的中间状态。
+      if (!this.storage.isTenantScoped || isTerminalWorkflowRunStatus(run.status)) this.runs.saveRun(run);
       else this.runs.confirmQueued(run);
       return true;
     })();
@@ -427,11 +429,11 @@ export class WorkflowRunsService {
     return run;
   }
 
-  private resolveDraft(workflowId: string, inlineDraft: StartWorkflowRunInput["draft"]) {
-    if (this.storage.isTenantScoped && !this.workflows.getDraft(workflowId)) {
-      throw new WorkflowRunControlError(404, "WORKFLOW_NOT_FOUND", `草稿 ${workflowId} 不存在。`);
-    }
+  private resolveDraft(workflowId: string, inlineDraft?: WorkflowDraft, expectedRevision?: number) {
     if (inlineDraft !== undefined) {
+      if (this.storage.isTenantScoped && !this.workflows.getDraft(workflowId)) {
+        throw new WorkflowRunControlError(404, "WORKFLOW_NOT_FOUND", `草稿 ${workflowId} 不存在。`);
+      }
       if (!isWorkflowDraft(inlineDraft) || inlineDraft.id !== workflowId) {
         throw new WorkflowRunControlError(400, "WORKFLOW_RUN_INVALID", "试运行草稿必须是当前 workflowId 对应的 workflow v2 数据。");
       }
@@ -439,6 +441,11 @@ export class WorkflowRunsService {
     }
     const draft = this.workflows.getDraft(workflowId);
     if (!draft) throw new WorkflowRunControlError(404, "WORKFLOW_NOT_FOUND", `草稿 ${workflowId} 不存在。`);
+    if (expectedRevision !== undefined && draft.revision !== expectedRevision) {
+      throw new WorkflowRunControlError(409, "WORKFLOW_REVISION_CONFLICT", "草稿修订已变化，请加载最新草稿后再试跑。", {
+        currentRevision: draft.revision,
+      });
+    }
     return draft;
   }
 

@@ -115,3 +115,27 @@ it("Agent 输出按 schema 展开字段，发布校验拒绝不存在的字段�
   endConfig.outputs[0]!.value.path = ["typo"];
   expect(validateWorkflowDraft(draft).diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ code: "variable.unavailable", location: { kind: "node", nodeId: "b" } })]));
 });
+
+it("变量汇合后可引用实际收到的 in，保持 result 对象可用", () => {
+  const draft = buildWorkflowFixture({ id: "d", name: "d", summary: "", updatedAt: 1, nodes: [
+    { id: "s", type: "start", label: "S", position: { x: 0, y: 0 } },
+    { id: "a", type: "template", label: "A", position: { x: 0, y: 1 } },
+    { id: "b", type: "template", label: "B", position: { x: 1, y: 1 } },
+    { id: "join", type: "variable", label: "汇合", position: { x: 0, y: 2 } },
+    { id: "end", type: "end", label: "结束", position: { x: 0, y: 3 } },
+  ], edges: [{ id: "sa", source: "s", target: "a" }, { id: "sb", source: "s", target: "b" },
+    { id: "aj", source: "a", target: "join" }, { id: "bj", source: "b", target: "join" }, { id: "je", source: "join", target: "end" }] });
+  const end = draft.nodes[4];
+  if (end?.kind !== "builtin" || end.type !== "end") throw new Error("missing end");
+  const result = { scope: "node-output", nodeId: "join", portId: "result" } as const;
+  const input = { ...result, path: ["in"] };
+  expect(isVariableRefAvailable(draft, "end", result)).toBe(true);
+  expect(isVariableRefAvailable(draft, "end", input)).toBe(true);
+  expect(isVariableRefAvailable(draft, "end", { ...result, path: ["text"] })).toBe(false);
+  end.config.outputs = [{ id: "text", name: "结果", dataType: "string", value: result }];
+  expect(validateWorkflowDraft(draft).diagnostics).toContainEqual(expect.objectContaining({ code: "output.type-mismatch" }));
+  end.config.outputs[0]!.value = input;
+  expect(validateWorkflowDraft(draft).ok).toBe(true);
+  draft.edges.splice(2, 2);
+  expect(isVariableRefAvailable(draft, "end", { ...result, path: ["in"] })).toBe(false);
+});

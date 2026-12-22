@@ -1,12 +1,12 @@
 import { OrganizationModelConnectionError } from "../models/organization-model-connection-input.js";
 import { OrganizationAuthorizationError } from "../identity/organization-authorization.js";
-import { WorkflowResourceLimitError } from "@orbit/workflow-core";
+import { WorkflowResourceLimitError, type StartWorkflowRunInput } from "@orbit/workflow-core";
 import { Body, Controller, Get, Inject, Param, Post, Query, Req, Res } from "@nestjs/common";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { errorPayload, writeJson } from "../http/http-utils.js";
 import { WorkflowRunControlError } from "./workflow-runs.errors.js";
 import { WorkflowRunsService } from "./workflow-runs.service.js";
-import type { ResumeWorkflowRunInput, StartWorkflowRunInput } from "./workflow-runs.types.js";
+import type { ResumeWorkflowRunInput } from "./workflow-runs.types.js";
 
 async function respond(res: ServerResponse, statusCode: number, action: () => Promise<unknown>): Promise<void> {
   try {

@@ -17,3 +17,12 @@ it("流程委派与角色绑定使用明确身份，拒绝覆盖宿主授权、�
   expect(() => parseWorkbenchToolCall({ operationId: "a", tool: "design_agent", arguments: { message: "配置角色", workflowTaskId: "workflow" } })).toThrow();
   expect(() => parseWorkbenchToolCall({ operationId: "r", tool: "run_workflow", arguments: { workflowId: "workflow", revision: "1", inputs: {} } })).toThrow();
 });
+
+it("Workflow 草稿微调只接受非空的白名单字段和单个节点 ID", () => {
+  const update = (patch: unknown) => parseWorkbenchToolCall({ operationId: "edit", tool: "update_workflow_draft", arguments: { workflowId: "flow", revision: 2, patch } });
+  const valid = { summary: "", node: { id: "review", label: "术语审校" } };
+  expect(update(valid).arguments.patch).toEqual(valid);
+  for (const patch of [{}, { name: " " }, { name: "a".repeat(121) }, { edges: [] }, { node: { id: "review", label: "审校", agentVersionId: "other" } }]) {
+    expect(() => update(patch)).toThrow();
+  }
+});

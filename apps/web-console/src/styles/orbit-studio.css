@@ -3456,7 +3456,7 @@
 .orbit-studio .workflow-interrupt-actions button { display: inline-flex; min-height: 29px; align-items: center; justify-content: center; gap: 4px; border-radius: 7px; font-size: 9px; font-weight: 820; cursor: pointer; }
 .orbit-studio .workflow-interrupt-actions button svg { width: 11px; height: 11px; }
 .orbit-studio .workflow-interrupt-actions .reject { border: 1px solid rgba(244, 63, 94, 0.28); background: rgba(244, 63, 94, 0.08); color: #fda4af; }
-.orbit-studio .workflow-interrupt-actions .approve { border: 1px solid rgba(34, 197, 94, 0.42); background: #22c55e; color: #04130a; }
+.orbit-studio .workflow-interrupt-actions .approve { border: 1px solid var(--border-strong); background: var(--panel-bg); color: var(--text-primary); }
 .orbit-studio .workflow-interrupt-actions button:disabled { cursor: not-allowed; opacity: 0.46; }
 .orbit-studio .workflow-run-event {
   position: relative;

@@ -727,10 +727,16 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     const config = start.config as StartNodeConfig;
     for (const field of config.inputs) {
       const value = command.inputs?.[field.id] ?? field.defaultValue;
-      if (value === undefined && field.required) {
-        throw new RuntimePortError("RUNTIME_CAPABILITY_UNSUPPORTED", `缺少必填工作流输入 ${field.name}。`);
+      const label = field.name === field.id ? field.id : `${field.name}（${field.id}）`;
+      if (value === undefined) {
+        if (field.required) throw new RuntimePortError("RUNTIME_INPUT_INVALID", `缺少必填工作流输入 ${label}。`);
+        continue;
       }
-      if (value !== undefined) assertWorkflowValueType(field.name, field.dataType, value);
+      try { assertWorkflowValueType(label, field.dataType, value); }
+      catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        throw new RuntimePortError("RUNTIME_INPUT_INVALID", error.message);
+      }
     }
   }
 

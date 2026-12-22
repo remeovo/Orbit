@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { matchesAgentServiceToken } from "@orbit/service-auth";
 import { WorkbenchError } from "./workbench.errors.js";
 
-/** 内部执行身份：作用域由 BFF 创建，模型只能看到工具参数。 */
+/** 内部执行身份。childUsage.reservedTokens 用于主回合累计配额，Workflow 设计用量记录在任务 progress。 */
 export type WorkbenchGrant = { sessionId: string; turnId: string; controller: AbortController; calls: number; mainProgress?: BuilderRunProgress; childUsage: { calls: number; reservedTokens: number; toolCalls: number }; activeDesign: boolean };
 /** 临时授权绑定原请求，停止/结束即失效；服务令牌不能单独获得业务权限。 */
 export class WorkbenchGrants {

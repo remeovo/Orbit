@@ -2,24 +2,34 @@ import { expect, it } from "vitest";
 import { createWorkbenchFixture } from "../../fixtures/workbench.js";
 import { builderProfile } from "../../fixtures/builder-profile.js";
 import { builderWorkflowFixture } from "../../../../agent-cli/test/fixtures/builder-workflow-design.js";
-import type { AgentBuilderTurnInput } from "@orbit/runtime-contracts";
+import { BUILDER_RUN_LIMITS, WORKBENCH_RUN_LIMITS, type AgentBuilderTurnInput } from "@orbit/runtime-contracts";
 const auth = "Bearer service-token-for-test-0123456789abcdef";
 const progress = { generation: { calls: 2, completedCalls: 2, knownUsageCalls: 0 }, summary: { calls: 0, completedCalls: 0, knownUsageCalls: 0 }, reservedTokens: 18000, contextWindowTokens: 16000 };
 
-async function setup() {
+async function setup(runError?: { code: string; message: string }) {
   const inputs: AgentBuilderTurnInput[] = [];
   const qa = await createWorkbenchFixture(async (url, init) => {
     const path = new URL(String(url)).pathname;
     if (path === "/model-connections") return Response.json({ connections: [], configuredModels: ["qa"], defaultModel: "qa" });
     if (path === "/agent-builder/profile") return Response.json(builderProfile);
+    if (path === "/workflow-runs" && runError) return Response.json({ ok: false, error: runError }, { status: 400 });
     if (path !== "/agent-builder/turn") throw new Error(`unexpected ${path}`);
     const input: AgentBuilderTurnInput = JSON.parse(String(init?.body)); inputs.push(input);
     const design = input.workflowDesign ?? builderWorkflowFixture("qa", "parallel");
     const versions = qa.versions.list();
     const workflowDesign = { ...design, roles: design.roles.map((role, i) => ({ id: role.id, purpose: role.purpose, agentVersionId: versions[i]!.id })) };
     if (input.message.includes("只改名称")) workflowDesign.draft = { ...workflowDesign.draft, name: "新流程名称" };
+    if (input.message.includes("字段名待定")) workflowDesign.openQuestions = ["最终字段用 text 还是 result？"];
+    if (input.message.includes("确认用 text")) workflowDesign.openQuestions = [];
     const contextSnapshot = { sessionRevision: input.sessionRevision, memoryRevision: 0, includedMessageIds: input.history.map(m => m.id), estimatedInputTokens: 1000, inputBudgetTokens: 7808, contextWindowTokens: 16000, outputReserveTokens: 4096, toolReserveTokens: 4096, estimator: "tokenx-1.3-margin-20pct", summaryCalls: 0 };
-    return new Response([{ type: "profile", profile: builderProfile }, { type: "progress", progress }, { type: "operation", operation: { tool: "update_workflow_design", status: "succeeded", detail: "设计流程", fields: [] } }, { type: "result", result: { text: "流程设计已完成，请确认", plan: input.plan, workflowDesign, operations: [{ tool: "update_workflow_design", status: "succeeded", detail: "设计流程", fields: [] }], progress, profile: builderProfile, skillVersion: `agent-authoring@${builderProfile.skill.version}`, contextSnapshot } }].map(e => JSON.stringify(e) + "\n").join(""));
+    const operation = { tool: "update_workflow_design", status: "succeeded", detail: "设计流程", fields: [] };
+    const textOnly = input.message === "先给我可确认的方案";
+    return new Response([
+      { type: "profile", profile: builderProfile }, { type: "progress", progress },
+      ...(textOnly ? [] : [{ type: "operation", operation }]),
+      { type: "result", result: { text: "流程设计已完成，请确认", plan: input.plan, ...(textOnly ? {} : { workflowDesign }),
+        operations: textOnly ? [] : [operation], progress, profile: builderProfile, skillVersion: `agent-authoring@${builderProfile.skill.version}`, contextSnapshot } },
+    ].map(e => JSON.stringify(e) + "\n").join(""));
   });
   for (const name of ["翻译", "审校"]) { const card = await qa.agents.createAgent({ name, systemPrompt: name, configuration: { modelId: "qa" } }); await qa.versions.publish(card.id, {}); }
   const session = qa.state.create({ modelId: "qa" });
@@ -50,6 +60,66 @@ it("主助手委派流程设计，复用固定角色、多轮续接、幂等保�
   } finally { await qa.close(); }
 });
 
+it("流程设计不消耗主助手共享的累计 Token 配额，实际用量仍关联设计任务", async () => {
+  const qa = await setup();
+  try {
+    const scope = qa.begin("design-without-shared-quota", "设计翻译和审校流程");
+    scope.grant.mainProgress!.reservedTokens = WORKBENCH_RUN_LIMITS.maxReservedTokens - 10_000;
+    const operation = await qa.operations.call(scope.token, auth, { operationId: "design", tool: "design_workflow", arguments: { message: "设计翻译和审校流程" } });
+    expect(operation).toMatchObject({ status: "succeeded", result: { executionUsage: { calls: 2, reservedTokens: 0, toolCalls: 1 } } });
+    expect(qa.inputs[0]?.executionBudget?.maxReservedTokens).toBe(BUILDER_RUN_LIMITS.maxReservedTokens);
+    expect(qa.state.get(qa.session.id).tasks[0]?.progress).toEqual(progress);
+  } finally { await qa.close(); }
+});
+
+it("设计问题阻止生成草稿并保留待确认任务，回答后可在原任务生成一次", async () => {
+  const qa = await setup();
+  try {
+    const first = qa.begin("question", "设计翻译流程，字段名待定");
+    const design = await qa.operations.call(first.token, auth, { operationId: "design-pending", tool: "design_workflow", arguments: { message: "设计翻译流程，字段名待定" } });
+    const task = qa.state.get(qa.session.id).tasks[0]!;
+    const questions = { canSaveDraft: false, openQuestions: ["最终字段用 text 还是 result？"] };
+    expect(design).toMatchObject({ status: "succeeded", result: { design: questions } });
+    const inspect = await qa.operations.call(first.token, auth, { operationId: "inspect-pending", tool: "get_workflow_design", arguments: { taskId: task.id } });
+    expect(inspect.result?.design).toMatchObject(questions);
+    const pending = await qa.operations.call(first.token, auth, { operationId: "save-pending", tool: "save_workflow_design", arguments: { taskId: task.id, revision: design.result?.revision } });
+    expect(pending).toMatchObject({ status: "failed", resources: [], error: { code: "WORKBENCH_DESIGN_PENDING", message: expect.stringContaining(questions.openQuestions[0]) } });
+    expect(qa.state.get(qa.session.id).tasks[0]).toMatchObject({ status: "awaiting_user", question: expect.stringContaining(questions.openQuestions[0]), resources: [] });
+    expect(qa.workflows.listDrafts()).toHaveLength(0);
+    qa.state.complete(qa.session.id, "question", { reply: questions.openQuestions[0]! }); qa.grants.close(first.token);
+
+    const next = qa.begin("answer", "确认用 text，生成草稿");
+    const updated = await qa.operations.call(next.token, auth, { operationId: "design-answered", tool: "design_workflow", arguments: { taskId: task.id, message: "确认用 text" } });
+    expect(updated).toMatchObject({ status: "succeeded", result: { taskId: task.id, designSessionId: task.designSessionId, design: { canSaveDraft: true, openQuestions: [] } } });
+    const request = { operationId: "save-answered", tool: "save_workflow_design", arguments: { taskId: task.id, revision: updated.result?.revision } };
+    const saved = await qa.operations.call(next.token, auth, request);
+    expect(saved).toMatchObject({ status: "succeeded", resources: [{ type: "workflow" }] });
+    expect(await qa.operations.call(next.token, auth, request)).toEqual(saved);
+    expect(qa.workflows.listDrafts()).toHaveLength(1);
+  } finally { await qa.close(); }
+});
+
+it("子助手只回复文字时，委派和读取回执均明确表示没有已保存的流程设计", async () => {
+  const qa = await setup();
+  try {
+    const first = qa.begin("text-only", "先给我可确认的方案");
+    const proposed = await qa.operations.call(first.token, auth, { operationId: "propose", tool: "design_workflow", arguments: { message: "先给我可确认的方案" } });
+    const task = qa.state.get(qa.session.id).tasks[0]!;
+    expect(proposed).toMatchObject({ status: "succeeded", result: { design: null } });
+    const read = await qa.operations.call(first.token, auth, { operationId: "read", tool: "get_workflow_design", arguments: { taskId: task.id } });
+    expect(read).toMatchObject({ status: "succeeded", result: { design: null } });
+    expect(qa.workflows.listDrafts()).toHaveLength(0);
+    qa.state.complete(qa.session.id, "text-only", { reply: "等待继续设计" }); qa.grants.close(first.token);
+
+    const next = qa.begin("confirm", "确认方案并生成草稿");
+    const refreshed = await qa.operations.call(next.token, auth, { operationId: "prepare", tool: "design_workflow", arguments: { taskId: task.id, message: "写入确认后的流程方案" } });
+    expect(refreshed).toMatchObject({ status: "succeeded", result: { taskId: task.id, design: { canSaveDraft: true } } });
+    const saved = await qa.operations.call(next.token, auth, { operationId: "save", tool: "save_workflow_design", arguments: { taskId: task.id, revision: refreshed.result?.revision } });
+    expect(saved).toMatchObject({ status: "succeeded", resources: [{ type: "workflow" }] });
+    expect(qa.workflows.listDrafts()).toHaveLength(1);
+  } finally { await qa.close(); }
+});
+
 it("画布人工修改后原任务拒绝覆盖；显式从最新画布派生时保留新名称与固定角色", async () => {
   const qa = await setup();
   try {
@@ -67,5 +137,51 @@ it("画布人工修改后原任务拒绝覆盖；显式从最新画布派生时�
     expect(qa.inputs.at(-1)?.workflowDesign?.roles.every(role => role.agentVersionId)).toBe(true);
     expect(qa.workflows.getDraft(draft.id)).toEqual(manual);
     expect(qa.state.get(qa.session.id).tasks).toHaveLength(2);
+  } finally { await qa.close(); }
+});
+
+it("工作流输入被拒绝时操作回执保留可修正的错误，没有新运行引用", async () => {
+  const runError = { code: "WORKFLOW_RUN_INPUT_INVALID", message: "紧急标记（urgent）应为 boolean，实际为 string。" };
+  const qa = await setup(runError);
+  try {
+    const scope = qa.begin("bad-input", "试跑并检查无效输入");
+    const design = await qa.operations.call(scope.token, auth, { operationId: "design", tool: "design_workflow", arguments: { message: "设计流程" } });
+    const task = qa.state.get(qa.session.id).tasks[0]!;
+    const saved = await qa.operations.call(scope.token, auth, { operationId: "save", tool: "save_workflow_design", arguments: { taskId: task.id, revision: design.result?.revision } });
+    const draft = qa.workflows.getDraft(saved.resources[0]!.id);
+    const receipt = await qa.operations.call(scope.token, auth, { operationId: "run", tool: "run_workflow", arguments: { workflowId: draft.id, revision: draft.revision, inputs: { urgent: "true" } } });
+    expect(receipt).toMatchObject({ status: "failed", resources: [], error: { code: "WORKBENCH_WORKFLOW_INPUT_INVALID", message: runError.message } });
+  } finally { await qa.close(); }
+});
+
+it("侧栏手工改过的草稿可用最新修订继续微调，过期修订与其他会话保持原样", async () => {
+  const qa = await setup();
+  try {
+    const first = qa.begin("workflow", "设计测试流程");
+    const design = await qa.operations.call(first.token, auth, { operationId: "design", tool: "design_workflow", arguments: { message: "设计测试流程" } });
+    const materialized = await qa.operations.call(first.token, auth, { operationId: "save", tool: "save_workflow_design", arguments: { taskId: design.result?.taskId, revision: design.result?.revision } });
+    const draft = qa.workflows.getDraft(materialized.resources[0]!.id);
+    const node = draft.nodes.find(item => item.type === "agent")!;
+    qa.state.complete(qa.session.id, "workflow", { reply: "已生成" });
+    qa.grants.close(first.token);
+    const manual = qa.workflows.saveDraft(draft.id, { expectedRevision: draft.revision, draft: { ...draft, summary: "侧栏手工编辑" } });
+    const next = qa.begin("edit", "改节点名");
+    const args = { workflowId: draft.id, revision: draft.revision, patch: { node: { id: node.id, label: "复核出货" } } };
+    const attempt = (operationId: string, revision = args.revision) => qa.operations.call(next.token, auth, { operationId, tool: "update_workflow_draft", arguments: { ...args, revision } });
+    expect(await attempt("stale")).toMatchObject({ status: "failed", error: { code: "WORKBENCH_CONFLICT" } });
+    expect(qa.workflows.getDraft(draft.id)).toEqual(manual);
+    const updated = await attempt("update", manual.revision);
+    expect(updated).toMatchObject({ status: "succeeded", resources: [{ type: "workflow", id: draft.id, revision: manual.revision + 1 }] });
+    expect(await attempt("update", manual.revision)).toEqual(updated);
+    const saved = qa.workflows.getDraft(draft.id);
+    expect(saved).toMatchObject({ summary: manual.summary, revision: manual.revision + 1, edges: manual.edges });
+    expect(saved.nodes).toEqual(manual.nodes.map(item => item.id === node.id ? { ...item, label: "复核出货" } : item));
+    expect(qa.workflows.listDrafts()).toHaveLength(1);
+    const other = qa.state.create({ modelId: "qa" });
+    qa.state.begin(other.id, { turnId: "other", revision: 0, message: "编辑别的会话的草稿" });
+    const foreign = qa.grants.open(other.id, "other");
+    const forbidden = await qa.operations.call(foreign.token, auth, { operationId: "foreign", tool: "update_workflow_draft", arguments: { ...args, revision: saved.revision } });
+    expect(forbidden).toMatchObject({ status: "failed", error: { code: "WORKBENCH_FORBIDDEN" } });
+    expect(qa.workflows.getDraft(draft.id)).toEqual(saved);
   } finally { await qa.close(); }
 });
