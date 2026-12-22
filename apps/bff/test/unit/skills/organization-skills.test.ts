@@ -66,7 +66,7 @@ describe("组织说明型技能", () => {
   it("拒绝路径别名、脚本、链接条目、未知字段、文件/目录冲突、非法文本和超额包", () => {
     const { service } = fixture();
     as(["admin"], () => {
-      for (const path of ["../escape.md", "/tmp/escape.md", "a/../b.md", "a/./b.md", "a//b.md", "a\\b.md", "scripts/run.sh", ".env", "run.py", "a\u0000.md", "C:/file.md", "a%2fb.md", "a%252fb.md", "Scripts/run.py", "scripts/notes.md", "Ａ.md"]) {
+      for (const path of ["../escape.md", "/tmp/escape.md", "a/../b.md", "a/./b.md", "a//b.md", "a\\b.md", "scripts/run.sh", ".env", "run.py", "a\u0000.md", "C:/file.md", "a%2fb.md", "a%252fb.md", "Scripts/run.py", "Scripts/notes.md", "scripts/notes.md", "Ａ.md"]) {
         const input = textPackage(); input.files.push({ path, content: "x" }); expect(() => service.upload(input), path).toThrow();
       }
       const linked = textPackage(); Object.assign(linked.files[2]!, { type: "symlink", target: "/etc/passwd" }); expect(() => service.upload(linked)).toThrow();
@@ -78,6 +78,19 @@ describe("组织说明型技能", () => {
       const huge = textPackage(); huge.files[2]!.content = "x".repeat(9000); expect(() => service.upload(huge)).toThrow();
       const permissions = textPackage(); permissions.files[1]!.content = JSON.stringify({ id: "writing-guide", name: "Writing", version: "1.0.0", permissions: ["bash"] }); expect(() => service.upload(permissions)).toThrow();
       const excessive = textPackage(); excessive.files.push(...Array.from({ length: 32 }, (_, n) => ({ path: `ref-${n}.txt`, content: "x" }))); expect(() => service.upload(excessive)).toThrow();
+    });
+  });
+  it("保留 ZIP 中的许可文件和带点文本路径，绑定时只加载业务文本", () => {
+    const { service } = fixture();
+    as(["admin"], () => {
+      const input = textPackage();
+      input.files.push({ path: "LICENSE", content: "Legal terms." }, { path: "references/guide.v1.MD", content: "Dotted reference." });
+      const item = service.upload(input);
+      service.publish(item.reference, { packageSha256: item.packageSha256 });
+      expect(service.download(item.reference).files).toEqual(expect.arrayContaining(input.files));
+      const [instructions] = service.instructions(service.bind([item.reference]));
+      expect(instructions).toContain("Dotted reference.");
+      expect(instructions).not.toContain("Legal terms.");
     });
   });
   it("上下文、绑定数、分页和组织存储上限明确拒绝，其他组织保有独立额度", () => {

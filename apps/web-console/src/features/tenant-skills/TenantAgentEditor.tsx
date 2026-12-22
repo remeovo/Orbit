@@ -9,9 +9,9 @@ import { organizationAgentApi } from "./agents-api";
 import { useTenantTask } from "./use-tenant-task";
 
 /** 只编辑无工具草稿，已绑定引用即使不在当前分页仍保留，不能被目录静默替换。 */
-export function TenantAgentEditor({ value, session, onSessionInvalid, onSave, disabled, skillsEnabled = session.scope !== "personal" }: {
+export function TenantAgentEditor({ value, session, onSessionInvalid, onSave, disabled, skillToBind, skillsEnabled = session.scope !== "personal" }: {
   value?: OrganizationAgentProfile; session: BrowserIdentitySession; onSessionInvalid: () => void;
-  onSave: (input: OrganizationAgentInput) => void; disabled: boolean; skillsEnabled?: boolean;
+  onSave: (input: OrganizationAgentInput) => void; disabled: boolean; skillsEnabled?: boolean; skillToBind?: OrganizationSkillVersion;
 }) {
   const personal = session.scope === "personal";
   const { run, error } = useTenantTask(onSessionInvalid);
@@ -28,6 +28,7 @@ export function TenantAgentEditor({ value, session, onSessionInvalid, onSave, di
   const [loadingModels, setLoadingModels] = useState(false);
   const modelReads = useRef(0);
   const [bindings, setBindings] = useState(value?.skills.map(item => item.skillId) ?? []);
+  const pendingBinding = skillToBind && !bindings.includes(skillToBind.reference) ? skillToBind : undefined;
   const loadModels = (cursor = "") => {
     const generation = ++modelReads.current; setLoadingModels(true);
     void run(async signal => {
@@ -62,7 +63,12 @@ export function TenantAgentEditor({ value, session, onSessionInvalid, onSave, di
       {modelCursor ? <Button variant="ghost" size="sm" type="button" onClick={() => loadModels(modelCursor)}>加载更多模型连接</Button> : null}
       {!models.length ? <p className="tenant-caption">{personal ? "先在「模型连接」中添加你的模型。" : "需要管理员先配置组织模型连接。此处不接收 API Key。"}</p> : null}
       {skillsEnabled ? <><h3>草稿技能绑定 · {bindings.length}/4</h3>
-      {bindings.map(reference => <div key={reference} className="tenant-skill-binding"><code>{reference}</code><Button variant="ghost" size="sm" type="button" onClick={() => setBindings(current => current.filter(item => item !== reference))}>移除此绑定</Button></div>)}
+      {pendingBinding ? <Button variant="outline" size="sm" type="button" disabled={bindings.length >= 4}
+        onClick={() => setBindings(current => [...current, pendingBinding.reference])}>加入 {pendingBinding.name} · {pendingBinding.version}</Button> : null}
+      {bindings.map(reference => <div key={reference} className="tenant-skill-binding"><code>{reference}</code>
+        <Button variant="ghost" size="sm" type="button" onClick={() => setBindings(current => current.filter(item => item !== reference))}>移除此绑定</Button>
+        {pendingBinding ? <Button variant="ghost" size="sm" type="button" onClick={() => setBindings(current => current.map(item => item === reference ? pendingBinding.reference : item))}>替换为 {pendingBinding.name} · {pendingBinding.version}</Button> : null}
+      </div>)}
       <label>绑定技能来源<WorkspaceSelect aria-label="绑定技能来源" value={scope} onValueChange={selectedValue => setScope(selectedValue as typeof scope)}><option value="organization">组织私有</option><option value="public">平台公共</option></WorkspaceSelect></label>
       <div className="tenant-skill-options">{skills.filter(item => item.state === "active" && item.published).map(item => <label key={item.reference}><Checkbox as="span" checked={bindings.includes(item.reference)} disabled={!bindings.includes(item.reference) && bindings.length >= 4}
         onCheckedChange={checked => setBindings(current => checked ? [...current, item.reference] : current.filter(reference => reference !== item.reference))} /><span>{item.name} · {item.version}<small>{item.packageSha256}</small></span></label>)}</div>

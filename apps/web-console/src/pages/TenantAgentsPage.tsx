@@ -2,7 +2,7 @@ import { WorkspaceDisclosure } from "../components/controls/WorkspaceDisclosure"
 import { Button } from "../components/beui/components/motion/button/base";
 import { WorkspaceSelect } from "../components/controls/WorkspaceSelect";
 import { useEffect, useRef, useState } from "react";
-import type { BrowserIdentitySession, OrganizationAgentProfile, OrganizationAgentInput } from "@orbit/runtime-contracts";
+import type { BrowserIdentitySession, OrganizationAgentProfile, OrganizationAgentInput, OrganizationSkillVersion } from "@orbit/runtime-contracts";
 import type { AgentVersion } from "@orbit/workflow-core";
 import { ApiRequestError } from "../api/client";
 import { organizationAgentApi } from "../features/tenant-skills/agents-api";
@@ -29,16 +29,20 @@ function PublishedBindings({ value, session, onSessionInvalid, refresh }: { valu
 }
 
 /** Agent 管理沿用组织权限；发布者读取已有绑定，不请求无权限的模型目录。 */
-export function TenantAgentsPage({ session, onSessionInvalid, skillsEnabled }: { session: BrowserIdentitySession; onSessionInvalid: () => void; skillsEnabled?: boolean }) {
+export function TenantAgentsPage({ session, onSessionInvalid, skillsEnabled, skillToBind, onBindingDone }: {
+  session: BrowserIdentitySession; onSessionInvalid: () => void; skillsEnabled?: boolean;
+  skillToBind?: OrganizationSkillVersion; onBindingDone?: () => void;
+}) {
   const { run, busy, error } = useTenantTask(onSessionInvalid);
   const [items, setItems] = useState<OrganizationAgentProfile[]>([]);
   const [selected, setSelected] = useState("");
+  const [creating, setCreating] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const reads = useRef(0);
   const canRead = session.permissions.includes("agent.read"), canEdit = session.permissions.includes("agent.edit");
   const reload = () => { const generation = ++reads.current; void run(async signal => {
     const result = await organizationAgentApi(session, signal).list();
-    if (!signal.aborted && generation === reads.current) { setItems(result); setSelected(current => result.some(item => item.id === current) ? current : result[0]?.id ?? ""); setRefresh(current => current + 1); }
+    if (!signal.aborted && generation === reads.current) { setItems(result); setSelected(current => result.some(item => item.id === current) ? current : skillToBind ? "" : result[0]?.id ?? ""); setRefresh(current => current + 1); }
   }); };
   useEffect(() => { if (canRead) reload(); return () => { reads.current++; }; }, []);
   const value = items.find(item => item.id === selected);
@@ -46,16 +50,21 @@ export function TenantAgentsPage({ session, onSessionInvalid, skillsEnabled }: {
     reads.current++;
     try {
       const result = await organizationAgentApi(session, signal).save(input, value?.id);
-      if (!signal.aborted) { setItems(current => [result, ...current.filter(item => item.id !== result.id)]); setSelected(result.id); }
+      if (!signal.aborted) { setItems(current => [result, ...current.filter(item => item.id !== result.id)]); setSelected(result.id); onBindingDone?.(); }
     } catch (reason) { if (!signal.aborted && reason instanceof ApiRequestError && reason.status === 409) reload(); throw reason; }
   }, true);
   if (!canRead) return <main className="tenant-entry"><h1>尚无 Agent 访问权限</h1><p>请由组织管理员分配角色。</p></main>;
   return <main className="tenant-layout"><aside aria-label="组织 Agent 列表"><h1>Agent 配置</h1><Button variant="ghost" size="sm" disabled={busy} onClick={reload}>刷新 Agent 列表</Button>
-    {canEdit ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => { reads.current++; setSelected(""); }}>新建 Agent</Button> : null}
-    {items.map(item => <Button variant="ghost" size="sm" key={item.id} disabled={busy} aria-pressed={item.id === selected} onClick={() => { reads.current++; setSelected(item.id); }}>{item.name}<span className="tenant-skill-row">草稿修订 {item.revision} · {item.skills.length} 个技能</span></Button>)}
+    {canEdit ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => { reads.current++; setSelected(""); setCreating(true); }}>新建 Agent</Button> : null}
+    {items.map(item => <Button variant="ghost" size="sm" key={item.id} disabled={busy} aria-pressed={item.id === selected} onClick={() => { reads.current++; setSelected(item.id); setCreating(false); }}>{item.name}<span className="tenant-skill-row">草稿修订 {item.revision} · {item.skills.length} 个技能</span></Button>)}
     {!items.length ? <p>当前组织暂无 Agent。</p> : null}</aside>
     <div>{error ? <p className="tenant-error" role="alert">{error}</p> : null}
-      {canEdit && session.permissions.includes("model.read") ? <TenantAgentEditor key={`${selected}:${value?.revision ?? 0}`} value={value} session={session} onSessionInvalid={onSessionInvalid} onSave={save} disabled={busy} skillsEnabled={skillsEnabled} />
+      {skillToBind ? <section className="tenant-card" aria-label="选择使用技能的 Agent">
+        <h2>{skillToBind.name} · {skillToBind.version}</h2>
+        <p>{value || creating ? "确认加入或替换绑定后，保存 Agent 草稿。" : "请选择一个 Agent，或新建 Agent 后确认绑定。"}</p>
+        <Button variant="ghost" size="sm" onClick={onBindingDone}>{value || creating ? "关闭技能提示" : "取消使用技能"}</Button>
+      </section> : null}
+      {canEdit && session.permissions.includes("model.read") && (!skillToBind || value || creating) ? <TenantAgentEditor key={`${selected}:${value?.revision ?? 0}`} value={value} session={session} onSessionInvalid={onSessionInvalid} onSave={save} disabled={busy} skillsEnabled={skillsEnabled} skillToBind={skillToBind} />
         : value ? <section className="tenant-card"><h2>{value.name}</h2><pre>{value.systemPrompt}</pre><h3>当前草稿技能</h3>{value.skills.map(binding => <p key={binding.skillId}>{binding.skillId} · {binding.version}<br /><code>{binding.packageSha256}</code></p>)}</section> : null}
       {value && session.permissions.includes("agent.publish") ? <section className="tenant-card"><p>发布当前草稿修订 {value.revision}，固定模型和技能绑定。</p><Button variant="primary" size="sm" className="tenant-primary" disabled={busy} onClick={() => void run(async signal => {
         try { await organizationAgentApi(session, signal).publish(value); if (!signal.aborted) setRefresh(current => current + 1); }

@@ -5,7 +5,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardAction, CardContent, 
 import { Button } from "../components/beui/components/motion/button/base";
 import { WorkspaceSelect } from "../components/controls/WorkspaceSelect";
 import { fetchLocalSkillPackage } from "../api/skills";
-import { LocalSkillEditor } from "../features/skills/components/LocalSkillEditor";
+import { SkillPackageEditor } from "../features/skills/components/SkillPackageEditor";
 import { SkillZipDownload } from "../features/skills/components/SkillZipDownload";
 import { SkillPublishForm } from "../features/skills/components/SkillPublishForm";
 import { useState, useEffect } from "react";
@@ -199,7 +199,7 @@ export function SkillsView({
         </div>
       </div>
       {registryRefreshing ? <p role="status" className="draft-sub">正在同步技能…</p> : null}
-      {active && !uploadOpen && localEditor ? <LocalSkillEditor key={localEditor} mode={localEditor}
+      {active && !uploadOpen && localEditor ? <SkillPackageEditor key={localEditor} mode={localEditor} submitLabel="保存到本机"
         onSave={pack => onUploadPackage(pack, true)} onClose={() => setLocalEditor(undefined)} /> : null}
       <div hidden={!uploadOpen}><SkillPublishForm onPublish={onUploadPackage} onClose={() => onUploadOpenChange(false)} /></div>
       {filtered.length === 0 ? (

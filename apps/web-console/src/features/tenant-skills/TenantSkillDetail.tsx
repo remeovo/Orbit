@@ -1,3 +1,4 @@
+import { SkillZipDownload } from "../skills/components/SkillZipDownload";
 import { WorkspaceDisclosure } from "../../components/controls/WorkspaceDisclosure";
 import { WorkspaceSelect } from "../../components/controls/WorkspaceSelect";
 import { Button } from "../../components/beui/components/motion/button/base";
@@ -12,9 +13,9 @@ export const skillStateLabels = { active: "可用", disabled: "已停用", withd
 const actionLabels = { disable: "停用", restore: "恢复", withdraw: "撤回", reclaim: "回收正文" };
 
 /** 固定技能的内容、引用与状态；危险操作必须确认，冲突只刷新而不重放。 */
-export function TenantSkillDetail({ value, versions, session, onSessionInvalid, onChanged }: {
+export function TenantSkillDetail({ value, versions, session, onSessionInvalid, onChanged, onUse }: {
   value: OrganizationSkillVersion; versions: OrganizationSkillVersion[]; session: BrowserIdentitySession;
-  onSessionInvalid: () => void; onChanged: (value?: OrganizationSkillVersion) => void;
+  onSessionInvalid: () => void; onChanged: (value?: OrganizationSkillVersion) => void; onUse?: (skill: OrganizationSkillVersion) => void;
 }) {
   const { run, busy, error } = useTenantTask(onSessionInvalid);
   const [content, setContent] = useState<OrganizationTextSkillPackage>();
@@ -61,6 +62,7 @@ export function TenantSkillDetail({ value, versions, session, onSessionInvalid, 
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }, true);
+  const canUse = onUse && value.published && value.state === "active" && ["skill.use", "agent.read", "agent.edit", "model.read"].every(permission => session.permissions.includes(permission));
   const canPublish = value.scope === "organization" && session.permissions.includes("skill.publish");
   const candidates = versions.filter(item => item.reference !== value.reference && item.skillId === value.skillId && item.scope === value.scope && item.state !== "reclaimed");
   const differences = content && comparison ? compareSkillFiles(comparison, content) : [];
@@ -88,7 +90,17 @@ export function TenantSkillDetail({ value, versions, session, onSessionInvalid, 
       </WorkspaceDisclosure>}</> : <p role="status">正在读取引用…</p>}
     <div className="tenant-actions">
       <h3>文本预览</h3>
-      {value.state !== "reclaimed" ? <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={download}>下载技能包 JSON</Button> : null}
+      {value.state !== "reclaimed" ? <>
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={download}>下载技能包 JSON</Button>
+        <SkillZipDownload id={value.skillId} version={value.version} disabled={busy} load={async signal => {
+          try { return (await skillApi(session, signal).content(value.reference)).files; }
+          catch (reason) {
+            if (!signal.aborted && reason instanceof ApiRequestError && (reason.status === 401 || reason.code === "ORGANIZATION_CONTEXT_CHANGED")) onSessionInvalid();
+            throw reason;
+          }
+        }} />
+      </> : null}
+      {canUse ? <Button type="button" variant="primary" size="sm" disabled={busy} onClick={() => onUse(value)}>用于 Agent</Button> : null}
     </div>
     {value.state === "reclaimed" ? <p>正文已回收，版本身份与哈希保留。</p> : content ? content.files.map(file => <WorkspaceDisclosure label={<>{file.path}</>} key={file.path} defaultOpen={file.path === "SKILL.md"}><pre>{file.content}</pre></WorkspaceDisclosure>) : <p role="status">正在读取正文…</p>}
     {content && candidates.length ? <div><h3>版本对比</h3><label>对比基准<WorkspaceSelect aria-label="对比基准" value={compareTo} onValueChange={selectedValue => selectComparison(selectedValue)}>

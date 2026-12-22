@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { SkillValidatorService } from "./skill-validator.service.js";
-import type { OrganizationTextSkillPackage } from "@orbit/runtime-contracts";
+import { isPortableSkillTextPath, organizationSkillPackageLimits as limits, type OrganizationTextSkillPackage } from "@orbit/runtime-contracts";
 
 /** 安全错误只暴露固定描述，不回显上传正文或服务器路径。 */
 export class OrganizationSkillError extends Error {
@@ -12,18 +12,17 @@ export function validateOrganizationSkillPackage(value: unknown) {
   const invalid = () => { throw new OrganizationSkillError(400, "SKILL_PACKAGE_INVALID", "只允许路径规范、大小受限且无权限声明的说明型文本包。"); };
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key) => key !== "files")) return invalid();
   const raw = (value as { files?: unknown }).files;
-  if (!Array.isArray(raw) || raw.length < 2 || raw.length > 32) return invalid();
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > limits.files) return invalid();
   const files: OrganizationTextSkillPackage["files"] = []; const paths = new Set<string>(); let bytes = 0;
   for (const entry of raw) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry) || Object.keys(entry).some((key) => key !== "path" && key !== "content")) return invalid();
     const { path, content } = entry;
     // 仅 ASCII 规范相对路径，禁止路径别名、隐藏文件、Windows 路径以及 Unicode/大小写碰撞。
-    if (typeof path !== "string" || path.length > 160 || !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.(?:md|txt|json)$/.test(path)
-      || path.startsWith("scripts/") || paths.has(path.toLowerCase()) || typeof content !== "string"
+    if (typeof path !== "string" || !isPortableSkillTextPath(path) || paths.has(path.toLowerCase()) || typeof content !== "string"
       || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(content)
-      || Buffer.from(content).toString("utf8") !== content || Buffer.byteLength(content) > 8192) return invalid();
+      || Buffer.from(content).toString("utf8") !== content || Buffer.byteLength(content) > limits.fileBytes) return invalid();
     paths.add(path.toLowerCase()); bytes += Buffer.byteLength(path) + Buffer.byteLength(content);
-    if (bytes > 16_384) return invalid();
+    if (bytes > limits.textBytes) return invalid();
     files.push({ path, content });
   }
   for (const path of paths) {
@@ -44,7 +43,7 @@ export function validateOrganizationSkillPackage(value: unknown) {
       || !Array.isArray((data as { permissions?: unknown }).permissions) || (data as { permissions: unknown[] }).permissions.length) return invalid();
   }
   const canonical = JSON.stringify({ files: files.sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0) });
-  if (Buffer.byteLength(canonical) > 65_536) return invalid();
+  if (Buffer.byteLength(canonical) > limits.jsonBytes) return invalid();
   return { package: JSON.parse(canonical) as OrganizationTextSkillPackage, manifest: validated.package.manifest,
     canonical, bytes: Buffer.byteLength(canonical), hash: createHash("sha256").update(canonical).digest("hex") };
 }

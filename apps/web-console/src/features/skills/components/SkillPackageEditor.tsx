@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../components/beui/components/motion/button/base";
 import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
 import { getErrorMessage, UserInputError } from "../../../lib/errors/error-factory";
+import { organizationSkillPackageLimits as limits } from "@orbit/runtime-contracts";
 import type { SkillPackageInput } from "../../../api/types";
 import type { readSkillZip } from "../skill-zip";
 
 /** Prepare a new local text skill or preview a portable archive before saving. */
-export function LocalSkillEditor({ mode, onSave, onClose }: {
-  mode: "create" | "import"; onSave: (input: SkillPackageInput) => Promise<void>; onClose: () => void;
+export function SkillPackageEditor({ mode, submitLabel, organization = false, onSave, onClose }: {
+  mode: "create" | "import"; submitLabel: string; organization?: boolean; onSave: (input: SkillPackageInput, signal: AbortSignal) => Promise<void>; onClose: () => void;
 }) {
   const [id, setId] = useState("");
   const [name, setName] = useState("");
@@ -19,7 +20,8 @@ export function LocalSkillEditor({ mode, onSave, onClose }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const generation = useRef(0);
-  useEffect(() => () => { generation.current++; }, []);
+  const submission = useRef<AbortController>();
+  useEffect(() => () => { generation.current++; submission.current?.abort(); }, []);
   const hasMetadata = imported?.files.some(file => file.path === "skill.json");
   async function preview(file: File) {
     const request = ++generation.current;
@@ -45,21 +47,37 @@ export function LocalSkillEditor({ mode, onSave, onClose }: {
     if (busy || mode === "import" && !imported) return;
     setError("");
     const request = ++generation.current;
+    const controller = new AbortController();
+    submission.current = controller;
     setBusy(true);
     try {
       const files = imported ? [...imported.files] : [{ path: "SKILL.md", content: `---\nname: ${id.trim()}\ndescription: ${JSON.stringify(description.trim())}\n---\n\n${body.trim()}\n` }];
       (await import("../skill-zip")).readSkillHeader(files.find(file => file.path === "SKILL.md")!.content);
       if (!hasMetadata) files.push({ path: "skill.json", content: JSON.stringify({ id: id.trim(), name: name.trim(), version: version.trim() }) });
       if (!imported && reference.trim()) files.push({ path: "references/notes.txt", content: reference.trim() });
-      await onSave({ files });
+      if (files.length > limits.files) throw new UserInputError(`技能包最多包含 ${limits.files} 个文件（含 skill.json）。`);
+      if (organization) {
+        const encoder = new TextEncoder();
+        let bytes = 0;
+        for (const file of files) {
+          const size = encoder.encode(file.content).length;
+          if (size > limits.fileBytes) throw new UserInputError(`${file.path} 超过组织单文件限制 8 KiB。`);
+          bytes += encoder.encode(file.path).length + size;
+        }
+        if (bytes > limits.textBytes || encoder.encode(JSON.stringify({ files })).length > limits.jsonBytes) {
+          throw new UserInputError("组织技能包最多包含 16 KiB 文本，JSON 体积上限为 64 KiB。");
+        }
+      }
+      if (controller.signal.aborted) return;
+      await onSave({ files }, controller.signal);
       if (request === generation.current) onClose();
     } catch (cause) { if (request === generation.current) setError(getErrorMessage(cause)); }
-    finally { if (request === generation.current) setBusy(false); }
+    finally { submission.current = undefined; if (request === generation.current) setBusy(false); }
   }
   return <form className="hub-upload-panel grid gap-3" aria-label={mode === "create" ? "新建 Skill" : "导入技能 ZIP"} aria-busy={busy}
     onSubmit={event => { event.preventDefault(); void save(); }}>
     <h2>{mode === "create" ? "新建 Skill" : "导入技能 ZIP"}</h2>
-    {mode === "import" ? <label className="grid gap-1">选择技能 ZIP<input type="file" accept=".zip,application/zip" onChange={event => {
+    {mode === "import" ? <label className="grid gap-1">选择技能 ZIP<input type="file" accept=".zip,application/zip" disabled={Boolean(submission.current)} onChange={event => {
       const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void preview(file);
     }} /></label> : null}
     {mode === "create" || imported ? <>
@@ -76,7 +94,7 @@ export function LocalSkillEditor({ mode, onSave, onClose }: {
           <label className="grid gap-1">参考文本（可选）<textarea className="input" rows={3} value={reference} disabled={busy} onChange={event => setReference(event.target.value)} /></label></>}
     </> : null}
     {error ? <p role="alert" className="agent-field-error">{error}</p> : null}
-    <div className="ag-actions"><Button type="submit" variant="primary" size="sm" disabled={busy || (mode === "import" && !imported)}>保存到本机</Button>
+    <div className="ag-actions"><Button type="submit" variant="primary" size="sm" disabled={busy || (mode === "import" && !imported)}>{submitLabel}</Button>
       <Button type="button" variant="ghost" size="sm" onClick={onClose}>关闭</Button></div>
   </form>;
 }

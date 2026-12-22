@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect } from "vitest";
+import { writeSkillZip } from "../../../web-console/src/features/skills/skill-zip.ts";
 import { organizationSkillFixture } from "./organization-skills-live.ts";
 
 /** 真浏览器连接同一 BFF、Keycloak、OpenBao、Agent 与隔离供应商；不拦截业务请求。 */
@@ -14,7 +15,7 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     await identity.setRoles("bob", ["publisher"]);
     const login = async username => {
       const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1360, height: 1100 } });
-      context.on("request", request => { if (request.url().startsWith(`${baseURL}/api/`)) apiRequests.push({ username, path: new URL(request.url()).pathname }); });
+      context.on("request", request => { if (request.url().startsWith(`${baseURL}/api/`)) apiRequests.push({ username, method: request.method(), path: new URL(request.url()).pathname }); });
       const page = await context.newPage(); page.setDefaultTimeout(15_000); page.on("pageerror", error => failures.push(error.message));
       await page.goto(`${baseURL}/studio`); await page.getByRole("link", { name: "登录", exact: true }).click();
       const credentials = identity.browserCredentials(username);
@@ -48,7 +49,26 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
       return (await uploaded.json()).data;
     };
     const marker = 'M4_BROWSER_FIXED_GUIDE <script>globalThis.__skillExecuted=true</script>';
-    const one = await upload("3.0.0", marker);
+    const uploadZip = async (page, buffer) => {
+      await page.getByRole("button", { name: "导入技能 ZIP", exact: true }).click();
+      const editor = page.getByRole("form", { name: "导入技能 ZIP" });
+      await editor.getByLabel("选择技能 ZIP").setInputFiles({ name: "browser-guide.zip", mimeType: "application/zip", buffer });
+      await editor.getByText("references/notes.txt", { exact: true }).click();
+      await editor.getByText("Use concise explanations.", { exact: true }).waitFor();
+      const [response] = await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === "/api/organization-skills" && response.request().method() === "POST"),
+        editor.getByRole("button", { name: "保存到组织" }).click(),
+      ]);
+      expect(response.status(), await response.text()).toBe(201);
+      await editor.waitFor({ state: "hidden" });
+      return (await response.json()).data;
+    };
+    const initialZip = await writeSkillZip("browser-guide", makePackage("3.0.0", marker).files);
+    const one = await uploadZip(alice.page, Buffer.from(await initialZip.arrayBuffer()));
+    const [zipDownload] = await Promise.all([alice.page.waitForEvent("download"), alice.page.getByRole("button", { name: "下载技能 ZIP", exact: true }).click()]);
+    expect(zipDownload.suggestedFilename()).toBe("browser-guide-3.0.0.zip");
+    const zip = await readFile(await zipDownload.path());
+    expect(await uploadZip(alice.page, zip)).toMatchObject({ reference: one.reference, packageSha256: one.packageSha256 });
     const exportSkill = async (page, filename) => {
       const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "下载技能包 JSON", exact: true }).click()]);
       expect(download.suggestedFilename()).toBe(filename);
@@ -85,13 +105,19 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     ]);
     expect(reclaimed.status()).toBe(410);
     await alice.page.getByRole("region", { name: "技能详情" }).getByRole("alert").getByText(/正文已回收/).waitFor();
-    await alice.page.getByRole("button", { name: "Agent 配置", exact: true }).click();
+    await alice.page.getByRole("button", { name: "刷新技能列表" }).click();
+    await alice.page.getByRole("button", { name: /Browser guide.*3.0.0/ }).click();
+    await alice.page.getByRole("button", { name: "用于 Agent", exact: true }).click();
+    const bindingPrompt = alice.page.getByRole("region", { name: "选择使用技能的 Agent" });
+    await bindingPrompt.getByText("Browser guide · 3.0.0", { exact: true }).waitFor();
+    expect(await alice.page.getByRole("button", { name: "保存 Agent 草稿" }).count()).toBe(0);
     await alice.page.getByRole("button", { name: "新建 Agent", exact: true }).click();
     await alice.page.getByLabel("Agent 名称", { exact: true }).fill("Browser fixed agent");
     await alice.page.getByLabel("Agent 职责", { exact: true }).fill("Use the fixed instruction-only guide.");
     await alice.page.getByRole("button", { name: "模型连接", exact: true }).click();
     await alice.page.getByRole("option", { name: /组织模型 · 修订/ }).click();
-    await alice.page.locator("label").filter({ hasText: "Browser guide · 3.0.0" }).getByRole("checkbox").click();
+    await alice.page.getByRole("button", { name: "加入 Browser guide · 3.0.0" }).click();
+    expect(apiRequests.filter(item => item.username === "alice" && item.method === "POST" && item.path === "/api/organization-agents")).toEqual([]);
     const save = alice.page.waitForResponse(response => new URL(response.url()).pathname === "/api/organization-agents" && response.request().method() === "POST");
     await alice.page.getByRole("button", { name: "保存 Agent 草稿" }).click();
     const saved = await save; expect(saved.status(), await saved.text()).toBe(201);

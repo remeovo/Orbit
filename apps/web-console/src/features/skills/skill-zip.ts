@@ -1,6 +1,6 @@
 import { BlobReader, BlobWriter, TextReader, ZipReader, ZipWriter, type FileEntry } from "@zip.js/zip.js";
 import { parseDocument } from "yaml";
-import type { OrganizationTextSkillPackage } from "@orbit/runtime-contracts";
+import { isPortableSkillTextPath, type OrganizationTextSkillPackage } from "@orbit/runtime-contracts";
 import { UserInputError } from "../../lib/errors/error-factory";
 
 export const SKILL_ZIP_LIMIT = 1024 * 1024;
@@ -20,11 +20,6 @@ export function readSkillHeader(content: string) {
     throw new UserInputError("SKILL.md 需要有效的 name 和 description。");
   }
   return { id, description: description.trim() };
-}
-
-function textPath(path: string) {
-  return path.length <= 160 && pathPattern.test(path) && !/^scripts(?:\/|$)/i.test(path)
-    && (/\.(md|txt|json)$/i.test(path) || /^(LICENSE|NOTICE)$/i.test(path));
 }
 
 /** Preview a single text skill at the ZIP root or inside one enclosing folder. */
@@ -60,7 +55,7 @@ export async function readSkillZip(blob: Blob) {
     let actualSize = 0;
     for (const entry of entries) {
       const path = entry.filename.slice(root.length);
-      if (!entry.filename.startsWith(root) || !textPath(path)) throw new UserInputError(`当前只支持说明型技能文本，无法导入 ${entry.filename}。`);
+      if (!entry.filename.startsWith(root) || !isPortableSkillTextPath(path)) throw new UserInputError(`当前只支持说明型技能文本，无法导入 ${entry.filename}。`);
       const segments = entry.filename.toLowerCase().split("/");
       while (segments.length > 1) {
         segments.pop();
@@ -92,7 +87,7 @@ export async function writeSkillZip(id: string, files: OrganizationTextSkillPack
   const writer = new ZipWriter(new BlobWriter("application/zip"), { useWebWorkers: false, level: 0 });
   try {
     for (const file of files) {
-      if (!textPath(file.path)) throw new UserInputError(`无法导出技能文件 ${file.path}。`);
+      if (!isPortableSkillTextPath(file.path)) throw new UserInputError(`无法导出技能文件 ${file.path}。`);
       await writer.add(`${id}/${file.path}`, new TextReader(file.content));
     }
   } catch (error) {

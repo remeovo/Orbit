@@ -100,10 +100,12 @@ describe.skipIf(!process.env.ORBIT_OPENBAO_FIXTURE_PATH)("真实 OpenBao KV v2 �
     const audit = JSON.stringify(database.database.prepare("select * from organization_audit_events").all());
     expect(audit).not.toContain(secret); expect(audit).not.toContain(firstToken); expect(audit).toContain("model.manage");
     const pathOnDisk = database.databasePath;
+    const storageHealth = database.health();
+    expect(storageHealth.migrationVersion).toBeGreaterThanOrEqual(25);
     await app.close();
     const reopened = new WorkflowDatabase({ workflowDatabasePath: pathOnDisk, requireTenantContext: true });
     try {
-      expect(reopened.health().migrationVersion).toBe(25);
+      expect(reopened.health().migrationVersion).toBe(storageHealth.migrationVersion);
       expect(reopened.database.prepare("select count(*) as count from organization_model_connections").get()).toEqual({ count: 2 });
       expect(reopened.database.prepare("pragma foreign_key_check").all()).toEqual([]);
       expect(JSON.stringify(reopened.database.prepare("select config_json from organization_model_revisions").all())).not.toContain(secret);
