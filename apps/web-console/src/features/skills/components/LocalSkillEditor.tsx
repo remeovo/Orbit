@@ -1,0 +1,82 @@
+import { useEffect, useRef, useState } from "react";
+import { Button } from "../../../components/beui/components/motion/button/base";
+import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
+import { getErrorMessage, UserInputError } from "../../../lib/errors/error-factory";
+import type { SkillPackageInput } from "../../../api/types";
+import type { readSkillZip } from "../skill-zip";
+
+/** Prepare a new local text skill or preview a portable archive before saving. */
+export function LocalSkillEditor({ mode, onSave, onClose }: {
+  mode: "create" | "import"; onSave: (input: SkillPackageInput) => Promise<void>; onClose: () => void;
+}) {
+  const [id, setId] = useState("");
+  const [name, setName] = useState("");
+  const [version, setVersion] = useState("1.0.0");
+  const [description, setDescription] = useState("");
+  const [body, setBody] = useState("");
+  const [reference, setReference] = useState("");
+  const [imported, setImported] = useState<Awaited<ReturnType<typeof readSkillZip>>>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const generation = useRef(0);
+  useEffect(() => () => { generation.current++; }, []);
+  const hasMetadata = imported?.files.some(file => file.path === "skill.json");
+  async function preview(file: File) {
+    const request = ++generation.current;
+    setBusy(true); setError(""); setImported(undefined);
+    try {
+      const pack = await (await import("../skill-zip")).readSkillZip(file);
+      const metadata = pack.files.find(item => item.path === "skill.json");
+      let display = pack.id, release = "1.0.0";
+      if (metadata) {
+        const candidate: unknown = JSON.parse(metadata.content);
+        if (!candidate || typeof candidate !== "object" || !("id" in candidate) || candidate.id !== pack.id
+          || !("name" in candidate) || typeof candidate.name !== "string" || !("version" in candidate) || typeof candidate.version !== "string") {
+          throw new UserInputError("skill.json 需要与 SKILL.md 匹配的 ID、显示名称和版本。");
+        }
+        display = candidate.name; release = candidate.version;
+      }
+      if (request === generation.current) { setId(pack.id); setName(display); setVersion(release); setImported(pack); }
+    } catch (cause) {
+      if (request === generation.current) setError(cause instanceof SyntaxError ? "skill.json 不是有效的 JSON。" : getErrorMessage(cause));
+    } finally { if (request === generation.current) setBusy(false); }
+  }
+  async function save() {
+    if (busy || mode === "import" && !imported) return;
+    setError("");
+    const request = ++generation.current;
+    setBusy(true);
+    try {
+      const files = imported ? [...imported.files] : [{ path: "SKILL.md", content: `---\nname: ${id.trim()}\ndescription: ${JSON.stringify(description.trim())}\n---\n\n${body.trim()}\n` }];
+      (await import("../skill-zip")).readSkillHeader(files.find(file => file.path === "SKILL.md")!.content);
+      if (!hasMetadata) files.push({ path: "skill.json", content: JSON.stringify({ id: id.trim(), name: name.trim(), version: version.trim() }) });
+      if (!imported && reference.trim()) files.push({ path: "references/notes.txt", content: reference.trim() });
+      await onSave({ files });
+      if (request === generation.current) onClose();
+    } catch (cause) { if (request === generation.current) setError(getErrorMessage(cause)); }
+    finally { if (request === generation.current) setBusy(false); }
+  }
+  return <form className="hub-upload-panel grid gap-3" aria-label={mode === "create" ? "新建 Skill" : "导入技能 ZIP"} aria-busy={busy}
+    onSubmit={event => { event.preventDefault(); void save(); }}>
+    <h2>{mode === "create" ? "新建 Skill" : "导入技能 ZIP"}</h2>
+    {mode === "import" ? <label className="grid gap-1">选择技能 ZIP<input type="file" accept=".zip,application/zip" onChange={event => {
+      const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void preview(file);
+    }} /></label> : null}
+    {mode === "create" || imported ? <>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <label className="grid gap-1">技能 ID<input className="input" required maxLength={64} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={id}
+          readOnly={!!imported} disabled={busy} onChange={event => setId(event.target.value)} placeholder="shipment-guide" /></label>
+        <label className="grid gap-1">显示名称<input className="input" required maxLength={80} value={name} readOnly={hasMetadata} disabled={busy} onChange={event => setName(event.target.value)} /></label>
+        <label className="grid gap-1">版本<input className="input" required maxLength={40} value={version} readOnly={hasMetadata} disabled={busy} onChange={event => setVersion(event.target.value)} /></label>
+      </div>
+      {imported ? <><p>{imported.description}</p><ul aria-label="技能包文件" className="grid gap-1">{imported.files.map(file =>
+        <li key={file.path}><WorkspaceDisclosure label={file.path}><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{file.content}</pre></WorkspaceDisclosure></li>)}</ul></>
+        : <><label className="grid gap-1">何时使用<input className="input" required maxLength={1024} value={description} disabled={busy} onChange={event => setDescription(event.target.value)} /></label>
+          <label className="grid gap-1">Skill 说明<textarea className="input" required rows={6} value={body} disabled={busy} onChange={event => setBody(event.target.value)} /></label>
+          <label className="grid gap-1">参考文本（可选）<textarea className="input" rows={3} value={reference} disabled={busy} onChange={event => setReference(event.target.value)} /></label></>}
+    </> : null}
+    {error ? <p role="alert" className="agent-field-error">{error}</p> : null}
+    <div className="ag-actions"><Button type="submit" variant="primary" size="sm" disabled={busy || (mode === "import" && !imported)}>保存到本机</Button>
+      <Button type="button" variant="ghost" size="sm" onClick={onClose}>关闭</Button></div>
+  </form>;
+}

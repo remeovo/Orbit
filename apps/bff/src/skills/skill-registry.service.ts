@@ -351,6 +351,11 @@ export class SkillRegistryService {
     });
   }
 
+  /** Retrieves a local custom version for portable export. */
+  readCustomPackage(skillId: string, version: string) {
+    return this.skillStore.readCustomPackage(skillId, version);
+  }
+
   /** Stores a custom package and returns its registry item. */
   async uploadCustomSkill(input: SkillPackageInput, localOnly = false): Promise<SkillRegistryItem | { errors: string[] }> {
     return this.withLifecycleLock("custom-upload", "upload", async () => {

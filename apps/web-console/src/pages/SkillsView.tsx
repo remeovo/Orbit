@@ -4,6 +4,9 @@ import { AnimatedBadge } from "../components/beui/components/motion/animated-bad
 import { Card, CardHeader, CardTitle, CardDescription, CardAction, CardContent, CardFooter } from "../components/beui/components/motion/card";
 import { Button } from "../components/beui/components/motion/button/base";
 import { WorkspaceSelect } from "../components/controls/WorkspaceSelect";
+import { fetchLocalSkillPackage } from "../api/skills";
+import { LocalSkillEditor } from "../features/skills/components/LocalSkillEditor";
+import { SkillZipDownload } from "../features/skills/components/SkillZipDownload";
 import { SkillPublishForm } from "../features/skills/components/SkillPublishForm";
 import { useState, useEffect } from "react";
 import {
@@ -97,13 +100,14 @@ export function SkillsView({
   uploadOpen: boolean;
   onUploadOpenChange: (open: boolean) => void;
   onSkillAction: (skill: SkillRegistryItem, version: string) => void;
-  onUploadPackage: (input: SkillPackageInput) => Promise<void>;
+  onUploadPackage: (input: SkillPackageInput, local?: boolean) => Promise<void>;
   onRefreshRegistry: () => void;
 }) {
   const [source, setSource] = useState<string>("all");
   const [status, setStatus] = useState<string>("all");
   const [maturity, setMaturity] = useState<string>("all");
   const [openDetailId, setOpenDetailId] = useState<string | null>(null);
+  const [localEditor, setLocalEditor] = useState<"create" | "import">();
   useEffect(() => { if (active && requestedSkillId) { setOpenDetailId(requestedSkillId); onConsumeSkill?.(); } }, [active, requestedSkillId]);
   // Per-skill chosen install version (keyed by skill id); falls back to displayVersion.
   const [installVersions, setInstallVersions] = useState<Record<string, string>>({});
@@ -186,13 +190,17 @@ export function SkillsView({
             {maturityItems.map(item => <option key={item.key} value={item.key}>{item.key === "all" ? "全部成熟度" : item.label} · {item.count}</option>)}
           </WorkspaceSelect> : null}
           <Button variant="ghost" size="icon" aria-label="刷新技能" title="刷新技能" disabled={registryRefreshing} onClick={onRefreshRegistry}><RefreshCw size={17} /></Button>
-          <Button type="button" className="btn btn-primary btn-sm" variant="primary" size="sm"
-            onClick={() => onUploadOpenChange(true)}>
+          <Button type="button" variant="primary" size="sm" onClick={() => { onUploadOpenChange(false); setLocalEditor("create"); }}>新建 Skill</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => { onUploadOpenChange(false); setLocalEditor("import"); }}>导入技能 ZIP</Button>
+          <Button type="button" variant="ghost" size="sm"
+            onClick={() => { setLocalEditor(undefined); onUploadOpenChange(true); }}>
             <Plus aria-hidden="true" /> 发布私有技能
           </Button>
         </div>
       </div>
       {registryRefreshing ? <p role="status" className="draft-sub">正在同步技能…</p> : null}
+      {active && !uploadOpen && localEditor ? <LocalSkillEditor key={localEditor} mode={localEditor}
+        onSave={pack => onUploadPackage(pack, true)} onClose={() => setLocalEditor(undefined)} /> : null}
       <div hidden={!uploadOpen}><SkillPublishForm onPublish={onUploadPackage} onClose={() => onUploadOpenChange(false)} /></div>
       {filtered.length === 0 ? (
         <div className="collection-empty">
@@ -254,6 +262,8 @@ export function SkillsView({
                 <dt>SHA-256</dt><dd>{detail.packageSha256 || "未提供"}</dd>
                 <dt>使用中的 Agent</dt><dd>{detailAgents.map(agent => agent.name).join("、") || "暂无绑定"}</dd>
               </dl>
+              {detail.sourceType === "custom" ? <SkillZipDownload key={`${detail.id}:${detail.version}`} id={detail.id} version={detail.version}
+                load={signal => fetchLocalSkillPackage(detail.id, detail.version, signal)} /> : null}
               <Card size="compact" className="orbit-drawer-card">
                 <CardHeader><CardTitle as="h3">最近审计</CardTitle></CardHeader>
                 <CardContent>{detailAudits.length ? <ul>{detailAudits.map(event => (

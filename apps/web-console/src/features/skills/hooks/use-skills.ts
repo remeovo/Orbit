@@ -1,3 +1,4 @@
+import { saveLocalSkillPackage } from "../../../api/skills";
 import { getErrorMessage } from "../../../lib/errors/error-factory";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -91,9 +92,10 @@ export function useSkills(setError: (error: string | null) => void) {
 
   async function handleUploadSkillPackage(
     input: SkillPackageInput,
+    local = false,
   ): Promise<void> {
     try {
-      const nextSkill = await uploadSkillPackage(input);
+      const nextSkill = await (local ? saveLocalSkillPackage(input) : uploadSkillPackage(input));
       setSkillRegistry((current) => {
         const exists = current.some((skill) => skill.id === nextSkill.id);
         return exists

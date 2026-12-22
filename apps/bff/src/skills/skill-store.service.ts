@@ -1,4 +1,4 @@
-import { writeSkillPackage } from "./skill-package-storage.js";
+import { readCustomSkillFiles, writeSkillPackage } from "./skill-package-storage.js";
 import { Injectable } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -130,6 +130,14 @@ export class SkillStoreService {
   /** Lists uploaded custom skill packages. */
   async listCustomPackages(): Promise<StoredSkillPackage[]> {
     return this.readVersionedPackages(join(this.skillDataRoot, "custom"), "custom");
+  }
+
+  /** Exposes the exact files of a saved custom version for export. */
+  async readCustomPackage(id: string, version: string) {
+    const files = await readCustomSkillFiles(this.skillDataRoot, id, version);
+    if (!files) return;
+    const validated = this.validator.validatePackage({ files });
+    if (validated.ok && validated.package.manifest.id === id && validated.package.manifest.version === version) return { files };
   }
 
   /** Reads the configured remote registry index. */
