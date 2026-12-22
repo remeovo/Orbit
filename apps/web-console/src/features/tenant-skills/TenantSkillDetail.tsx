@@ -51,6 +51,16 @@ export function TenantSkillDetail({ value, versions, session, onSessionInvalid, 
       } catch (reason) { if (!signal.aborted && reason instanceof ApiRequestError && reason.status === 409) { setConflict("技能状态已变化，已重新读取；请核对最新状态后再操作。"); onChanged(); } throw reason; }
     }, true);
   };
+  const download = () => void run(async signal => {
+    const pack = await skillApi(session, signal).content(value.reference);
+    if (signal.aborted) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(pack)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${value.skillId}-${value.version}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }, true);
   const canPublish = value.scope === "organization" && session.permissions.includes("skill.publish");
   const candidates = versions.filter(item => item.reference !== value.reference && item.skillId === value.skillId && item.scope === value.scope && item.state !== "reclaimed");
   const differences = content && comparison ? compareSkillFiles(comparison, content) : [];
@@ -76,7 +86,10 @@ export function TenantSkillDetail({ value, versions, session, onSessionInvalid, 
         {references.profiles.map(item => <p key={item.id}>草稿 {item.id} · 修订 {item.revision}</p>)}
         {references.versions.map(item => <p key={item.id}>Agent {item.agentProfileId} · 发布 v{item.version}</p>)}
       </WorkspaceDisclosure>}</> : <p role="status">正在读取引用…</p>}
-    <h3>文本预览</h3>
+    <div className="tenant-actions">
+      <h3>文本预览</h3>
+      {value.state !== "reclaimed" ? <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={download}>下载技能包 JSON</Button> : null}
+    </div>
     {value.state === "reclaimed" ? <p>正文已回收，版本身份与哈希保留。</p> : content ? content.files.map(file => <WorkspaceDisclosure label={<>{file.path}</>} key={file.path} defaultOpen={file.path === "SKILL.md"}><pre>{file.content}</pre></WorkspaceDisclosure>) : <p role="status">正在读取正文…</p>}
     {content && candidates.length ? <div><h3>版本对比</h3><label>对比基准<WorkspaceSelect aria-label="对比基准" value={compareTo} onValueChange={selectedValue => selectComparison(selectedValue)}>
       <option value="">选择已加载的同技能版本</option>{candidates.map(item => <option key={item.reference} value={item.reference}>{item.version} · {skillStateLabels[item.state]}</option>)}

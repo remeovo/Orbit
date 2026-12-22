@@ -84,7 +84,7 @@ WORKFLOW_DATA_ROOT=/absolute/path/to/workflows pnpm --filter agent-bff skills:pu
 
 `/studio` 在服务端显式启用 `skillAccess=restricted` 时显示「技能管理」与「Agent 配置」。组织页面使用现有 OIDC Cookie 和预期组织请求头；切换组织、退出或身份失效时卸载页面、取消待返回请求并清除内存状态。没有在浏览器持久化技能正文、模型密钥或试跑消息。
 
-技能页面支持公共/组织目录分页、JSON 文件上传预览、固定版本/哈希/状态、引用计数、文本文件比较和生命周期操作。预览使用 React 纯文本节点，不渲染包内 HTML，不自动访问 URL。版本比较从用户选中的同技能基准指向当前版本，显示新增/删除/修改文件及前后正文；对比候选来自当前已加载列表，可继续分页。前端只预检 JSON 形状和 64 KiB 上限，服务端完整执行路径、UTF-8、32 文件、8 KiB 单文件、16 KiB 合计、权限与配额检查。
+技能页面支持公共/组织目录分页、JSON 文件上传预览、固定版本/哈希/状态、引用计数、文本文件比较和生命周期操作。 有读取权限的成员可从技能详情下载该固定版本的 JSON 包，以现有上传入口预览或导入。下载时重新校验读取权限，已回收的版本只显示元数据。预览使用 React 纯文本节点，不渲染包内 HTML，不自动访问 URL。版本比较从用户选中的同技能基准指向当前版本，显示新增/删除/修改文件及前后正文；对比候选来自当前已加载列表，可继续分页。前端只预检 JSON 形状和 64 KiB 上限，服务端完整执行路径、UTF-8、32 文件、8 KiB 单文件、16 KiB 合计、权限与配额检查。
 
 上传者、发布者分别按现有角色显示按钮。发布固定 SHA-256，生命周期提交 expectedRevision；409 不自动重放，刷新真实状态后由用户核对。撤回与回收要求确认，带引用或引用尚未读取时禁用回收。公共版本在组织页面只读，即使组织 admin 也没有公共修改按钮或 HTTP 写入授权。
 
@@ -121,6 +121,8 @@ pnpm --workspace-concurrency=1 -r test --maxWorkers=2 --minWorkers=1
 pnpm test:skills:saas
 # 先 pnpm build，再运行同一真实服务链路和 Chrome 页面验收。
 ORBIT_BROWSER_EXECUTABLE='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' pnpm test:skills:browser
+# 只运行技能浏览器用例，仍启动真实 Keycloak、OpenBao 和 Runtime。
+ORBIT_SKILL_BROWSER_ONLY=1 pnpm test:skills:browser
 pnpm check:structure
 pnpm check:workflow-boundaries
 git diff --check
