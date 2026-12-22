@@ -96,6 +96,8 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     expect(createdResponse.status()).toBe(201);
     const spaceURL = `${baseURL}${path}/${(await createdResponse.json()).data.id}`;
     await admin.page.getByRole("heading", { name, exact: true }).waitFor();
+    const adminFiles = admin.page.getByRole("region", { name: "空间文件", exact: true });
+    await adminFiles.getByText("空间暂无可下载的文件。", { exact: true }).waitFor();
     expect((await other.page.request.get(spaceURL)).status()).toBe(404);
     expect(await member.page.getByRole("button", { name: "创建空间" }).count()).toBe(0);
     expect((await member.page.request.get(spaceURL)).status()).toBe(404);
@@ -281,6 +283,24 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     expect((await restoredRun.json()).data).toMatchObject({ status: "succeeded", spaceWorkflow: { artifact: { name: "monthly-report.csv", workflowRunId: runId } } });
     expect((await other.page.request.get(runURL(runId))).status()).toBe(404);
 
+    const memberFiles = member.page.getByRole("region", { name: "空间文件", exact: true });
+    await memberFiles.getByRole("button", { name: "刷新文件", exact: true }).click();
+    const fileSearch = memberFiles.getByRole("searchbox", { name: "搜索文件名", exact: true });
+    await fileSearch.fill("  MISSING ");
+    await memberFiles.getByText("没有匹配的文件。", { exact: true }).waitFor();
+    await fileSearch.fill(" SALES ");
+    const salesRow = memberFiles.getByRole("listitem").filter({ hasText: "sales.csv" });
+    await salesRow.getByText(/上传文件/).waitFor();
+    expect(await memberFiles.getByRole("listitem").count()).toBe(1);
+    await fileSearch.fill("monthly-report");
+    const reportRow = memberFiles.getByRole("listitem").filter({ hasText: "monthly-report.csv" });
+    await reportRow.getByText(/Workflow 产物/).waitFor();
+    expect(await memberFiles.getByRole("listitem").count()).toBe(1);
+    const reportLink = reportRow.getByRole("link", { name: "下载 monthly-report.csv", exact: true });
+    const [memberReport] = await Promise.all([member.page.waitForEvent("download"), reportLink.click()]);
+    expect(await readFile((await memberReport.path())!, "utf8")).toBe(csv);
+    expect(await other.page.getByRole("region", { name: "空间文件", exact: true }).count()).toBe(0);
+
     const beforeReuse = await admin.page.request.get(first.messageURL.replace(/\/messages$/, ""));
     const revision = (await beforeReuse.json()).data.revision;
     await rail.getByRole("button", { name: "沿用本次输入", exact: true }).click();
@@ -333,6 +353,10 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     await memberRow.getByText(/查看者/).waitFor();
     await member.page.getByRole("button", { name: "刷新详情" }).click();
     await member.page.getByText("你的空间角色为查看者。", { exact: true }).waitFor();
+    const reportPath = await reportLink.getAttribute("href");
+    const viewerReport = await member.page.request.get(`${baseURL}${reportPath}`);
+    expect(viewerReport.status()).toBe(200);
+    expect(await viewerReport.text()).toBe(csv);
 
     await admin.page.getByRole("button", { name: "当前组织", exact: true }).click();
     await admin.page.getByRole("option", { name: "beta", exact: true }).click();
@@ -344,8 +368,13 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     await admin.page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "组织空间", exact: true }).click();
     await memberRow.getByRole("button", { name: "移除" }).click();
     await memberRow.waitFor({ state: "hidden" });
+    await memberFiles.getByRole("button", { name: "刷新文件", exact: true }).click();
+    await memberFiles.getByRole("alert").waitFor();
+    expect(await memberFiles.getByRole("link").count()).toBe(0);
+    expect((await member.page.request.get(`${baseURL}${reportPath}`)).status()).toBe(404);
     await member.page.getByRole("button", { name: "刷新详情" }).click();
     await member.page.getByRole("heading", { name: "暂无可访问的组织空间" }).waitFor();
+    expect(await memberFiles.count()).toBe(0);
     expect((await member.page.request.get(spaceURL)).status()).toBe(404);
 
     await admin.page.getByLabel("成员账号 ID").fill(member.subject);
