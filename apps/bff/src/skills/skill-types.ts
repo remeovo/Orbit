@@ -70,6 +70,7 @@ export type SkillRegistryItem = SkillManifest & {
   availableVersion: string;
   previousInstalledVersion: string;
   validationErrors: string[];
+  versions?: string[];
 };
 
 /** Registry publisher identity displayed by Skill Hub. */

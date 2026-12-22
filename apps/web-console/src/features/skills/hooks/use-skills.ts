@@ -75,9 +75,9 @@ export function useSkills(setError: (error: string | null) => void) {
           ? await downloadSkill(skill.id)
           : skill.status === "updateAvailable"
             ? await updateSkill(skill.id)
-            : skill.installed
+            : skill.installed && (skill.sourceType !== "custom" || !version || version === skill.installedVersion)
               ? await uninstallSkill(skill.id)
-              : await installSkill(skill.id, version);
+              : await installSkill(skill.id, version, skill.sourceType === "custom" ? "custom" : undefined);
       setSkillRegistry((current) =>
         current.map((item) => (item.id === skill.id ? nextSkill : item)),
       );

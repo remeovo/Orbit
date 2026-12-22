@@ -67,7 +67,8 @@ function registryItemFromPackage(
 ): SkillRegistryItem {
   const installedRecord = installedById.get(skillPackage.manifest.id);
   const previousRecord = previousById.get(skillPackage.manifest.id);
-  const installed = Boolean(installedRecord && (!installedRecord.version || installedRecord.version === skillPackage.manifest.version));
+  const installed = Boolean(installedRecord && (!installedRecord.version ||
+    installedRecord.version === skillPackage.manifest.version && installedRecord.sourceType === skillPackage.sourceType));
   return {
     ...skillPackage.manifest,
     sourceType: skillPackage.sourceType,
@@ -121,17 +122,15 @@ function latestPackage(packages: StoredSkillPackage[]): StoredSkillPackage {
   return [...packages].sort((left, right) => compareVersion(right.manifest.version, left.manifest.version))[0] as StoredSkillPackage;
 }
 
-function visibleLocalPackages(packages: StoredSkillPackage[], installedById: Map<string, SkillInstallationRecord>): StoredSkillPackage[] {
+function visibleLocalPackages(packages: StoredSkillPackage[], installedById: Map<string, SkillInstallationRecord>) {
   const grouped = new Map<string, StoredSkillPackage[]>();
   for (const skillPackage of packages) {
     grouped.set(skillPackage.manifest.id, [...(grouped.get(skillPackage.manifest.id) ?? []), skillPackage]);
   }
   return [...grouped.entries()].map(([skillId, versions]) => {
     const installed = installedById.get(skillId);
-    if (installed?.version) {
-      return versions.find((item) => item.manifest.version === installed.version) ?? latestPackage(versions);
-    }
-    return latestPackage(versions);
+    const current = (installed?.version && versions.find(item => item.manifest.version === installed.version && item.sourceType === installed.sourceType)) || latestPackage(versions);
+    return { current, versions };
   });
 }
 
@@ -266,16 +265,13 @@ export class SkillRegistryService {
     const installedById = new Map(state.installedSkills.map((record) => [record.skillId, record]));
     const previousById = new Map(state.previousInstalledSkills.map((record) => [record.skillId, record]));
     const localPackages = visibleLocalPackages([...builtin, ...downloaded, ...custom], installedById);
-    const localItems = localPackages.map((skillPackage) =>
-      registryItemFromPackage(
-        skillPackage,
-        installedById,
-        previousById,
-        state.downloadedSkillIds.includes(skillPackage.manifest.id) || skillPackage.sourceType !== "remote"
-          ? "downloaded"
-          : "available",
-      ),
-    );
+    const localItems = localPackages.map(({ current, versions }) => {
+      const item = registryItemFromPackage(current, installedById, previousById,
+        state.downloadedSkillIds.includes(current.manifest.id) || current.sourceType !== "remote" ? "downloaded" : "available");
+      if (current.sourceType === "custom") item.versions = versions.filter(pack => pack.sourceType === "custom")
+        .map(pack => pack.manifest.version).sort((left, right) => compareVersion(right, left));
+      return item;
+    });
     const localById = new Map(localItems.map((item) => [item.id, item]));
     const remoteItems = remoteRegistry.skills
       .filter((entry) => !localById.has(entry.id))
@@ -367,13 +363,17 @@ export class SkillRegistryService {
         await this.syncRemoteRegistry();
       }
       const skill = await this.findSkill(result.skillPackage.manifest.id);
-      return skill ? this.audit("upload", skill) : { errors: ["uploaded skill was not found after storing"] };
+      if (!skill) return { errors: ["uploaded skill was not found after storing"] };
+      const { version, name } = result.skillPackage.manifest;
+      await this.installer.appendAuditEvent("upload", { ...skill, name, version,
+        status: skill.version === version ? skill.status : "downloaded" });
+      return skill;
     });
   }
 
   /** Marks a downloaded, builtin, or custom skill as installed. */
-  async installSkill(skillId: string, version?: string): Promise<SkillRegistryItem | null> {
-    return this.withLifecycleLock(skillId, "install", () => this.installSkillWithAudit(skillId, version, "install"));
+  async installSkill(skillId: string, version?: string, sourceType?: SkillSourceType): Promise<SkillRegistryItem | null> {
+    return this.withLifecycleLock(skillId, "install", () => this.installSkillWithAudit(skillId, version, "install", sourceType));
   }
 
   /** Downloads and installs the newest remote version newer than the current installed version. */
@@ -396,7 +396,7 @@ export class SkillRegistryService {
       if (!downloaded.ok) {
         return null;
       }
-      return this.installSkillWithAudit(skillId, target.version, "update");
+      return this.installSkillWithAudit(skillId, target.version, "update", "remote");
     });
   }
 
@@ -418,8 +418,8 @@ export class SkillRegistryService {
     });
   }
 
-  private async installSkillWithAudit(skillId: string, version: string | undefined, action: SkillAuditAction): Promise<SkillRegistryItem | null> {
-    const localSkills = await this.listLocalSkillItems();
+  private async installSkillWithAudit(skillId: string, version: string | undefined, action: SkillAuditAction, sourceType?: SkillSourceType): Promise<SkillRegistryItem | null> {
+    const localSkills = (await this.listLocalSkillItems()).filter(item => !sourceType || item.sourceType === sourceType);
     const installed = await this.installer.installSkill(skillId, localSkills, version);
     const skill = installed ? await this.findSkill(skillId) : null;
     return skill ? this.audit(action, skill) : null;

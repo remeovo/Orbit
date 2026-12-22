@@ -36,7 +36,9 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     alice = await login("alice"); await enterSkills(alice.page);
     const makePackage = (version, marker) => {
       const pkg = organizationSkillFixture(version, marker);
-      pkg.files.find(file => file.path === "SKILL.md").content = pkg.files.find(file => file.path === "SKILL.md").content.replace("name: writing-guide", "name: browser-guide");
+      const definition = pkg.files.find(file => file.path === "SKILL.md");
+      definition.content = `\uFEFF${definition.content.replace("name: writing-guide", "name: browser-guide")
+        .replace("description: Organization writing guide", "description: >-\n  Organization writing\n  guide").replaceAll("\n", "\r\n")}`;
       pkg.files.find(file => file.path === "skill.json").content = JSON.stringify({ id: "browser-guide", name: "Browser guide", version });
       return pkg;
     };
@@ -54,6 +56,7 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
       await page.getByRole("button", { name: "导入技能 ZIP", exact: true }).click();
       const editor = page.getByRole("form", { name: "导入技能 ZIP" });
       await editor.getByLabel("选择技能 ZIP").setInputFiles({ name: "browser-guide.zip", mimeType: "application/zip", buffer });
+      await editor.getByText("Organization writing guide", { exact: true }).waitFor();
       await editor.getByText("references/notes.txt", { exact: true }).click();
       await editor.getByText("Use concise explanations.", { exact: true }).waitFor();
       const [response] = await Promise.all([

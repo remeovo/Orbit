@@ -54,17 +54,22 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, so
     submission.current = controller;
     setBusy(true);
     try {
+      const { readSkillHeader, validateSkillZipText } = await import("../skill-zip");
       const files = source ? [...draftFiles] : imported ? [...imported.files] : [{ path: "SKILL.md", content: `---\nname: ${id.trim()}\ndescription: ${JSON.stringify(description.trim())}\n---\n\n${body.trim()}\n` }];
       if (source) {
         if (version.trim() === source.version.version) throw new UserInputError("请输入与来源不同的版本号。");
         const metadata = files.findIndex(file => file.path === "skill.json");
         files[metadata] = { path: "skill.json", content: JSON.stringify({ ...JSON.parse(files[metadata].content), id, name: name.trim(), version: version.trim() }) };
       } else {
-        (await import("../skill-zip")).readSkillHeader(files.find(file => file.path === "SKILL.md")!.content);
         if (!hasMetadata) files.push({ path: "skill.json", content: JSON.stringify({ id: id.trim(), name: name.trim(), version: version.trim() }) });
         if (!imported && reference.trim()) files.push({ path: "references/notes.txt", content: reference.trim() });
       }
-      if (files.length > limits.files) throw new UserInputError(`技能包最多包含 ${limits.files} 个文件（含 skill.json）。`);
+      const definition = files.find(file => file.path === "SKILL.md");
+      if (!definition) throw new UserInputError("技能包缺少 SKILL.md。");
+      if (!source || source.files.find(file => file.path === "SKILL.md")?.content !== definition.content) {
+        if (readSkillHeader(definition.content).id !== id.trim()) throw new UserInputError("SKILL.md 的 name 必须与技能 ID 一致。");
+      }
+      validateSkillZipText(files);
       if (organization) {
         const encoder = new TextEncoder();
         let bytes = 0;

@@ -9,6 +9,7 @@ import { createBffHttpServer } from "../../src/server.js";
 import { createStaticWebFixture } from "../helpers/static-web-fixture.mjs";
 import { cleanupFixture, listenHttp, startAgentProcess, stopAgent } from "../helpers/workflow-http-fixture.js";
 import { startModelProvider } from "../../../agent-cli/test/fixtures/model-provider.js";
+import { readSkillZip } from "../../../web-console/src/features/skills/skill-zip.js";
 
 const close = (server: Server) => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); });
 const enabled = process.env.ORBIT_LOCAL_SKILL_BROWSER_SMOKE === "1";
@@ -104,11 +105,44 @@ it.skipIf(!enabled)("Chrome：创建、安装、试跑和重新导入本机 Skil
     await drawer.getByRole("button", { name: "关闭技能详情", exact: true }).first().click();
     await page.getByRole("button", { name: "导入技能 ZIP", exact: true }).click();
     const form = page.getByRole("form", { name: "导入技能 ZIP", exact: true });
+    await form.getByLabel("选择技能 ZIP").setInputFiles({ name: "invalid.zip", mimeType: "application/zip", buffer: Buffer.from("invalid ZIP") });
+    await form.getByRole("alert").getByText(/无法读取技能 ZIP/).waitFor();
+    expect(await form.getByRole("button", { name: "保存到本机", exact: true }).isDisabled()).toBe(true);
     await form.getByLabel("选择技能 ZIP").setInputFiles({ name: download.suggestedFilename(), mimeType: "application/zip", buffer: zip });
     await form.getByText("references/notes.txt", { exact: true }).click();
     await form.getByText("订单：order", { exact: true }).waitFor();
     await form.getByRole("button", { name: "保存到本机", exact: true }).click();
     await form.waitFor({ state: "hidden" });
     expect(await page.getByRole("button", { name: "出货术语", exact: true }).count()).toBe(1);
+    await page.getByRole("button", { name: "新建 Skill", exact: true }).click();
+    await create.getByLabel("技能 ID").fill("shipment-guide");
+    await create.getByLabel("显示名称").fill("出货术语");
+    await create.getByLabel("版本", { exact: true }).fill("2.0.0");
+    await create.getByLabel("何时使用").fill('需要保留 "shipment" 时使用');
+    await create.getByLabel("Skill 说明").fill("Use dispatch for 出货");
+    await create.getByRole("button", { name: "保存到本机", exact: true }).click();
+    await create.waitFor({ state: "hidden" });
+    await card.getByText("已安装", { exact: true }).waitFor();
+    const catalog = await (await page.request.get(`${origin}/api/skills`)).json();
+    expect(catalog.skills.find((item: { id: string }) => item.id === "shipment-guide")).toMatchObject({ installedVersion: "1.0.0", versions: ["2.0.0", "1.0.0"] });
+    const audit = await (await page.request.get(`${origin}/api/skills/audit`)).json();
+    expect(audit.events[0]).toMatchObject({ action: "upload", skillId: "shipment-guide", version: "2.0.0" });
+    await card.getByRole("button", { name: "出货术语 安装版本", exact: true }).click();
+    await page.getByRole("option", { name: "v2.0.0", exact: true }).click();
+    const [upgraded] = await Promise.all([
+      page.waitForResponse(response => response.url() === `${origin}/api/skills/shipment-guide/install` && response.request().method() === "POST"),
+      card.getByRole("button", { name: "切换到 2.0.0", exact: true }).click(),
+    ]);
+    expect(upgraded.status(), await upgraded.text()).toBe(200);
+    expect((await upgraded.json()).skill.installedVersion).toBe("2.0.0");
+    const agents = await (await page.request.get(`${origin}/api/agents`)).json();
+    expect(agents.agents.find((item: { id: string }) => item.id === profile.id).skills).toMatchObject([{ version: "1.0.0" }]);
+    await card.getByRole("button", { name: "出货术语", exact: true }).click();
+    await drawer.getByRole("button", { name: "下载版本", exact: true }).click();
+    await page.getByRole("option", { name: "v1.0.0", exact: true }).click();
+    const [oldZip] = await Promise.all([page.waitForEvent("download"), drawer.getByRole("button", { name: "下载技能 ZIP", exact: true }).click()]);
+    expect(oldZip.suggestedFilename()).toBe("shipment-guide-1.0.0.zip");
+    const downloadedVersion = await readSkillZip(new Blob([new Uint8Array(await readFile((await oldZip.path())!))]));
+    expect(downloadedVersion.files.find(file => file.path === "SKILL.md")?.content).toContain("Use shipment for 出货");
   } finally { await cleanupFixture(cleanup); }
 }, 75_000);

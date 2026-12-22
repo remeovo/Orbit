@@ -107,13 +107,15 @@ export function SkillsView({
   const [status, setStatus] = useState<string>("all");
   const [maturity, setMaturity] = useState<string>("all");
   const [openDetailId, setOpenDetailId] = useState<string | null>(null);
+  const [downloadVersion, setDownloadVersion] = useState("");
   const [localEditor, setLocalEditor] = useState<"create" | "import">();
   useEffect(() => { if (active && requestedSkillId) { setOpenDetailId(requestedSkillId); onConsumeSkill?.(); } }, [active, requestedSkillId]);
   // Per-skill chosen install version (keyed by skill id); falls back to displayVersion.
   const [installVersions, setInstallVersions] = useState<Record<string, string>>({});
 
   function installVersionFor(skill: SkillRegistryItem): string {
-    return installVersions[skill.id] ?? displayVersion(skill);
+    const requested = installVersions[skill.id];
+    return skill.versions.includes(requested) ? requested : displayVersion(skill);
   }
 
   const sources = Array.from(new Set(skills.map((s) => s.registrySource)));
@@ -128,7 +130,7 @@ export function SkillsView({
 
   const keyword = query.trim().toLowerCase();
   const filtered = skills.filter((skill) => {
-    const haystack = `${skill.name} ${skill.summary} ${skill.category} ${skill.tags.join(" ")}`.toLowerCase();
+    const haystack = `${skill.id} ${skill.name} ${skill.summary} ${skill.category} ${skill.tags.join(" ")}`.toLowerCase();
     if (keyword && !haystack.includes(keyword)) return false;
     if (source !== "all" && skill.registrySource !== source) return false;
     if (maturity !== "all" && skill.maturity !== maturity) return false;
@@ -168,6 +170,8 @@ export function SkillsView({
   ];
 
   const detail = skills.find(skill => skill.id === openDetailId);
+  const exportVersion = detail?.versions.includes(downloadVersion) ? downloadVersion : detail?.version;
+  useEffect(() => setDownloadVersion(""), [openDetailId]);
   const detailAgents = detail ? agents.filter(agent => agent.skills.some(binding => binding.skillId === detail.id)) : [];
   const detailAudits = detail ? auditEvents.filter(event => event.skillId === detail.id).slice(0, 3) : [];
 
@@ -213,6 +217,7 @@ export function SkillsView({
           {filtered.map(skill => {
             const Icon = skillIcon(skill.category);
             const version = installVersionFor(skill);
+            const switchVersion = skill.sourceType === "custom" && skill.installed && version !== skill.installedVersion;
             return (
               <Card size="compact" key={skill.id} className="orbit-resource-card">
                 <CardHeader>
@@ -227,7 +232,7 @@ export function SkillsView({
                 <CardContent className="orbit-resource-description">{skill.summary || skill.description}</CardContent>
                 <CardFooter className="orbit-resource-footer">
                   <span>{compactNumber(skill.downloads)} 下载{skill.rating === null ? "" : ` · ★ ${skill.rating.toFixed(1)}`}</span>
-                  {!skill.installed && skill.versions.length ? (
+                  {skill.versions.length > 0 && (!skill.installed || skill.sourceType === "custom" && skill.versions.length > 1) ? (
                     <WorkspaceSelect aria-label={`${skill.name} 安装版本`} value={version}
                       onValueChange={next => setInstallVersions(current => ({ ...current, [skill.id]: next }))}>
                       {skill.versions.map(item => <option key={item} value={item}>v{item}</option>)}
@@ -235,7 +240,7 @@ export function SkillsView({
                   ) : null}
                   <Button variant={skill.status === "updateAvailable" ? "primary" : "outline"} size="sm"
                     onClick={() => onSkillAction(skill, version)}>
-                    {skill.status === "updateAvailable" ? <><Download size={15} />升级到 {version}</> : skillActionLabel(skill).label}
+                    {skill.status === "updateAvailable" ? <><Download size={15} />升级到 {skill.availableVersion}</> : switchVersion ? `切换到 ${version}` : skillActionLabel(skill).label}
                   </Button>
                 </CardFooter>
               </Card>
@@ -262,8 +267,13 @@ export function SkillsView({
                 <dt>SHA-256</dt><dd>{detail.packageSha256 || "未提供"}</dd>
                 <dt>使用中的 Agent</dt><dd>{detailAgents.map(agent => agent.name).join("、") || "暂无绑定"}</dd>
               </dl>
-              {detail.sourceType === "custom" ? <SkillZipDownload key={`${detail.id}:${detail.version}`} id={detail.id} version={detail.version}
-                load={signal => fetchLocalSkillPackage(detail.id, detail.version, signal)} /> : null}
+              {detail.sourceType === "custom" && exportVersion ? <div className="ag-actions">
+                {detail.versions.length > 1 ? <WorkspaceSelect aria-label="下载版本" value={exportVersion} onValueChange={setDownloadVersion}>
+                  {detail.versions.map(version => <option key={version} value={version}>v{version}</option>)}
+                </WorkspaceSelect> : null}
+                <SkillZipDownload key={`${detail.id}:${exportVersion}`} id={detail.id} version={exportVersion}
+                  load={signal => fetchLocalSkillPackage(detail.id, exportVersion, signal)} />
+              </div> : null}
               <Card size="compact" className="orbit-drawer-card">
                 <CardHeader><CardTitle as="h3">最近审计</CardTitle></CardHeader>
                 <CardContent>{detailAudits.length ? <ul>{detailAudits.map(event => (

@@ -120,7 +120,6 @@ export function normalizeSkillRegistryItem(value: unknown): SkillRegistryItem {
         ? record.versions
             .map((v) => cleanOptionalText(v, 40))
             .filter(Boolean)
-            .slice(0, 16)
         : [cleanText(record.version, "0.0.0")],
   };
 }
@@ -252,13 +251,14 @@ export async function fetchSkillHubReadiness(): Promise<SkillHubReadiness> {
 export async function installSkill(
   skillId: string,
   version?: string,
+  sourceType?: SkillSourceType,
 ): Promise<SkillRegistryItem> {
   const response = await requestJson<JsonObject>(
     `/api/skills/${encodeURIComponent(skillId)}/install`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ version }),
+      body: JSON.stringify({ version, sourceType }),
     },
   );
   return normalizeSkillRegistryItem(response.skill);

@@ -15,6 +15,16 @@ describe("技能包存储边界", () => {
     ] }).ok).toBe(false);
   });
 
+  it.each([
+    ["description: >-\n  Use consistent\n  shipping terms.", "Use consistent shipping terms."],
+    [String.raw`description: "Use \"shipment\"." # public description`, 'Use "shipment".'],
+  ])("读取标准 YAML 描述 %s", (header, description) => {
+    expect(validator.validatePackage({ files: [
+      { path: "SKILL.md", content: `\uFEFF---\r\nname: safe-skill\r\n${header.replaceAll("\n", "\r\n")}\r\n---\r\nInstructions.` },
+      { path: "skill.json", content: JSON.stringify({ id: "safe-skill", name: "Safe", version: "1.0.0" }) },
+    ] })).toMatchObject({ ok: true, package: { manifest: { id: "safe-skill", description } } });
+  });
+
   it("存储层独立拒绝越界 manifest，且不留下任何目录", async () => {
     const root = await mkdtemp(join(tmpdir(), "orbit-skill-boundary-"));
     try {

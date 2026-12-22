@@ -1,30 +1,28 @@
 import { BlobReader, BlobWriter, TextReader, ZipReader, ZipWriter, type FileEntry } from "@zip.js/zip.js";
-import { parseDocument } from "yaml";
+import { readSkillFrontmatter } from "@orbit/runtime-contracts/skill-frontmatter";
 import { isPortableSkillTextPath, type OrganizationTextSkillPackage } from "@orbit/runtime-contracts";
 import { UserInputError } from "../../lib/errors/error-factory";
 
-export const SKILL_ZIP_LIMIT = 1024 * 1024;
+const textLimit = 1024 * 1024;
+// Reserve space for entry names, ZIP headers and the central directory.
+const archiveLimit = textLimit + 64 * 1024;
 const fileLimit = 128 * 1024;
+const maxSkillIdLength = 80;
 const skillIdPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const pathPattern = /^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*(?:\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*)*$/;
 
 /** Read the standard Agent Skills metadata without interpreting skill instructions. */
 export function readSkillHeader(content: string) {
-  const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content)?.[1];
-  if (!header) throw new UserInputError("SKILL.md 需要包含 YAML 描述区。");
-  const document = parseDocument(header, { schema: "failsafe" });
-  const id = document.get("name");
-  const description = document.get("description");
-  if (document.errors.length || typeof id !== "string" || id.length > 64 || !skillIdPattern.test(id)
-    || typeof description !== "string" || !description.trim()) {
-    throw new UserInputError("SKILL.md 需要有效的 name 和 description。");
+  const metadata = readSkillFrontmatter(content);
+  if (!metadata || metadata.name.length > maxSkillIdLength || !skillIdPattern.test(metadata.name) || !metadata.description) {
+    throw new UserInputError("SKILL.md 需要包含有效的 YAML name 和 description。");
   }
-  return { id, description: description.trim() };
+  return { id: metadata.name, description: metadata.description };
 }
 
 /** Preview a single text skill at the ZIP root or inside one enclosing folder. */
 export async function readSkillZip(blob: Blob) {
-  if (blob.size > SKILL_ZIP_LIMIT) throw new UserInputError("技能 ZIP 不能超过 1 MiB。");
+  if (blob.size > archiveLimit) throw new UserInputError("技能 ZIP 不能超过 1088 KiB。");
   const reader = new ZipReader(new BlobReader(blob), { useWebWorkers: false });
   try {
     const entries: FileEntry[] = [];
@@ -33,7 +31,7 @@ export async function readSkillZip(blob: Blob) {
     for await (const entry of reader.getEntriesGenerator()) {
       const path = entry.directory ? entry.filename.replace(/\/$/, "") : entry.filename;
       const fileType = (entry.unixMode ?? 0) & 0o170000;
-      if (++count > 128 || path.length > 225 || !pathPattern.test(path) || entry.symlink || entry.encrypted
+      if (++count > 128 || path.length > maxSkillIdLength + 1 + 160 || !pathPattern.test(path) || entry.symlink || entry.encrypted
         || (fileType && fileType !== (entry.directory ? 0o040000 : 0o100000))) {
         throw new UserInputError("技能 ZIP 包含不支持的路径、文件类型或过多条目。");
       }
@@ -42,7 +40,7 @@ export async function readSkillZip(blob: Blob) {
       names.add(key);
       if (entry.directory) continue;
       declaredSize += entry.uncompressedSize;
-      if (entries.length >= 32 || entry.uncompressedSize > fileLimit || declaredSize > SKILL_ZIP_LIMIT) {
+      if (entries.length >= 32 || entry.uncompressedSize > fileLimit || declaredSize > textLimit) {
         throw new UserInputError("技能 ZIP 最多包含 32 个文件，单文件 128 KiB，正文合计 1 MiB。");
       }
       entries.push(entry);
@@ -67,7 +65,7 @@ export async function readSkillZip(blob: Blob) {
         write(chunk) {
           bytes += chunk.byteLength;
           actualSize += chunk.byteLength;
-          if (bytes > fileLimit || actualSize > SKILL_ZIP_LIMIT) throw new UserInputError("技能 ZIP 的正文超过大小限制。");
+          if (bytes > fileLimit || actualSize > textLimit) throw new UserInputError("技能 ZIP 的正文超过大小限制。");
           content += decoder.decode(chunk, { stream: true });
         },
         close() { content += decoder.decode(); },
@@ -83,7 +81,8 @@ export async function readSkillZip(blob: Blob) {
 
 /** Create a portable archive from the exact files of a fixed version. */
 export async function writeSkillZip(id: string, files: OrganizationTextSkillPackage["files"]) {
-  if (!skillIdPattern.test(id)) throw new UserInputError("技能包 ID 无效。");
+  if (id.length > maxSkillIdLength || !skillIdPattern.test(id)) throw new UserInputError("技能包 ID 无效。");
+  validateSkillZipText(files);
   const writer = new ZipWriter(new BlobWriter("application/zip"), { useWebWorkers: false, level: 0 });
   try {
     for (const file of files) {
@@ -95,4 +94,17 @@ export async function writeSkillZip(id: string, files: OrganizationTextSkillPack
     throw error;
   }
   return writer.close();
+}
+
+/** Check the limits shared by portable archive export and local authoring. */
+export function validateSkillZipText(files: OrganizationTextSkillPackage["files"]) {
+  if (files.length > 32) throw new UserInputError("技能包最多包含 32 个文件（含 skill.json）。");
+  const encoder = new TextEncoder();
+  let total = 0;
+  for (const file of files) {
+    const bytes = encoder.encode(file.content).length;
+    if (bytes > fileLimit) throw new UserInputError(`${file.path} 超过单文件限制 128 KiB。`);
+    total += bytes;
+  }
+  if (total > textLimit) throw new UserInputError("技能包正文合计不能超过 1 MiB。");
 }

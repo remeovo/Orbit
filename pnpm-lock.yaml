@@ -249,9 +249,6 @@ importers:
       tailwind-merge:
         specifier: ^3.7.3
         version: 3.7.3
-      yaml:
-        specifier: ^2.9.1
-        version: 2.9.1
     devDependencies:
       '@tailwindcss/oxide-darwin-arm64':
         specifier: 4.3.0
@@ -286,6 +283,9 @@ importers:
       '@orbit/workflow-core':
         specifier: workspace:*
         version: link:../workflow-core
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
     devDependencies:
       '@types/node':
         specifier: ^24.0.0

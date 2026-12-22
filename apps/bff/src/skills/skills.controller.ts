@@ -137,12 +137,14 @@ export class SkillsController {
   /** Installs one downloaded, builtin, or custom skill by id. */
   @Post(":skillId/install")
   async installSkill(@Param("skillId") skillId: string, @Body() body: unknown, @Res() res: ServerResponse): Promise<void> {
-    const version =
-      body && typeof body === "object" && !Array.isArray(body) && typeof (body as { version?: unknown }).version === "string"
-        ? (body as { version: string }).version
-        : undefined;
+    const input = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+    const version = typeof input.version === "string" ? input.version : undefined;
+    const { sourceType } = input;
+    if (sourceType !== undefined && sourceType !== "custom" && sourceType !== "builtin" && sourceType !== "remote") {
+      return writeJson(res, 400, errorPayload("SKILL_PACKAGE_INVALID", "unknown skill source"));
+    }
     try {
-      const skill = await this.skillRegistryService.installSkill(skillId, version);
+      const skill = await this.skillRegistryService.installSkill(skillId, version, sourceType);
       if (!skill) {
         const message = `skill ${skillId} was not found`;
         await this.skillRegistryService.auditFailure("install", skillId, "SKILL_NOT_FOUND", message);

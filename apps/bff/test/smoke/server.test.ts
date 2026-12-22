@@ -1454,6 +1454,27 @@ describe("bff server", () => {
     });
   });
 
+  it("installs and rolls back the selected source when a custom skill shares a bundled version", async () => {
+    const agent = await startMockAgent();
+    const skillsRoot = await mkdtemp(join(tmpdir(), "orbit-skill-sources-"));
+    tempDirs.push(skillsRoot);
+    const id = "same-version-guide";
+    await writeSkillManifest(skillsRoot, id, { id, name: "Bundled guide", version: "1.0.0" });
+    const baseUrl = await startBff(agent.baseUrl, { skillsRoot });
+    const post = (path: string, value: unknown) => requestJson(`${baseUrl}/api/skills/${path}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value),
+    });
+    await expect(post(`${id}/install`, { version: "1.0.0" })).resolves.toMatchObject({ status: 200, body: { skill: { sourceType: "builtin" } } });
+    await expect(post("local-packages", { files: [
+      { path: "SKILL.md", content: `---\nname: ${id}\ndescription: Custom guide\n---\nCustom text.` },
+      { path: "skill.json", content: JSON.stringify({ id, name: "Custom guide", version: "1.0.0" }) },
+    ] })).resolves.toMatchObject({ status: 201 });
+    await expect(post(`${id}/install`, { version: "1.0.0", sourceType: "custom" })).resolves.toMatchObject({
+      status: 200, body: { skill: { sourceType: "custom", name: "Custom guide", installed: true, versions: ["1.0.0"] } },
+    });
+    await expect(post(`${id}/rollback`, {})).resolves.toMatchObject({ status: 200, body: { skill: { sourceType: "builtin", installed: true } } });
+  });
+
   it("rejects remote skill packages when packageSha256 does not match", async () => {
     const agent = await startMockAgent();
     const tempDir = await mkdtemp(join(tmpdir(), "agent-bff-skillhub-hash-"));
