@@ -15,6 +15,8 @@ for (const protocol of ["openai-compatible", "openai", "anthropic", "google", "d
   const input: AgentBuilderTurnInput = { mode: "workflow", sessionId: randomUUID(), turnId: randomUUID(), modelId: "fixture/test-model", message: "输入英文，输出译文和审校，先串行。", history: [], plan: { name: "", description: "", systemPrompt: "", preferences: "", modelId: "fixture/test-model", skillIds: [] }, catalog: { models: [{ reference: "fixture/test-model", name: "QA" }], skills: [], agents: [] } };
   try {
     const first = await adapter.turn(input, () => {}, new AbortController().signal);
+    expect(JSON.stringify(provider.requests[0]!.body)).toMatch(/用户已指定的入参名称和来源.*inputBindings/);
+    expect(JSON.stringify(provider.requests[0]!.body)).toMatch(/merge\.result.*按分支 ID 索引.*succeeded.*output.*failed.*error/);
     expect(first.workflowDesign).toEqual(design); expect(first.operations[0]).toMatchObject({ tool: "update_workflow_design", status: "succeeded", call: { effect: "candidate" } });
     const second = await adapter.turn({ ...input, turnId: randomUUID(), workflowDesign: first.workflowDesign, history: [{ id: "u1", role: "user", content: input.message, at: 1 }, { id: "a1", role: "assistant", content: first.text, at: 2 }], message: "保持角色，只调整审校顺序" }, () => {}, new AbortController().signal);
     expect(second.workflowDesign?.roles).toEqual(first.workflowDesign?.roles); expect(provider.requests).toHaveLength(4);

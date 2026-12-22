@@ -50,6 +50,7 @@ export class AppModule {
       : undefined;
     const models = OrganizationModelConnectionsModule.register(database, options.modelCredentials);
     const builder = AgentBuilderModule.register([store, agents, skills, runtime, workflows, runs]);
+    const workspace = WorkspaceModule.register(store);
     return {
       module: AppModule,
       imports: [
@@ -61,7 +62,7 @@ export class AppModule {
         ...(!options.requireTenantContext || options.personalAccessEnabled || options.organizationSpaceMembership ? [spaces] : []),
         ...(organizationSpaces ? [organizationSpaces] : []),
         ...(!options.requireTenantContext ? [LocalSpaceConversationsModule.register(database, runtime)] : []),
-        WorkspaceModule.register(store),
+        workspace,
         SessionsModule.register(runtime),
         skills,
         workflows,
@@ -72,7 +73,7 @@ export class AppModule {
           ? [PersonalWorkbenchModule.register({ database, spaces, models, runtime, capture: options.organizationWorkbenchSession,
             organizationCsv: Boolean(options.organizationSpaceCsvEnabled),
             ...(organizationSpaces && options.organizationSpaceWorkflowsEnabled ? { workflows: [organizationSpaces, runs] } : {}) })] : []),
-        ...(!options.requireTenantContext ? [WorkbenchModule.register(database, runtime, agents, runs, builder, workflows, skills, store, spaces, options)] : []),
+        ...(!options.requireTenantContext ? [WorkbenchModule.register(database, runtime, agents, runs, builder, workflows, skills, store, spaces, workspace, options)] : []),
       ],
     };
   }

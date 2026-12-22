@@ -268,7 +268,8 @@ export function applyWorkflowRuntimeEventToSnapshot(
       },
     };
   }
-  if (event.type === "node.log") return run;
+  // 流式增量属于事件记录，不能作为节点、实例或子运行的结构化输出。
+  if (event.type === "node.log" || (event.type === "node.output" && event.delta !== undefined)) return run;
   if (event.type === "node.input") {
     const current = run.nodeRuns[event.nodeId] ?? { nodeId: event.nodeId, status: "pending" as const, attempt: 0 };
     const key = event.instanceId ? workflowNodeInstanceKey(event.nodeId, event.instanceId) : undefined;

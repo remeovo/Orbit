@@ -19,6 +19,11 @@ export const WORKBENCH_SKILL_TOOLS = {
   uninstall_skill: { description: "按用户明确要求卸载当前精确版本；仍有Agent卡片绑定时需先解除绑定，不删技能包。", effect: "write", schema: object({ skillId: text, version: text }, ["skillId", "version"]) },
 } as const;
 
+export const WORKBENCH_PROFILE_TOOLS = {
+  get_my_profile: { description: "读取当前本地工作台用户的昵称和简介。用户身份由服务端决定。", effect: "read", schema: object({}) },
+  update_my_display_name: { description: "用户明确要求修改自己的昵称时调用。先用 get_my_profile 读取最新昵称并作为 expectedDisplayName，displayName 是用户指定的新昵称，保留简介。", effect: "write", schema: object({ displayName: text, expectedDisplayName: text }, ["displayName", "expectedDisplayName"]) },
+} as const;
+
 export const WORKBENCH_MODEL_TOOLS = {
   list_models: { description: "查询可用模型的公开引用和名称，不含 API Key；不调用模型测试。", effect: "read", schema: object({}) },
   test_model_connection: { description: "用户明确要求才测试一个已配置模型连接，消耗少量模型额度；reference必须来自list_models，不读取或修改密钥。", effect: "write", schema: object({ reference: text }, ["reference"]) },
@@ -67,6 +72,7 @@ export const WORKBENCH_TOOLS = {
   ...WORKBENCH_FILE_TOOLS,
   ...WORKBENCH_SKILL_TOOLS,
   ...WORKBENCH_MODEL_TOOLS,
+  ...WORKBENCH_PROFILE_TOOLS,
   ...WORKBENCH_DESIGN_TASK_TOOLS,
   ...WORKBENCH_WORKFLOW_TOOLS,
   ...WORKBENCH_AGENT_TOOLS,
@@ -94,6 +100,11 @@ export function parseWorkbenchToolCall(value: unknown): WorkbenchToolCall {
   const fields = tool === "update_agent" ? args.patch as Record<string, unknown> : args;
   for (const [key, limit] of Object.entries({ name: 36, description: 140, systemPrompt: 1600, modelId: 200, agentId: 200, runId: 200, taskId: 200, workflowId: 200, workflowTaskId: 200, roleId: 40, agentTaskId: 200, versionId: 200, reference: 200, attachmentId: 200, skillId: 100, version: 80, message: 4000, search: 100, releaseNotes: 500 })) {
     for (const record of [args, fields]) if (record[key] !== undefined && (typeof record[key] !== "string" || (record[key] as string).length > limit || (key !== "description" && key !== "search" && key !== "releaseNotes" && !(record[key] as string).trim()))) throw new Error("产品调用文本无效。");
+  }
+  if (tool === "update_my_display_name") {
+    for (const name of [args.displayName as string, args.expectedDisplayName as string]) {
+      if (!name.trim() || name.trim().length > 24) throw new Error("昵称须为 1–24 个字符。");
+    }
   }
   if (tool === "design_workflow" && args.taskId !== undefined && args.workflowId !== undefined) throw new Error("继续流程任务不能更换目标工作流。");
   if (tool === "design_agent" && Boolean(args.workflowTaskId) !== Boolean(args.roleId)) throw new Error("流程角色来源需要同时提供 workflowTaskId 和 roleId。");

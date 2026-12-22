@@ -9,3 +9,8 @@ export class BuilderRuntimeError extends Error {
 export class BuilderSummaryReferenceError extends BuilderRuntimeError {
   constructor() { super("BUILDER_CONTEXT_FAILED", "设计记忆引用了不存在的原文片段，原始历史仍保留。"); }
 }
+
+/** 摘要生成达到模型输出上限，返回的内容不能用作记忆。 */
+export class BuilderSummaryTruncatedError extends BuilderRuntimeError {
+  constructor() { super("BUILDER_CONTEXT_FAILED", "设计记忆归纳失败或被截断，原始历史仍保留。"); }
+}

@@ -11,7 +11,14 @@ import type { AgentBuilderTurnInput } from "@orbit/runtime-contracts";
 for (const [protocol, omitUsage] of [...["openai-compatible", "openai", "anthropic", "google", "deepseek"].map(protocol => [protocol, false] as const), ["openai-compatible", true] as const]) {
   it(`${protocol}${omitUsage ? "（缺失用量）" : ""}: 真实 Mastra 归纳、近期窗口、复用摘要及非法归纳拒绝`, async () => {
     let invalid = false;
-    const provider = await startModelProvider({ omitUsage, textOnly: true, text: body => {
+    let remainingTruncated = 0;
+    const provider = await startModelProvider({ omitUsage, textOnly: true, chatFinishReason: body => {
+      if (remainingTruncated > 0 && JSON.stringify(body).includes("你只归纳历史设计资料")) {
+        remainingTruncated--;
+        return "length";
+      }
+    }, text: body => {
+      if (remainingTruncated > 0 && JSON.stringify(body).includes("你只归纳历史设计资料")) return '{"summary":"截断候选';
       if (JSON.stringify(body).includes("你只归纳历史设计资料")) return JSON.stringify({ summary: "用户要求保留 Orbit 术语，设计翻译助手。", confirmedConstraintIds: [invalid ? "invented" : "c0"], openQuestionIds: [] });
       return "依据已确认要求继续设计。";
     } });
@@ -42,6 +49,22 @@ for (const [protocol, omitUsage] of [...["openai-compatible", "openai", "anthrop
       await expect(adapter.turn({ ...input, turnId: randomUUID() }, () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "BUILDER_CONTEXT_FAILED", message: expect.stringContaining("不存在的原文片段") });
       expect(provider.requests).toHaveLength(summaryCalls + 4);
       expect(provider.requests.slice(-2).every(request => JSON.stringify(request.body).includes("你只归纳历史设计资料"))).toBe(true);
+      if (protocol === "deepseek") {
+        invalid = false;
+        const requestStart = provider.requests.length;
+        remainingTruncated = 1;
+        const recovered = await adapter.turn({ ...input, turnId: randomUUID() }, () => {}, new AbortController().signal);
+        expect(recovered.memory).toEqual(first.memory);
+        expect(recovered.contextSnapshot?.summaryCalls).toBe(summaryCalls + 1);
+        const [truncated, retry] = provider.requests.slice(requestStart);
+        expect(retry?.body.messages.find((message: { role: string }) => message.role === "user")).toEqual(truncated?.body.messages.find((message: { role: string }) => message.role === "user"));
+        expect(JSON.stringify(retry?.body)).toContain("上次摘要生成被截断");
+
+        const secondStart = provider.requests.length;
+        remainingTruncated = 2;
+        await expect(adapter.turn({ ...input, turnId: randomUUID() }, () => {}, new AbortController().signal)).rejects.toThrow("设计记忆归纳失败或被截断");
+        expect(provider.requests).toHaveLength(secondStart + 2);
+      }
       expect(Object.keys(mastra.listAgents())).toHaveLength(0);
       expect(await memory.getThreadById({ threadId: `builder:${input.sessionId}:${input.turnId}` })).toBeNull();
     } finally { await mastra.shutdown();await provider.close(); }

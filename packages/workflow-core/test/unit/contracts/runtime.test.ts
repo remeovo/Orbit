@@ -20,6 +20,17 @@ const run: WorkflowRunSnapshot = {
 };
 
 describe("workflow runtime projection", () => {
+  it("流式片段不进入节点、实例或子运行的结构化输出", () => {
+    const identity = { runId: run.id, nodeId: "agent", instanceId: "branch-a", childRunId: "child-a" };
+    const delta = { ...identity, type: "node.output" as const, id: 1, at: 1, output: { delta: "片段" }, delta: "片段" };
+    expect(applyWorkflowRuntimeEventToSnapshot(run, delta)).toEqual(run);
+    const output = { result: { text: "最终译文" }, delta: 3 };
+    const completed = projectWorkflowRuntimeEvents(run, [delta, { ...identity, type: "node.output", id: 2, at: 2, output }]);
+    expect(completed.nodeRuns.agent?.output).toEqual(output);
+    expect(completed.nodeInstances?.["agent::branch-a"]?.output).toEqual(output);
+    expect(completed.childRuns?.["child-a"]?.output).toEqual(output);
+  });
+
   it("资源失败清除输出，随后回放历史输出不能重新填充失败快照", () => {
     const current: WorkflowRunSnapshot = { ...run, output: { secret: "large" }, nodeRuns: { agent: { nodeId: "agent", status: "succeeded", attempt: 1, output: { text: "large" } } } };
     const failed = applyWorkflowRuntimeEventToSnapshot(current, { id: 10, runId: run.id, at: 10, type: "run.status", status: "failed", error: { code: "WORKFLOW_OUTPUT_LIMIT_EXCEEDED", message: "budget" } });

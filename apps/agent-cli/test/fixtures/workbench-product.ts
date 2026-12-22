@@ -1,3 +1,10 @@
+import { AgentSpaceAccess } from "../../../bff/src/agent-spaces/agent-space-access.js";
+import { AgentSpaceFiles } from "../../../bff/src/agent-spaces/agent-space-files.js";
+import { AgentSpaceRuns } from "../../../bff/src/agent-spaces/agent-space-runs.js";
+import { SqliteAgentVersionRepository } from "../../../bff/src/agents/sqlite-agent-version.repository.js";
+import { WorkbenchSpaceTools } from "../../../bff/src/workbench/workbench-space-tools.service.js";
+import { ProfileService } from "../../../bff/src/workspace/profile.service.js";
+import { WorkbenchFiles } from "../../../bff/src/workbench/workbench-files.service.js";
 import { WorkbenchSkillTools } from "../../../bff/src/workbench/workbench-skill-tools.service.js";
 import { WorkbenchAttachments } from "../../../bff/src/workbench/workbench-attachments.service.js";
 import { SkillValidatorService } from "../../../bff/src/skills/skill-validator.service.js";
@@ -22,7 +29,9 @@ export async function createWorkbenchProduct() {
   const attachments = new WorkbenchAttachments(qa.store, state, new SkillValidatorService());
   const skillTools = new WorkbenchSkillTools(qa.skills, attachments, qa.agents, state);
   const models = new WorkbenchModelTools(qa.proxy), tools = new WorkbenchAgentTools(qa.agents, qa.versions, qa.workbench, qa.runs, models);
-  const registry = createWorkbenchToolRegistry(tools, tasks, workflowTools, skillTools, models);
+  const access = new AgentSpaceAccess(qa.database);
+  const spaceRuns = new AgentSpaceRuns(qa.database, new SqliteAgentVersionRepository(qa.database), access, new AgentSpaceFiles(qa.database, access), qa.proxy);
+  const registry = createWorkbenchToolRegistry(tools, tasks, workflowTools, skillTools, models, new WorkbenchSpaceTools(repository, spaceRuns), new WorkbenchFiles(qa.database, repository), new ProfileService(qa.store));
   const operations = new WorkbenchOperations(repository, state, grants, registry);
   const session = state.create({ modelId: "qa" }); let index = 0;
   function begin(message: string) { const turnId = `turn${++index}`; state.begin(session.id, { turnId, revision: state.get(session.id).revision, message }); const scope = grants.open(session.id, turnId); scope.grant.mainProgress = { generation: { calls: 1, completedCalls: 0, knownUsageCalls: 0 }, summary: { calls: 0, completedCalls: 0, knownUsageCalls: 0 }, reservedTokens: 5000, contextWindowTokens: 16000 }; return { ...scope, turnId }; }
