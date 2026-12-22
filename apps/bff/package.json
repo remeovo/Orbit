@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.18.3",
+  "exports": {
+    "./server": "./dist/server.js"
+  },
+  "files": ["dist"],
   "scripts": {
     "predev": "pnpm --filter @orbit/service-auth --filter @orbit/runtime-contracts build",
     "dev": "tsx src/main.ts",

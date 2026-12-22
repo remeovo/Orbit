@@ -23,13 +23,17 @@ import { OrganizationSessionsService } from "./sessions/organization-sessions.se
 import { AgentProxyService } from "./runtime-connection/agent-proxy.service.js";
 import { mountServiceProbes } from "./runtime-connection/service-probes-http.js";
 
-export type BffServerOptions = AppModuleOptions & IdentityOptions;
+export type BffServerOptions = AppModuleOptions & IdentityOptions & {
+  /** 嵌入本机宿主时，在产品路由前安装宿主自己的访问边界和静态界面。 */
+  configureLocalHttp?: (http: Express) => void;
+};
 
 /** Create the Web BFF HTTP server backed by the Nest application. */
 export async function createBffHttpServer(options: BffServerOptions): Promise<Server> {
   const metrics = createWorkflowMetricsMiddleware();
   const identityConfig = resolveIdentityConfig(options);
   if (identityConfig.mode === "saas") resolveAgentServiceToken(options);
+  if (identityConfig.mode === "saas" && options.configureLocalHttp) throw new Error("Local HTTP configuration requires BFF_MODE=local");
   const saas = identityConfig.mode === "saas" ? createIdentityHttp(identityConfig) : undefined;
   const organizationCsvEnabled = identityConfig.mode === "saas" && identityConfig.organizationSpaceAccess === "restricted" && identityConfig.modelAccess === "restricted";
   const organizationWorkflowsEnabled = identityConfig.mode === "saas" && identityConfig.organizationSpaceAccess === "restricted" && identityConfig.workflowAccess === "restricted";
@@ -54,6 +58,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
       organizationChatEnabled: identityConfig.mode === "saas" && identityConfig.chatAccess === "restricted" }), { logger: ["error"] });
     // 公开最小能力，让 Web 在装配业务模块前决定登录与受限入口；不泄露 IdP 配置。
     const expressApp: Express = app.getHttpAdapter().getInstance();
+    options.configureLocalHttp?.(expressApp);
     app.use(metrics);
     app.use(traceWorkflowRequests("bff"));
     mountServiceProbes(expressApp, {

@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./server": "./dist/entrypoints/server.js"
+  },
+  "files": ["dist"],
   "scripts": {
     "prebuild": "pnpm --filter @orbit/service-auth --filter @orbit/runtime-contracts build",
     "build": "tsc -p tsconfig.json",

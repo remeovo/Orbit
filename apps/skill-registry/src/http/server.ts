@@ -10,6 +10,8 @@ export type SkillRegistryServerOptions = {
   packageRoot: string;
   seedRegistryUrl?: string;
   adminToken?: string;
+  /** 内嵌桌面目录只接受本机服务请求。 */
+  loopbackServiceOnly?: boolean;
   /** 接收 JSON 的字节上限，默认 8 MiB。 */
   maxRequestBodyBytes?: number;
 };
@@ -52,9 +54,15 @@ function requireAdmin(req: IncomingMessage, res: ServerResponse, adminToken: str
 export function createSkillRegistryHttpServer(options: SkillRegistryServerOptions): Server {
   const store = new RegistryStore(options);
   const adminToken = options.adminToken || DEFAULT_SKILL_REGISTRY_ADMIN_TOKEN;
+  if (options.loopbackServiceOnly && !options.adminToken) { store.close(); throw new Error("private skill registry requires credentials"); }
   const maxBytes = options.maxRequestBodyBytes ?? 8 * 1024 * 1024;
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) { store.close(); throw new Error("invalid request body limit"); }
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (options.loopbackServiceOnly && (req.headers.host !== `127.0.0.1:${req.socket.localPort}` || req.headers.origin || req.headers["sec-fetch-site"])) {
+      writeJson(res, 403, { ok: false, error: { code: "LOCAL_SERVICE_REQUIRED", message: "local service request is required" } });
+      return;
+    }
+    if (options.loopbackServiceOnly && !requireAdmin(req, res, adminToken)) return;
     const url = routePath(req);
     const method = req.method ?? "GET";
 
@@ -93,7 +101,7 @@ export function createSkillRegistryHttpServer(options: SkillRegistryServerOption
       writeJson(res, 200, { skill });
       return;
     }
-    if (url.pathname.startsWith("/admin/") && !requireAdmin(req, res, adminToken)) {
+    if (url.pathname.startsWith("/admin/") && !options.loopbackServiceOnly && !requireAdmin(req, res, adminToken)) {
       return;
     }
     if (method === "GET" && url.pathname === "/admin/publishers") {

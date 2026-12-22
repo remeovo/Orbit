@@ -1,0 +1,25 @@
+{
+  "name": "orbit-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/main.mjs",
+  "files": ["src"],
+  "scripts": {
+    "package": "node scripts/package-mac.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:app": "node test/app-smoke.mjs"
+  },
+  "dependencies": {
+    "@orbit/service-auth": "workspace:*",
+    "agent-bff": "workspace:*",
+    "agent-runtime": "workspace:*",
+    "express": "5.2.1",
+    "skill-registry": "workspace:*"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2",
+    "playwright": "1.62.1"
+  }
+}

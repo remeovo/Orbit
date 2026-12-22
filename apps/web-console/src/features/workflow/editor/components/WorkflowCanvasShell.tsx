@@ -112,10 +112,6 @@ export function WorkflowCanvasShell({
   }, [flow, run.open]);
 
   useEffect(() => {
-    if (editor.showJsonPanel) setInspectorOpen(true);
-  }, [editor.showJsonPanel]);
-
-  useEffect(() => {
     if (editor.dirtyRevision === 0) return;
     const draft = currentDraftRef.current();
     recoveryChangeRef.current?.(draft);
@@ -146,11 +142,15 @@ export function WorkflowCanvasShell({
         }}
         onSave={() => void onSave(editor.currentDraft())}
         onOpenLifecycle={onOpenLifecycle}
-        onExportJson={editor.openJsonExport}
+        onExportJson={() => {
+          editor.openJsonExport();
+          setInspectorOpen(true);
+        }}
         onImportText={(text) => {
           editor.setJsonText(text);
           editor.setJsonError(null);
           editor.setShowJsonPanel(true);
+          setInspectorOpen(true);
         }}
         onLayout={editor.autoLayout}
         onTogglePin={editor.toggleSelectedPinned}
