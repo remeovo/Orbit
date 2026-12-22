@@ -91,7 +91,8 @@ export function App() {
     handleDeleteAgent,
     discardAgentDraft,
   } = useAgents();
-  const workbench = useWorkbench(async () => { await refreshAgentsSafely(); await reloadLocalSkills(); }, draftWorkspaceId);
+  const workbenchActive = view === "chat" && chatMode === "workbench" && builderMode !== "active";
+  const workbench = useWorkbench(async () => { await refreshAgentsSafely(); await reloadLocalSkills(); }, draftWorkspaceId, workbenchActive);
   const [requestedSkillId, setRequestedSkillId] = useState<string>();
   const [requestedWorkflowId, setRequestedWorkflowId] = useState<string>();
   const {
@@ -374,8 +375,8 @@ export function App() {
             {error && view !== "chat" && !(view === "agent" && error === agentError) ? (
               <ErrorNotice message={error} onRetry={() => void bootstrap()} />
             ) : null}
-            <div className="h-full min-h-0" hidden={view !== "chat" || chatMode !== "workbench" || builderMode === "active"}>
-              <Suspense fallback={<p role="status">正在加载主助手…</p>}><WorkbenchView {...chatWorkspace} workspaceId={activeWorkspaceId} workbench={workbench} active={view === "chat" && chatMode === "workbench" && builderMode !== "active"}
+            <div className="h-full min-h-0" hidden={!workbenchActive}>
+              <Suspense fallback={<p role="status">正在加载主助手…</p>}><WorkbenchView {...chatWorkspace} workspaceId={activeWorkspaceId} workbench={workbench} active={workbenchActive}
                 onAgent={id => { const agent = agents.find(agent => agent.id === id); if (agent) openChatConfig(agent); else void refreshAgentsSafely(); }}
                 onSkill={id => { setRequestedSkillId(id); navigate("skills"); }} onOpenWorkflow={id => { setRequestedWorkflowId(id); navigate("builder"); }} onModels={() => openSettings("models")} /></Suspense>
             </div>

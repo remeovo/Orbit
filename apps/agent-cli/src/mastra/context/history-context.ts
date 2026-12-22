@@ -1,7 +1,7 @@
 import { BUILDER_RUN_LIMITS, parseBuilderMemory, type AgentBuilderMessage, type BuilderDesignMemory, type BuilderContextSnapshot, type AgentInputMessage } from "@orbit/runtime-contracts";
 import { summarySources } from "./summary-sources.js";
 import { estimateTokenCount } from "tokenx";
-import { BuilderRuntimeError } from "../builder/builder-runtime-error.js";
+import { BuilderRuntimeError, BuilderSummaryReferenceError } from "../builder/builder-runtime-error.js";
 
 /** 使用 tokenx 与20%余量估算，不能作为供应商精确计费。 */
 export function builderTokens(value: unknown) {
@@ -41,7 +41,9 @@ export async function prepareHistoryContext(input: {
   // 单个过大的旧回合也走摘要；不会截断文本或半个回合。
   const selected = keep ? rounds.slice(-keep) : [];
   const pending = rounds.slice(0, rounds.length - keep);
+  const summaryBudget = input.contextWindow - Math.max(outputReserveTokens, BUILDER_RUN_LIMITS.summaryOutputTokens) - 1024;
   let summaryCalls = 0;
+  let retriedInvalidReference = false;
   while (pending.length || cost(selected.flat()) > inputBudgetTokens) {
     signal.throwIfAborted();
     if (!pending.length) {
@@ -49,16 +51,31 @@ export async function prepareHistoryContext(input: {
       if (!displaced) throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "设计摘要与当前方案超过上下文预算，请缩小需求。");
       pending.push(displaced);
     }
-    const batch: AgentBuilderMessage[] = [];
-    const summaryBudget = input.contextWindow - Math.max(outputReserveTokens, BUILDER_RUN_LIMITS.summaryOutputTokens) - 1024;
+    const batchRounds: AgentBuilderMessage[][] = [];
     while (pending.length) {
-      const next = [...batch, ...pending[0]!];
+      const next = [...batchRounds, pending[0]!].flat();
       if (builderTokens(summarySources(memory, next).input) > summaryBudget) break;
-      batch.push(...pending.shift()!);
+      batchRounds.push(pending.shift()!);
     }
+    const batch = batchRounds.flat();
     if (!batch.length) throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "单个历史回合超过摘要预算，原始历史未修改；请调整规划模型容量。");
     if (++summaryCalls > BUILDER_RUN_LIMITS.maxSummaryCalls) throw new BuilderRuntimeError("BUILDER_RESOURCE_LIMIT", "本轮需要归纳的历史过多，请分步整理，原始记录仍保留。");
-    const compact = await summarize(memory, batch, signal);
+    let compact: Awaited<ReturnType<BuilderSummarizer>>;
+    try {
+      compact = await summarize(memory, batch, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof BuilderSummaryReferenceError)) throw error;
+      // 未验证的候选不进入记忆。完整原文可用时直接继续，否则只重试同一批一次。
+      if (cost([...batchRounds, ...pending, ...selected].flat()) <= inputBudgetTokens) {
+        selected.unshift(...batchRounds, ...pending.splice(0));
+        break;
+      }
+      if (retriedInvalidReference || summaryCalls >= BUILDER_RUN_LIMITS.maxSummaryCalls) throw error;
+      retriedInvalidReference = true;
+      pending.unshift(...batchRounds);
+      continue;
+    }
     signal.throwIfAborted();
     const candidate = parseBuilderMemory({ ...compact, revision: (memory?.revision ?? 0) + 1, basedOnSessionRevision: input.sessionRevision, coveredThroughMessageId: batch.at(-1)!.id });
     for (const [key, role] of [["confirmedConstraints", "user"], ["openQuestions", "assistant"]] as const) {
@@ -68,7 +85,20 @@ export async function prepareHistoryContext(input: {
         if (!prior && (!source || !source.content.includes(fact.text))) throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "设计摘要包含没有原文依据的确认或问题，原始历史仍保留。");
       }
     }
-    if (builderTokens(candidate) >= builderTokens({ previous: memory, messages: batch })) throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "设计摘要没有缩减上下文，请重试；原始历史仍保留。");
+    if (builderTokens(candidate) >= builderTokens({ previous: memory, messages: batch })) {
+      // 主动归纳没有收益时保留仍可装入窗口的完整原文。
+      if (cost([...batchRounds, ...pending, ...selected].flat()) <= inputBudgetTokens) {
+        selected.unshift(...batchRounds, ...pending.splice(0));
+        break;
+      }
+      // 只归纳一个短回合时，合并下一完整回合重新归纳，覆盖点仍从原位置开始。
+      const nextRound = selected[0];
+      if (pending.length || !nextRound || builderTokens(summarySources(memory, [...batch, ...nextRound]).input) > summaryBudget) {
+        throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "设计摘要没有缩减上下文，请重试；原始历史仍保留。");
+      }
+      pending.push(...batchRounds, selected.shift()!);
+      continue;
+    }
     memory = candidate;
   }
   const history = selected.flat();

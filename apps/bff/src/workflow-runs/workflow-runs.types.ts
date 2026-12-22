@@ -2,22 +2,10 @@ import type { BrowserWorkflowRunSummary } from "@orbit/runtime-contracts";
 import type { WorkflowRunActivityPosition } from "./workflow-run-pagination.js";
 import type {
   WorkflowDraft,
-  WorkflowRunMode,
   WorkflowNodeRunSnapshot,
   WorkflowRunSnapshot,
   WorkflowRuntimeEvent,
 } from "@orbit/workflow-core";
-
-/** Web 启动运行时使用的权威工作流引用。 */
-export type StartWorkflowRunInput = {
-  workflowId: string;
-  mode: WorkflowRunMode;
-  versionId?: string;
-  draft?: WorkflowDraft;
-  inputs?: Record<string, unknown>;
-  targetNodeId?: string;
-  nodeInputs?: Record<string, unknown>;
-};
 
 /** 绑定当前 waiting interrupt 的运行恢复命令。 */
 export type ResumeWorkflowRunInput = {

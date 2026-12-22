@@ -6,7 +6,7 @@ import { expect, it, vi } from "vitest";
 import { ModelCatalog } from "../../src/mastra/models/model-catalog.js";
 import { MastraWorkbenchAdapter } from "../../src/mastra/workbench/workbench-adapter.js";
 import { startModelProvider } from "../fixtures/model-provider.js";
-import type { WorkbenchRuntimeEvent, WorkbenchRuntimeInput } from "@orbit/runtime-contracts";
+import { WORKBENCH_TOOLS, isWorkbenchToolId, type WorkbenchRuntimeEvent, type WorkbenchRuntimeInput } from "@orbit/runtime-contracts";
 
 for (const protocol of ["openai-compatible", "anthropic", "google"]) {
   it(`${protocol}：主助手使用真实 Mastra 工具循环，授权与宿主工具不进入模型上下文`, async () => {
@@ -148,5 +148,206 @@ it.each([
     expect(fetchImpl).toHaveBeenCalledOnce();
     expect(provider.requests).toHaveLength(1);
     expect(events).not.toContainEqual(expect.objectContaining({ type: "text" }));
+  } finally { await mastra.shutdown(); await provider.close(); }
+});
+
+
+it("详细需求委派后再次读取方案摘要，主助手可以完成回复且不重复写入", async () => {
+  const detail = "专业职责字段仅供方案审阅";
+  const title = "产品需求拆解助手";
+  const requirement = "按模块拆解需求为可验收的用户故事，区分原文约束、歧义、依赖和风险。";
+  const longRequest = Array.from({ length: 10 }, (_, index) => `${index + 1}. ${requirement}`).join("\n");
+  const provider = await startModelProvider({
+    repeatTool: true,
+    selectTool: body => {
+      const reads = body.messages.filter((message: { role: string }) => message.role === "tool").length;
+      if (reads === 0) return { name: "agent-builder", input: { prompt: JSON.stringify({ goal: longRequest }) } };
+      if (reads === 1) return { name: "get_agent_design", input: { taskId: "design-task" } };
+    },
+    text: () => `方案已准备好：${title}。请查看并确认。`,
+  });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }) });
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+    const { operationId, tool } = JSON.parse(String(init?.body));
+    const plan = { name: title, description: "拆解需求与标记风险", systemPrompt: detail.repeat(100), preferences: "专业中文，保留原文依据。".repeat(35), modelId: "fixture/test", skillIds: [] };
+    const result = { taskId: "design-task", designSessionId: "builder-design", revision: 1, plan, ...(tool === "design_agent"
+      ? { reply: "请确认职责和边界。".repeat(60), executionUsage: { calls: 3, toolCalls: 2, reservedTokens: 31081 } }
+      : { goal: longRequest, question: "请确认职责和边界。".repeat(60), taskStatus: "awaiting_user" }) };
+    return Response.json({ ok: true, data: { id: operationId, sessionId: "s", turnId: "t", tool, status: "succeeded", result, resources: [] } });
+  });
+  const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
+  const adapter = new MastraWorkbenchAdapter({ mastra, catalog, env: {}, fetchImpl });
+  const input: WorkbenchRuntimeInput = {
+    sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), sessionRevision: 3,
+    message: longRequest, toolIds: Object.keys(WORKBENCH_TOOLS).filter(isWorkbenchToolId), tasks: [], resources: [], operations: [],
+    history: [{ ordinal: 1, message: "介绍自己", reply: "我是 Orbit 主助手。" }, { ordinal: 2, message: "我想设计一个需求拆解助手", reply: "请明确用途、输入、输出、职责、风格和边界。".repeat(23) }],
+  };
+  try {
+    const result = await adapter.turn(input, () => {}, new AbortController().signal);
+    expect(result.text).toContain(title);
+    expect(result.progress.generation).toMatchObject({ calls: 3, completedCalls: 3 });
+    expect(fetchImpl.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).tool)).toEqual(["design_agent", "get_agent_design"]);
+    const finalPrompt = JSON.stringify(provider.requests.at(-1)?.body.messages);
+    expect(finalPrompt).toContain(title);
+    expect(finalPrompt).not.toContain(detail);
+  } finally {
+    await mastra.shutdown();
+    await provider.close();
+  }
+}, 15000);
+
+
+it("同一回合的工具详情挤满窗口时压缩回执，保留真实操作引用并继续生成", async () => {
+  const provider = await startModelProvider({
+    repeatTool: true,
+    selectTool: body => {
+      const results = body.messages.filter((message: { role: string }) => message.role === "tool").length;
+      if (results < 3) return { name: "get_run", input: { runId: `run-${results + 1}` } };
+    },
+    text: () => "三项运行均已核对。",
+  });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }) });
+  const details = "活动详情和原始输出保存在运行记录。".repeat(400);
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+    const { operationId, tool, arguments: args } = JSON.parse(String(init?.body));
+    return Response.json({ ok: true, data: { id: operationId, sessionId: "s", turnId: "t", tool, status: "succeeded", result: { run: { id: args.runId, status: "succeeded", output: details } }, resources: [] } });
+  });
+  const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
+  const adapter = new MastraWorkbenchAdapter({ mastra, catalog, env: {}, fetchImpl });
+  try {
+    const result = await adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), sessionRevision: 1,
+      message: "核对三次运行", toolIds: ["get_run"], tasks: [], resources: [], operations: [], history: [] }, () => {}, new AbortController().signal);
+    expect(result.text).toBe("三项运行均已核对。");
+    expect(result.progress.generation).toMatchObject({ calls: 4, completedCalls: 4 });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    const prompt = JSON.stringify(provider.requests.at(-1)?.body.messages);
+    expect(prompt).toContain("核对三次运行");
+    expect(prompt).toContain("contextCompacted");
+    for (const n of [1, 2, 3]) expect(prompt).toContain(`run-${n}`);
+    expect(prompt.match(/活动详情和原始输出保存在运行记录。/g)?.length ?? 0).toBeLessThan(1200);
+  } finally {
+    await mastra.shutdown();
+    await provider.close();
+  }
+}, 15000);
+
+it("附件正文超出窗口时保留读取记录并提示分轮处理", async () => {
+  const file = { id: "attachment", name: "report.txt", kind: "text", mediaType: "text/plain", bytes: 36_000, textChunks: 4 } as const;
+  const provider = await startModelProvider({ repeatTool: true, selectTool: body => {
+    const part = body.messages.filter((message: { role: string }) => message.role === "tool").length + 1;
+    if (part <= file.textChunks) return { name: "read_message_file", input: { fileId: file.id, part } };
+  }, text: () => "正文已全部处理。" });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }) });
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+    const { operationId, tool, arguments: { part } } = JSON.parse(String(init?.body));
+    return Response.json({ ok: true, data: { id: operationId, sessionId: "s", turnId: "t", tool, status: "succeeded", resources: [],
+      result: { file, part, text: `第 ${part} 段\n${"每个步骤都需要检查实际结果。".repeat(210)}` } } });
+  });
+  const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
+  const adapter = new MastraWorkbenchAdapter({ mastra, catalog, env: {}, fetchImpl });
+  try {
+    await expect(adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), sessionRevision: 1,
+      message: "读取附件的全部正文", toolIds: Object.keys(WORKBENCH_TOOLS).filter(isWorkbenchToolId), files: [file], tasks: [], resources: [], operations: [], history: [] }, () => {}, new AbortController().signal))
+      .rejects.toMatchObject({ code: "WORKBENCH_FILE_CONTEXT_LIMIT", message: expect.stringContaining("分轮处理") });
+    expect(fetchImpl.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(provider.requests.at(-1)?.body.messages)).toContain("第 1 段");
+  } finally {
+    await mastra.shutdown();
+    await provider.close();
+  }
+}, 15000);
+
+it.each([
+  { tool: "test_agent", input: { agentId: "agent", revision: 1, inputs: { input: "PRD" } } },
+  { tool: "run_workflow", input: { workflowId: "workflow", revision: 1, inputs: {} } },
+] as const)("$tool 返回运行 ID 后结束模型循环，交给运行面板跟踪", async ({ tool: launchTool, input: launchInput }) => {
+  const provider = await startModelProvider({
+    repeatTool: true,
+    selectTool: body => {
+      const names = body.tools?.map((tool: { function: { name: string } }) => tool.function.name) ?? [];
+      if (!body.messages.some((message: { role: string }) => message.role === "tool")) {
+        return { name: launchTool, input: launchInput };
+      }
+      if (names.includes("get_run")) return { name: "get_run", input: { runId: "run" } };
+    },
+    text: () => "试跑正在进行，可查看运行结果。",
+  });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }) });
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+    const { operationId, tool } = JSON.parse(String(init?.body));
+    const start = tool === launchTool;
+    return Response.json({ ok: true, data: { id: operationId, sessionId: "s", turnId: "t", tool, status: "succeeded",
+      result: start ? { runId: "run", status: "running" } : { run: { id: "run", status: "running" } },
+      resources: start ? [{ type: "run", id: "run" }] : [] } });
+  });
+  const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
+  const adapter = new MastraWorkbenchAdapter({ mastra, catalog, env: {}, fetchImpl });
+  try {
+    const result = await adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), sessionRevision: 1,
+      message: "独立试跑并查看结果", toolIds: [launchTool, "get_run"], tasks: [], resources: [], operations: [], history: [] }, () => {}, new AbortController().signal);
+    expect(result.text).toBe("已启动运行。你可以打开「查看结果」跟踪进度。");
+    expect(fetchImpl.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).tool)).toEqual([launchTool]);
+    expect(provider.requests).toHaveLength(1);
+    expect(result.progress.generation).toMatchObject({ calls: 1, completedCalls: 1 });
+  } finally {
+    await mastra.shutdown();
+    await provider.close();
+  }
+}, 15000);
+
+it("查询用尽重试后按真实回执回复，模型不会把失败说成成功", async () => {
+  const provider = await startModelProvider({ tool: { name: "list_agents", input: {} }, text: () => "已查询成功" });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }) });
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+    const { operationId, tool } = JSON.parse(String(init?.body));
+    return Response.json({ ok: true, data: { id: operationId, sessionId: "s", turnId: "t", tool, status: "failed", retryCount: 3,
+      error: { code: "WORKBENCH_UNAVAILABLE", message: "查询暂不可用。" }, resources: [] } });
+  });
+  const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
+  const adapter = new MastraWorkbenchAdapter({ mastra, catalog, env: {}, fetchImpl });
+  try {
+    const result = await adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), sessionRevision: 1,
+      message: "查询 Agent", toolIds: ["list_agents"], tasks: [], resources: [], operations: [], history: [] }, () => {}, new AbortController().signal);
+    expect(result.text).toBe("查询 list_agents 未完成（已重试 3 次）。查询暂不可用。");
+    expect(provider.requests).toHaveLength(1);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  } finally {
+    await mastra.shutdown();
+    await provider.close();
+  }
+});
+
+it("视觉模型通过真实 Mastra 收到消息图片，并且不携带内部附件授权", async () => {
+  const provider = await startModelProvider({ textOnly: true, text: () => "收到图片" });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }) });
+  const catalog = new ModelCatalog({ env: { TEST_MODEL_KEY: "test-model-key" }, config: { providers: { fixture: { provider: "openai", baseUrl: provider.baseUrl, apiKeyEnv: "TEST_MODEL_KEY" } } } });
+  const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ4sAAAAASUVORK5CYII=", "base64"));
+  const fetchImpl = vi.fn<typeof fetch>(async () => new Response(png, { headers: { "content-type": "image/png", "content-length": String(png.length) } }));
+  const adapter = new MastraWorkbenchAdapter({ mastra, catalog, fetchImpl, env: {} });
+  const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", grant: "g".repeat(64), modelId: "fixture/gpt-4o-mini", sessionRevision: 1,
+    message: "请看附件中的图", toolIds: ["read_message_file"], files: [{ id: "image", name: "tiny.png", kind: "image", mediaType: "image/png", bytes: png.length }], history: [], tasks: [], operations: [], resources: [] };
+  try {
+    const result = await adapter.turn(input, () => {}, new AbortController().signal);
+    expect(result.text).toBe("收到图片");
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toMatch(/\/workbench\/internal\/images\/image$/);
+    const body = JSON.stringify(provider.requests[0]?.body);
+    expect(body).toContain(`data:image/png;base64,${Buffer.from(png).toString("base64")}`);
+    expect(body).not.toContain(input.grant);
+  } finally { await mastra.shutdown(); await provider.close(); }
+});
+
+it.each([
+  { tool: "run_workflow", input: { workflowId: "flow", revision: 2, inputs: { urgent: "true" } }, error: { code: "WORKBENCH_WORKFLOW_INPUT_INVALID", message: "紧急标记（urgent）应为 boolean，实际为 string。" } },
+  { tool: "save_workflow_design", input: { taskId: "flow-task", revision: 2 }, error: { code: "WORKBENCH_DESIGN_PENDING", message: "请先确认：对外字段叫 text 还是 result？" } },
+] as const)("主助手返回 $tool 明确的阻塞原因，并停止本轮写入", async ({ tool, input, error }) => {
+  const provider = await startModelProvider({ tool: { name: tool, input } });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }) });
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => Response.json({ ok: true, data: { id: JSON.parse(String(init?.body)).operationId, sessionId: "s", turnId: "t", tool, status: "failed", resources: [], error } }));
+  const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
+  const adapter = new MastraWorkbenchAdapter({ mastra, catalog, env: {}, fetchImpl });
+  try {
+    await expect(adapter.turn({ sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: [tool], sessionRevision: 1, message: "继续当前流程", history: [], tasks: [], resources: [], operations: [] }, () => {}, new AbortController().signal)).rejects.toMatchObject(error);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(provider.requests).toHaveLength(1);
   } finally { await mastra.shutdown(); await provider.close(); }
 });

@@ -2234,9 +2234,6 @@
   font-weight: 800;
   outline: none;
 }
-.orbit-studio .workflow-name:focus {
-  color: var(--accent);
-}
 .orbit-studio .workflow-sum {
   min-width: 0;
   height: 28px;
@@ -2545,7 +2542,7 @@
   font-family: var(--ff);
   font-size: 12px;
 }
-.orbit-studio .workflow-release-card textarea:focus { border-color: color-mix(in srgb, var(--accent) 54%, var(--border-strong)); }
+.orbit-studio .workflow-release-card textarea:focus { border-color: var(--ring); }
 .orbit-studio .workflow-release-submit {
   display: flex;
   width: 100%;
@@ -3159,7 +3156,7 @@
 .orbit-studio .workflow-add-config svg { width: 13px; height: 13px; }
 .orbit-studio .workflow-add-config { width: 100%; justify-content: center; gap: 6px; margin-bottom: 12px; }
 .orbit-studio .workflow-check-field { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; color: var(--text-secondary); font-size: 11.5px; line-height: 1.45; cursor: pointer; }
-.orbit-studio .workflow-check-field input { margin: 2px 0 0; accent-color: var(--accent); }
+.orbit-studio .workflow-check-field input { margin: 2px 0 0; accent-color: var(--text-main); }
 .orbit-studio .workflow-variable-scope-card { display: grid; gap: 4px; margin: 0 0 12px; border: 1px solid color-mix(in srgb, #6366f1 32%, var(--border-subtle)); border-radius: 9px; padding: 9px 10px; color: var(--text-secondary); background: rgba(99,102,241,.07); font-size: 10.5px; }
 .orbit-studio .workflow-variable-scope-card strong { margin-bottom: 2px; color: #c7d2fe; font-size: 10px; letter-spacing: .04em; }
 .orbit-studio .workflow-variable-scope-card code { color: #a5b4fc; font-family: var(--ff-mono); }
@@ -3459,7 +3456,7 @@
 .orbit-studio .workflow-interrupt-actions button { display: inline-flex; min-height: 29px; align-items: center; justify-content: center; gap: 4px; border-radius: 7px; font-size: 9px; font-weight: 820; cursor: pointer; }
 .orbit-studio .workflow-interrupt-actions button svg { width: 11px; height: 11px; }
 .orbit-studio .workflow-interrupt-actions .reject { border: 1px solid rgba(244, 63, 94, 0.28); background: rgba(244, 63, 94, 0.08); color: #fda4af; }
-.orbit-studio .workflow-interrupt-actions .approve { border: 1px solid rgba(34, 197, 94, 0.42); background: #22c55e; color: #04130a; }
+.orbit-studio .workflow-interrupt-actions .approve { border: 1px solid var(--border-strong); background: var(--panel-bg); color: var(--text-primary); }
 .orbit-studio .workflow-interrupt-actions button:disabled { cursor: not-allowed; opacity: 0.46; }
 .orbit-studio .workflow-run-event {
   position: relative;

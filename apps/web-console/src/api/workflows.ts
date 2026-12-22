@@ -1,4 +1,4 @@
-import { browserOrganizationContext } from "@orbit/runtime-contracts";
+import { browserOrganizationContext, type BrowserWorkflowRunPage } from "@orbit/runtime-contracts";
 import type { OrganizationRequestScope } from "./client";
 import { createAppError } from "../lib/errors/error-factory";
 import {
@@ -210,6 +210,18 @@ export async function startWorkflowRun(
 export async function fetchWorkflowRuns(workflowId: string): Promise<WorkflowRunSnapshot[]> {
   const response = await requestJson<{ data?: unknown[] }>(`/api/workflow-runs?workflowId=${encodeURIComponent(workflowId)}`);
   return (response.data ?? []).map(workflowRun);
+}
+
+/** 读取一个 Workflow 的运行摘要，活动运行优先。 */
+export async function fetchWorkflowRunPage(
+  workflowId: string,
+  { cursor, signal }: { cursor?: string; signal?: AbortSignal } = {},
+  scope?: OrganizationRequestScope,
+): Promise<BrowserWorkflowRunPage> {
+  const query = new URLSearchParams({ workflowId, limit: "10" });
+  if (cursor) query.set("cursor", cursor);
+  const response = await requestJson<{ data: BrowserWorkflowRunPage }>(`/api/workflow-runs?${query}`, { signal }, scope);
+  return response.data;
 }
 
 /** 查询运行最新快照。 */

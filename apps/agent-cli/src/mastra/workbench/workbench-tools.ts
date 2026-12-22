@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createTool } from "@mastra/core/tools";
 import { toStandardSchema, type PublicSchema } from "@mastra/core/schema";
-import { WORKBENCH_TOOLS, WORKBENCH_RUN_LIMITS, parseWorkbenchToolCall, type WorkbenchRuntimeInput, type WorkbenchToolId } from "@orbit/runtime-contracts";
+import { WORKBENCH_TOOLS, WORKBENCH_RUN_LIMITS, parseWorkbenchToolCall, type WorkbenchOperation, type WorkbenchRuntimeInput, type WorkbenchToolId } from "@orbit/runtime-contracts";
 import { resolveAgentServiceToken, resolveServiceEndpoint } from "@orbit/service-auth";
 import { workbenchToolOutput } from "./workbench-tool-output.js";
 import { WorkbenchRuntimeError } from "./workbench-runtime-error.js";
@@ -34,7 +34,7 @@ export function createWorkbenchToolClient(input: WorkbenchRuntimeInput, signal: 
     let payload;
     try { payload = JSON.parse(raw); } catch { throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "产品工具返回格式无效。"); }
     if (!response.ok || payload?.ok !== true) throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "产品工具拒绝调用，请核对当前回合与参数。");
-    const operation = payload.data;
+    const operation: WorkbenchOperation | undefined = payload.data;
     if (!operation || typeof operation.id !== "string" || !operation.id || operation.sessionId !== input.sessionId || operation.tool !== call.tool
       || typeof operation.turnId !== "string" || !operation.turnId || typeof operation.status !== "string" || !Array.isArray(operation.resources)) {
       throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "产品工具回执无效，请核对操作记录。");
@@ -45,8 +45,14 @@ export function createWorkbenchToolClient(input: WorkbenchRuntimeInput, signal: 
     }
     // 跨回合待核对操作属于原回合，不能把旧用量重复算到当前回合。
     const usage = operation.turnId === input.turnId ? operation.result?.executionUsage : undefined;
-    if (usage && [usage.calls, usage.reservedTokens, usage.toolCalls].every(value => Number.isSafeInteger(value) && value >= 0)) options.onDelegation?.(usage);
-    return { operationId: operation.id, status: operation.status, result: workbenchToolOutput(call.tool, operation.result), resources: operation.resources, error: operation.error };
+    if (usage && typeof usage === "object" && "calls" in usage && "reservedTokens" in usage && "toolCalls" in usage) {
+      const { calls, reservedTokens, toolCalls } = usage;
+      if (typeof calls === "number" && typeof reservedTokens === "number" && typeof toolCalls === "number"
+        && [calls, reservedTokens, toolCalls].every(value => Number.isSafeInteger(value) && value >= 0)) {
+        options.onDelegation?.({ calls, reservedTokens, toolCalls });
+      }
+    }
+    return { operationId: operation.id, status: operation.status, result: workbenchToolOutput(call.tool, operation.result, call.arguments), resources: operation.resources, error: operation.error, retryCount: operation.retryCount };
   };
 }
 

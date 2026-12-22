@@ -153,8 +153,10 @@ export class ModelPolicyManager {
     const sessionProjected = state.sessionPromptTokens + state.sessionCompletionTokens + estimatedPromptTokens;
     const dailyProjected = state.dailyPromptTokens + state.dailyCompletionTokens + estimatedPromptTokens;
 
-    const overSession = sessionProjected > RUNTIME_CONFIG.modelSessionTokenBudget;
-    const overDaily = dailyProjected > RUNTIME_CONFIG.modelDailyTokenBudget;
+    // A zero cap tracks usage without rejecting or changing the selected model.
+    const { modelSessionTokenBudget, modelDailyTokenBudget } = RUNTIME_CONFIG;
+    const overSession = modelSessionTokenBudget > 0 && sessionProjected > modelSessionTokenBudget;
+    const overDaily = modelDailyTokenBudget > 0 && dailyProjected > modelDailyTokenBudget;
     if (!overSession && !overDaily) {
       return {
         role,

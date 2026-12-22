@@ -1,13 +1,20 @@
 import type {
-  WorkbenchAttachment, WorkbenchCreateInput, WorkbenchSession, WorkbenchSessionView, WorkbenchSessionPage,
+  WorkbenchFile, WorkbenchAttachment, WorkbenchCreateInput, WorkbenchSession, WorkbenchSessionView, WorkbenchSessionPage,
   WorkbenchHistoryPage, WorkbenchEventPage, WorkbenchTurn, WorkbenchMessageInput, WorkbenchTask, AgentBuilderSession,
 } from "@orbit/runtime-contracts";
 import { jsonRequest, requestJson } from "./client";
 
 const root = "/api/workbench";
+/** 原件地址限于当前会话。 */
+export function workbenchFileUrl(sessionId: string, fileId: string) {
+  return `${sessionPath(sessionId)}/files/${encodeURIComponent(fileId)}`;
+}
 const sessionPath = (id: string) => `${root}/sessions/${encodeURIComponent(id)}`;
 /** 主会话专用 API；不复用普通聊天 ID，也不向尚未实现的模型执行入口提交消息。 */
 export const workbenchApi = {
+  uploadFile: async (id: string, file: File) => (await requestJson<{ data: WorkbenchFile }>(`${sessionPath(id)}/files?${new URLSearchParams({ name: file.name })}`, {
+    method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
+  })).data,
   attachments: async (id: string) => (await requestJson<{ data: WorkbenchAttachment[] }>(`${sessionPath(id)}/attachments`)).data,
   uploadAttachment: async (id: string, name: string, content: unknown) => (await requestJson<{ data: WorkbenchAttachment }>(`${sessionPath(id)}/attachments`, jsonRequest("POST", { name, package: content }))).data,
   removeAttachment: async (id: string, attachmentId: string) => (await requestJson<{ data: { removed: boolean } }>(`${sessionPath(id)}/attachments/${encodeURIComponent(attachmentId)}`, jsonRequest("DELETE", {}))).data,

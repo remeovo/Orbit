@@ -2,7 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { normalizeAgentConfiguration } from "@orbit/workflow-core";
 import type { WorkbenchToolCall, WorkbenchResource } from "@orbit/runtime-contracts";
 import { AgentProfileService } from "../agents/agent-profile.service.js";
-import { AgentVersionService } from "../agents/agent-version.service.js";
+import { AgentVersionNotFoundError, AgentVersionService } from "../agents/agent-version.service.js";
 import { AgentWorkbenchService } from "../agents/agent-workbench.service.js";
 import { WorkflowRunsService } from "../workflow-runs/workflow-runs.service.js";
 import { WorkbenchModelTools } from "./workbench-model-tools.service.js";
@@ -48,6 +48,21 @@ export class WorkbenchAgentTools {
     if (call.tool === "get_agent") return { data: { agent: current }, resources: [] };
     if (call.tool === "list_agent_versions") return { data: { versions: this.versions.list(current.id).slice(-20) }, resources: [] };
     if (args.revision !== current.revision) throw new WorkbenchError("WORKBENCH_CONFLICT", "Agent 已更新，请重新读取。", 409);
+    if (call.tool === "publish_agent_version") {
+      if (linked.length >= 100 && !linked.some(resource => resource.type === "agent" && resource.id === current.id)) {
+        throw new WorkbenchError("WORKBENCH_LIMIT", "主会话产物引用达到上限，请开始新会话。", 429);
+      }
+      try {
+        const { id, agentProfileId, version, name, contentHash, releaseNotes } = await this.versions.publish(
+          current.id, { releaseNotes: args.releaseNotes }, { expectedRevision: current.revision, signal },
+        );
+        return { data: { version: { id, agentProfileId, version, name, contentHash, releaseNotes } },
+          resources: [{ type: "agent" as const, id: current.id, revision: current.revision, versionId: id }] };
+      } catch (error) {
+        if (error instanceof AgentVersionNotFoundError) throw new WorkbenchError("WORKBENCH_NOT_FOUND", "Agent 不存在。", 404);
+        throw error;
+      }
+    }
     if (call.tool === "update_agent") {
       const patch = args.patch as Record<string, unknown>;
       const { modelId, ...fields } = patch;

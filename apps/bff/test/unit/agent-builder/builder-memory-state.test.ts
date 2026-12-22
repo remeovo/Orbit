@@ -31,3 +31,11 @@ it("原样复用摘要允许，摘要回退或缺失上下文记录不允许", (
   expect(() => validateBuilderMemoryResult(next, { ...result, memory: { ...memory, summary: "擅自改写" }, contextSnapshot: { ...result.contextSnapshot!, summaryCalls: 0 } })).toThrow();
   expect(() => validateBuilderMemoryResult(session, { text: "完成", plan, operations: [], skillVersion: "v1" })).toThrow();
 });
+
+it("未采用的归纳计入调用数，只有采用的摘要推进修订和覆盖位置", () => {
+  const snapshot = result.contextSnapshot!;
+  expect(validateBuilderMemoryResult(session, { ...result, contextSnapshot: { ...snapshot, summaryCalls: 2 } }).memory).toEqual(memory);
+  const withoutMemory = { ...result, memory: undefined, contextSnapshot: { ...snapshot, summaryCalls: 1, memoryRevision: 0, coveredThroughMessageId: undefined, includedMessageIds: messages.map(message => message.id) } };
+  expect(validateBuilderMemoryResult(session, withoutMemory).memory).toBeUndefined();
+  expect(() => validateBuilderMemoryResult(session, { ...result, memory: { ...memory, revision: 3 }, contextSnapshot: { ...snapshot, memoryRevision: 3, summaryCalls: 2 } })).toThrow();
+});

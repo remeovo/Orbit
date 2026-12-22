@@ -204,7 +204,7 @@ export const domainErrors: Record<
   WORKBENCH_MODEL_UNAVAILABLE: { kind: "unavailable", message: "主助手模型不支持工具或连接不可用，请检查模型配置。" },
   WORKBENCH_MODEL_FAILED: { kind: "server", message: "主助手未完整完成本轮，已产生资源仍保留，请查看操作记录。" },
   WORKBENCH_MODEL_BUDGET: { kind: "rate-limit", message: "运行服务的模型用量已达到预算，请检查模型预算配置。" },
-  WORKBENCH_CONTEXT_LIMIT: { kind: "validation", message: "本轮上下文超过预算，请缩小需求或开始新会话；历史仍保留。" },
+  WORKBENCH_CONTEXT_LIMIT: { kind: "unavailable", message: "这一步暂时未完成。会话和已完成的操作已保留。" },
   WORKBENCH_TOOL_LIMIT: { kind: "rate-limit", message: "本轮工具调用达到上限，请先核对已有操作结果。" },
   WORKBENCH_TOOL_FAILED: { kind: "server", message: "本轮包含未完成的工具调用，请核对操作记录。" },
   WORKBENCH_TIMEOUT: { kind: "timeout", message: "主助手本轮超时，已产生资源保留，请查询后再继续。" },

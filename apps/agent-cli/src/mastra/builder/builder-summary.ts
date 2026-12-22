@@ -1,5 +1,5 @@
 import { summarySources } from "../context/summary-sources.js";
-import { BuilderRuntimeError } from "./builder-runtime-error.js";
+import { BuilderRuntimeError, BuilderSummaryReferenceError } from "./builder-runtime-error.js";
 import type { InputProcessorOrWorkflow } from "@mastra/core/processors";
 import { BUILDER_RUN_LIMITS, type AgentUsage, parseBuilderMemory } from "@orbit/runtime-contracts";
 import { randomUUID } from "node:crypto";
@@ -39,7 +39,7 @@ export async function summarizeBuilderHistory(options: {
   const data = value as Record<string, unknown>;
   let facts;
   try { facts = { confirmedConstraints: sources.resolveConstraints(data.confirmedConstraintIds), openQuestions: sources.resolveQuestions(data.openQuestionIds) }; }
-  catch { throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "设计记忆引用了不存在的原文片段，原始历史仍保留。"); }
+  catch { throw new BuilderSummaryReferenceError(); }
   const parsed = parseBuilderMemory({ summary: data.summary, ...facts, revision: 1, basedOnSessionRevision: 0, coveredThroughMessageId: options.messages.at(-1)!.id });
   return { summary: parsed.summary, confirmedConstraints: parsed.confirmedConstraints, openQuestions: parsed.openQuestions };
 }

@@ -26,6 +26,7 @@ const connectionSchema = z
       .optional(),
     apiKey: z.string().trim().max(8192).optional(),
     supportsTools: z.boolean().optional(),
+    supportsImages: z.boolean().optional(),
     contextWindowTokens: z.number().int().min(1).max(100_000_000).optional(),
   })
   .strict();

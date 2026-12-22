@@ -1,3 +1,4 @@
+import { WORKBENCH_FILE_LIMITS } from "./workbench-files.js";
 import { assertWorkflowInputBudget } from "@orbit/workflow-core";
 import { SPACE_WORKFLOW_FILE_LIMIT, SPACE_WORKFLOW_FILES_INPUT, type WorkbenchCreateInput, type WorkbenchMessageInput, type WorkbenchSession, type WorkbenchResource, type WorkbenchWorkspaceInput } from "./workbench.js";
 
@@ -27,9 +28,13 @@ export function parseWorkbenchCreate(value: unknown): WorkbenchCreateInput {
 }
 /** 请求 ID 与修订在幂等核对之前保持原语义；只规范化消息首尾空白。 */
 export function parseWorkbenchMessage(value: unknown): WorkbenchMessageInput {
-  const input = record(value, ["turnId", "revision", "message", "spaceRun", "workflowRun"]);
+  const input = record(value, ["turnId", "revision", "message", "spaceRun", "workflowRun", "fileIds"]);
   if (typeof input.revision !== "number") throw new Error("revision 必须为整数。");
-  const result = { turnId: workbenchId(input.turnId), revision: workbenchInteger(input.revision), message: text(input.message, 4000) };
+  const ids = input.fileIds;
+  if (ids !== undefined && (!Array.isArray(ids) || ids.length > WORKBENCH_FILE_LIMITS.maxPerMessage || new Set(ids).size !== ids.length)) throw new Error("消息附件无效或数量超限。");
+  const fileIds = Array.isArray(ids) ? ids.map(workbenchId) : [];
+  if (fileIds.length && (input.spaceRun !== undefined || input.workflowRun !== undefined)) throw new Error("空间运行不能同时提交消息附件。");
+  const result = { turnId: workbenchId(input.turnId), revision: workbenchInteger(input.revision), message: text(input.message, WORKBENCH_FILE_LIMITS.pasteThreshold), ...(fileIds.length ? { fileIds } : {}) };
   if (input.workflowRun !== undefined) {
     if (input.spaceRun !== undefined) throw new Error("每轮只能选择一种空间任务。");
     const selection = record(input.workflowRun, ["versionId", "inputs", "fileIds", "outputName"]);

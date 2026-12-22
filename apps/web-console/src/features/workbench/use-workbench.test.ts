@@ -12,7 +12,7 @@ vi.mock("react", () => ({
   useEffect: (effect: () => void | (() => void)) => { runtime.effects.push(effect); },
 }));
 vi.mock("./use-workbench-session", () => ({ useWorkbenchSession: () => ({ session: runtime.view, loading: false, error: "", ...state }) }));
-vi.mock("../../api/workbench", () => ({ workbenchApi: { list: vi.fn(), send: vi.fn(), turn: vi.fn() } }));
+vi.mock("../../api/workbench", () => ({ workbenchApi: { list: vi.fn(), send: vi.fn(), turn: vi.fn(), uploadFile: vi.fn() } }));
 vi.mock("../../api/agent-builder", () => ({ agentBuilderApi: { catalog: vi.fn(async () => ({ models: [], skills: [] })) } }));
 const storage = new Map<string, string>();
 let cleanup: (() => void) | undefined;
@@ -48,7 +48,7 @@ it("恢复会话还未读到内容时不能新建替代会话；方案脏状态�
   runtime.view = session; render().setDesignDirty(true); render().select("other");
   expect(render().id).toBe("stored"); expect(render().error).toContain("手工修改");
 });
-it("新会话无模型不会隐式选用模型；切换回会话保留各自输入", async () => {
+it("没有可用模型时不创建会话；切换回会话保留各自输入", async () => {
   runtime.view = undefined; storage.clear();
   vi.mocked(agentBuilderApi.catalog).mockResolvedValue({ models: [], skills: [] });
   await render().refresh();
@@ -116,4 +116,45 @@ it("打开已翻页的主会话后，保留目录中已加载的对话", async (
   runtime.effects.at(-1)!();
   await Promise.resolve();
   expect(render().sessions.map(item => item.id)).toEqual(["s", "older"]);
+});
+
+it("打开历史会话显示绑定模型，返回新会话立即恢复新会话的选择", () => {
+  const workbench = render();
+  workbench.setModelId("new-model");
+  expect(render().modelId).toBe("qa");
+  render().select("other");
+  expect(render().modelId).toBe("");
+  runtime.view = { ...session, id: "other", modelId: "other-model" };
+  expect(render().modelId).toBe("other-model");
+  render().reset();
+  expect(render().modelId).toBe("new-model");
+});
+
+
+it("长文本转为原件上传，发送失败保留原稿，确认发送后清除草稿", async () => {
+  const text = "长文".repeat(2100);
+  render().setDraft(text);
+  vi.mocked(api.uploadFile).mockRejectedValueOnce(new Error("upload offline"));
+  expect(await render().send()).toBe(false);
+  expect(render().draft).toBe(text);
+  expect(api.send).not.toHaveBeenCalled();
+  vi.mocked(api.uploadFile).mockResolvedValue({ id: "attachment", name: "消息原文.txt", kind: "text", mediaType: "text/plain", bytes: 12600 });
+  vi.mocked(api.send).mockResolvedValue({ turn: {} as never, replayed: false });
+  expect(await render().send()).toBe(true);
+  expect(await vi.mocked(api.uploadFile).mock.calls.at(-1)?.[1].text()).toBe(text);
+  expect(api.send).toHaveBeenCalledWith("s", expect.objectContaining({ fileIds: ["attachment"], message: "请查看这条消息的附件。" }));
+  expect(render().draft).toBe("");
+});
+
+it("发起空间 CSV 时只提交空间选择，保留待发的消息附件", async () => {
+  const file = new File(["清单"], "需求.txt", { type: "text/plain" });
+  render().addDraftFiles([file]);
+  render().setDraft("汇总本轮 CSV");
+  const spaceRun = { versionId: "fixed", inputIds: ["space-csv"] };
+  vi.mocked(api.send).mockResolvedValue({ turn: {} as never, replayed: false });
+  expect(await render().send(undefined, spaceRun)).toBe(true);
+  expect(api.send).toHaveBeenCalledWith("s", expect.objectContaining({ message: "汇总本轮 CSV", spaceRun }));
+  expect(vi.mocked(api.send).mock.calls[0]?.[1].fileIds).toBeUndefined();
+  expect(api.uploadFile).not.toHaveBeenCalled();
+  expect(render().draftFiles).toEqual([file]);
 });

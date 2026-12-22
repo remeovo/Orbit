@@ -29,3 +29,4 @@ export * from "./workbench-input.js";
 export * from "./workbench-tools.js";
 export * from "./workbench-runtime.js";
 export * from "./workbench-attachments.js";
+export * from "./workbench-files.js";

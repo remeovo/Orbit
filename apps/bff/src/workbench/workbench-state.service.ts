@@ -1,10 +1,10 @@
 import { Inject, Injectable, type OnModuleInit } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  parseWorkbenchCreate, parseWorkbenchMessage, parseWorkbenchPage, parseWorkbenchResource, workbenchId, parseWorkbenchLifecycle, parseWorkbenchWorkspace,
+  WORKBENCH_FILE_LIMITS, isWorkbenchContextError, parseWorkbenchCreate, parseWorkbenchMessage, parseWorkbenchPage, parseWorkbenchResource, workbenchId, parseWorkbenchLifecycle, parseWorkbenchWorkspace,
   type SpaceWorkflowRunReference, type WorkbenchRuntimeEvent, type WorkbenchSession, type WorkbenchSessionView, type WorkbenchTurn, type WorkbenchTask, type WorkbenchResource, type WorkbenchOperation,
 } from "@orbit/runtime-contracts";
-import { workbenchHistory, validateWorkbenchContext } from "./workbench-context.js";
+import { workbenchContextReply, workbenchHistory, validateWorkbenchContext } from "./workbench-context.js";
 import { WorkbenchRepository } from "./workbench.repository.js";
 import { WorkbenchError } from "./workbench.errors.js";
 
@@ -29,7 +29,7 @@ export class WorkbenchStateService implements OnModuleInit {
   get(id: string): WorkbenchSessionView {
     this.parse(() => workbenchId(id));
     const session = this.repository.session(id), history = this.history(id, { limit: 10 });
-    return { ...session, turns: history.items, tasks: this.repository.tasks(id), operations: this.repository.operations(id).slice(-50), resources: this.repository.resources(id),
+    return { ...session, turns: history.items, tasks: this.repository.tasks(id), operations: history.operations, resources: this.repository.resources(id),
       history: { totalTurns: history.totalTurns, ...(history.nextBefore === undefined ? {} : { nextBefore: history.nextBefore }) }, lastSequence: this.repository.lastSequence(id) };
   }
   /** 模型专用增量上下文；与界面近期历史分页分开，绝不静默丢弃未摘要原文。 */
@@ -63,7 +63,7 @@ export class WorkbenchStateService implements OnModuleInit {
     const totalTurns = this.repository.turnCount(id), before = query.before ?? totalTurns + 1;
     if (before > totalTurns + 1) throw new WorkbenchError("WORKBENCH_INPUT_INVALID", "历史游标超出当前会话。");
     const items = this.repository.turns(id, query.limit, before);
-    return { items, totalTurns, ...(items[0] && items[0].ordinal > 1 ? { nextBefore: items[0].ordinal } : {}) };
+    return { items, totalTurns, operations: this.repository.operationsForTurns(id, items.map(turn => turn.id)), ...(items[0] && items[0].ordinal > 1 ? { nextBefore: items[0].ordinal } : {}) };
   }
   /** 从已提交序号回放事件，不执行原请求。 */
   events(id: string, value: unknown = {}) {
@@ -93,9 +93,18 @@ export class WorkbenchStateService implements OnModuleInit {
       if (this.repository.turns(id, 1)[0]?.status === "running") throw new WorkbenchError("WORKBENCH_BUSY", "主会话已有运行中的回合。", 409);
       const count = this.repository.turnCount(id);
       if (count >= 500) throw new WorkbenchError("WORKBENCH_LIMIT", "主会话已达到 500 个回合，请开始新会话。", 429);
-      const turn: WorkbenchTurn = { id: input.turnId, sessionId: id, ordinal: count + 1, baseRevision: input.revision, requestFingerprint: fingerprint,
+      const files = input.fileIds?.map(fileId => {
+        const staged = this.repository.messageFile(id, fileId);
+        if (!staged || staged.turnId || staged.createdAt < Date.now() - WORKBENCH_FILE_LIMITS.stagedTtlMs) {
+          throw new WorkbenchError("WORKBENCH_ATTACHMENT_NOT_FOUND", "消息附件已发送、已过期或不属于该会话，请重新添加。", 404);
+        }
+        return staged.file;
+      });
+      const turn: WorkbenchTurn = { ...(files?.length ? { files } : {}), id: input.turnId, sessionId: id, ordinal: count + 1, baseRevision: input.revision, requestFingerprint: fingerprint,
         message: input.message, ...(input.spaceRun && { spaceRun: input.spaceRun }), ...(workflowRun && { workflowRun }), modelId: session.modelId, status: "running", startedAt: Date.now() };
-      this.repository.saveTurn(turn); this.repository.append(id, { type: "turn.updated", turn }); this.touch(session);
+      this.repository.saveTurn(turn);
+      if (input.fileIds?.length) this.repository.bindMessageFiles(id, turn.id, input.fileIds);
+      this.repository.append(id, { type: "turn.updated", turn }); this.touch(session);
       return { turn, replayed: false };
     });
   }
@@ -108,6 +117,13 @@ export class WorkbenchStateService implements OnModuleInit {
       const context = "reply" in result && result.context ? validateWorkbenchContext(session, turn, this.context(id, turnId).history, result.context) : undefined;
       if (context) session.memory = context.memory;
       const finished: WorkbenchTurn = { ...turn, ...("reply" in result ? { reply: result.reply } : result), ...(context ? { contextSnapshot: context.snapshot } : {}), status: "reply" in result ? "succeeded" : "failed", finishedAt: Date.now() };
+      if (isWorkbenchContextError(finished.error?.code) || finished.error?.code === "WORKBENCH_MODEL_FAILED") {
+        const operations = this.repository.operations(id).filter(operation => operation.turnId === turnId);
+        if (isWorkbenchContextError(finished.error?.code)) finished.reply = workbenchContextReply(operations);
+        else if (operations.some(operation => operation.status === "succeeded" && operation.resources.some(resource => resource.type === "run"))) {
+          finished.reply = "试跑或运行已启动。你可以打开「查看运行结果」查看最新状态。";
+        }
+      }
       this.repository.saveTurn(finished); this.repository.append(id, { type: "turn.updated", turn: finished });
       // 回复结束不代表子任务达成；仍活动的设计标记为暂停，保留继续所需上下文。
       this.stopTasks(id, turnId, "suspended"); this.touch(session);

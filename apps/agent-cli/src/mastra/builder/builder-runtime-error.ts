@@ -4,3 +4,8 @@ import type { BuilderRuntimeErrorCode } from "@orbit/runtime-contracts";
 export class BuilderRuntimeError extends Error {
   constructor(readonly code: BuilderRuntimeErrorCode, message: string) { super(message); }
 }
+
+/** 归纳模型提交了无法从本批原文解析的来源 ID。 */
+export class BuilderSummaryReferenceError extends BuilderRuntimeError {
+  constructor() { super("BUILDER_CONTEXT_FAILED", "设计记忆引用了不存在的原文片段，原始历史仍保留。"); }
+}

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  DEFAULT_AGENT_CONFIGURATION,
   stableSerialize,
   validateWorkflowJsonSchema,
   type AgentVersion,
@@ -35,17 +36,21 @@ function safeRequestContext(value: Record<string, unknown> | undefined): Record<
   return Object.fromEntries(allowed.flatMap((key) => value?.[key] === undefined ? [] : [[key, value[key]]]));
 }
 
-function parseAgentOutput(text: string): Record<string, unknown> {
+const defaultTextSchema = stableSerialize(DEFAULT_AGENT_CONFIGURATION.outputSchema);
+
+function parseAgentOutput(text: string, native: boolean): Record<string, unknown> | undefined {
   const trimmed = text.trim();
-  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+  // 兼容旧版本的普通文本，以及显式返回 JSON 对象的 Agent。
+  const startsWithJsonKey = /^\{\s*"/.test(trimmed);
+  if (native || startsWithJsonKey || (trimmed.startsWith("{") && trimmed.endsWith("}"))) {
     try {
-      const value = JSON.parse(trimmed) as unknown;
+      const value: unknown = JSON.parse(trimmed);
       if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
     } catch {
-      // 非 JSON 文本按默认 text 输出处理，再由发布版本 schema 决定是否合法。
+      // 明确按 JSON 输出的内容解析失败时，由执行器报告节点错误。
     }
   }
-  return { text };
+  return native || startsWithJsonKey ? undefined : { text };
 }
 
 function isTerminalAgentRun(run: AgentRunSnapshot | null | undefined): run is AgentRunSnapshot {
@@ -84,13 +89,18 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
         { parentNodeId: node.id, agentProfileId: config.agentProfileId, agentVersionId: config.agentVersionId },
       );
     }
-    if (stableSerialize(version.outputSchema) !== stableSerialize(config.outputSchema)) {
+    const outputSchema = stableSerialize(version.outputSchema);
+    if (outputSchema !== stableSerialize(config.outputSchema)) {
       throw workflowAgentError(
         "WORKFLOW_AGENT_OUTPUT_SCHEMA_MISMATCH",
         `Agent 节点 ${node.id} 的输出 schema 与发布版本不一致。`,
         { parentNodeId: node.id, agentVersionId: version.id },
       );
     }
+    const plainText = version.outputMode !== "native" && outputSchema === defaultTextSchema;
+    const outputInstruction = plainText
+      ? "Return the result directly as plain text or Markdown. Do not wrap the result in a JSON object or escape its line breaks."
+      : `Return a JSON object matching this output schema. Do not wrap it in Markdown: ${outputSchema}`;
     const ownerId = typeof context.requestContext?.ownerId === "string"
       ? context.requestContext.ownerId.trim()
       : "";
@@ -124,7 +134,7 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
       threadId: stableId("workflow-agent-thread", identityParts),
       messages: [
         ...version.instructions.map((content) => ({ role: "system" as const, content })),
-        { role: "system", content: `Return a JSON object matching this output schema. Do not wrap it in Markdown: ${stableSerialize(version.outputSchema)}` },
+        { role: "system", content: outputInstruction },
         { role: "user", content: stableSerialize(inputs) },
       ],
       requestContext: {
@@ -215,7 +225,14 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
         { parentNodeId: node.id, childRunId, agentVersionId: version.id },
       );
     }
-    const output = parseAgentOutput(final.text);
+    const output = parseAgentOutput(final.text, version.outputMode === "native");
+    if (!output) {
+      throw workflowAgentError(
+        "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID",
+        `Agent child run ${childRunId} 返回的 JSON 不是有效对象。`,
+        { parentNodeId: node.id, childRunId, agentVersionId: version.id },
+      );
+    }
     const schemaDiagnostics = validateWorkflowJsonSchema(output, version.outputSchema, node.id, ["output"]);
     if (schemaDiagnostics.some((item) => item.severity === "error")) {
       throw workflowAgentError(

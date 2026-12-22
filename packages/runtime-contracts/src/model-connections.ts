@@ -8,6 +8,8 @@ export type ModelConnectionInput = {
   apiKey?: string;
   /** 用户声明，未配置不推断为支持。 */
   supportsTools?: boolean;
+  /** 连接明确允许将用户附图交给视觉模型。 */
+  supportsImages?: boolean;
   /** 模型实际容量声明，与部署预算上限取较小值。 */
   contextWindowTokens?: number;
 };

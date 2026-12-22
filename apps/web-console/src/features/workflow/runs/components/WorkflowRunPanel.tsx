@@ -1,13 +1,10 @@
 import { WorkspaceDisclosure } from "../../../../components/controls/WorkspaceDisclosure";
 import { Button } from "../../../../components/beui/components/motion/button/base";
-import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
 import { WorkspaceSelect } from "../../../../components/controls/WorkspaceSelect";
 import { getErrorMessage, UserInputError, createAppError } from "../../../../lib/errors/error-factory";
 import { useEffect, useMemo, useState } from "react";
-import { Ban, Braces, CircleStop, Clock3, FlaskConical, ListTree, Play, Radio, RotateCcw, X } from "lucide-react";
+import { Ban, Braces, CircleStop, Clock3, FlaskConical, ListTree, Pencil, Play, Radio, RotateCcw, X } from "lucide-react";
 import type {
-  NodePort,
-  StartNodeConfig,
   WorkflowDraft,
   WorkflowNode,
   WorkflowRunMode,
@@ -17,9 +14,8 @@ import type {
 import type { WorkflowVersionSummary } from "../../../../api/index";
 import type { WorkflowRunPhase } from "../use-workflow-run";
 import { selectRunTraces } from "../run-trace";
+import { collectWorkflowRunInputs, workflowRunFields, WorkflowRunInput } from "./WorkflowRunInput";
 import { WorkflowRunInterruptCard, type WorkflowRunInterruptDecision } from "./WorkflowRunInterruptCard";
-
-type InputField = { id: string; name: string; dataType: NodePort["dataType"]; required?: boolean; defaultValue?: unknown };
 
 const statusLabel: Record<string, string> = {
   queued: "排队中",
@@ -37,41 +33,6 @@ function modeLabel(mode: WorkflowRunMode): string {
   return mode === "node-test" ? "单节点试运行" : mode === "draft" ? "草稿试运行" : "发布版本运行";
 }
 
-function workflowFields(draft: WorkflowDraft): InputField[] {
-  const start = draft.nodes.find((node) => node.kind === "builtin" && node.type === "start");
-  if (!start || start.kind !== "builtin" || start.type !== "start") return [];
-  return (start.config as StartNodeConfig).inputs;
-}
-
-function parseInput(raw: string, field: InputField): unknown {
-  if (!raw.trim()) return field.defaultValue;
-  if (field.dataType === "number") {
-    const value = Number(raw);
-    if (!Number.isFinite(value)) throw new UserInputError(`${field.name} 必须是数字。`);
-    return value;
-  }
-  if (field.dataType === "boolean") {
-    if (raw === "true") return true;
-    if (raw === "false") return false;
-    throw new UserInputError(`${field.name} 必须是 true 或 false。`);
-  }
-  if (field.dataType === "object" || field.dataType === "array") return JSON.parse(raw) as unknown;
-  if (field.dataType === "any") {
-    try { return JSON.parse(raw) as unknown; } catch { return raw; }
-  }
-  return raw;
-}
-
-function collectInputs(fields: InputField[], values: Record<string, string>): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  for (const field of fields) {
-    const value = parseInput(values[field.id] ?? "", field);
-    if (value === undefined && field.required) throw new UserInputError(`${field.name} 是必填输入。`);
-    if (value !== undefined) result[field.id] = value;
-  }
-  return result;
-}
-
 function json(value: unknown): string {
   return value === undefined ? "—" : JSON.stringify(value, null, 2);
 }
@@ -84,22 +45,6 @@ function eventSummary(event: WorkflowRuntimeEvent): string {
   if (event.type === "node.input") return `${event.nodeId} · 业务输入已解析`;
   if (event.type === "run.output") return "工作流输出已生成";
   return `${event.nodeId} · ${event.reason}`;
-}
-
-function InputControl({ field, value, onChange }: { field: InputField; value: string; onChange: (value: string) => void }) {
-  const multiline = field.dataType === "object" || field.dataType === "array" || field.dataType === "any";
-  return (
-    <label className="workflow-run-field">
-      <span>{field.name}{field.required ? <b>*</b> : null}<code>{field.dataType}</code></span>
-      {field.dataType === "boolean" ? (
-        <WorkspaceSelect value={value} onValueChange={(nextValue) => onChange(nextValue)}><option value="">未设置</option><option value="true">true</option><option value="false">false</option></WorkspaceSelect>
-      ) : multiline ? (
-        <textarea rows={2} value={value} placeholder={field.dataType === "any" ? "文本或 JSON" : `${field.dataType} JSON`} onChange={(event) => onChange(event.target.value)} />
-      ) : (
-        <WorkspaceInput type={field.dataType === "number" ? "number" : "text"} value={value} placeholder={field.defaultValue === undefined ? "输入测试值" : String(field.defaultValue)} onChange={(event) => onChange(event.target.value)} />
-      )}
-    </label>
-  );
 }
 
 /** 画布下方的运行控制台：输入、事件轨道和节点 trace 同屏。 */
@@ -117,6 +62,7 @@ export function WorkflowRunPanel(props: {
   versions: WorkflowVersionSummary[];
   history: WorkflowRunSnapshot[];
   onSelectHistory: (id: string) => void;
+  onEditDraftNode: (id: string) => void;
   message: string;
   decisionPending: boolean;
   onStart: (input: { inputs: Record<string, unknown>; nodeInputs: Record<string, unknown>; targetNodeId?: string; versionId?: string }) => void;
@@ -125,7 +71,7 @@ export function WorkflowRunPanel(props: {
   onClose: () => void;
 }) {
   const definition = props.definition === undefined ? props.draft : props.definition;
-  const workflowInputFields = useMemo(() => definition ? workflowFields(definition) : [], [definition]);
+  const workflowInputFields = useMemo(() => definition ? workflowRunFields(definition) : [], [definition]);
   const nodeInputFields = props.mode === "node-test" ? (props.selectedNode?.ports.inputs ?? []) : [];
   // 以输入契约隔离表单；查看节点/刷新版本列表不会清空用户已填内容。
   const inputKey = `${props.draft.id}:${props.mode}:${props.versionId ?? ""}:${JSON.stringify(workflowInputFields)}`;
@@ -153,6 +99,11 @@ export function WorkflowRunPanel(props: {
     ?? traces.find((item) => item.status === "failed" || item.status === "running" || item.status === "waiting")
     ?? traces[0];
   const failedResponse = trace?.status === "failed" ? trace.events.flatMap((event) => event.type === "node.output" && event.delta ? [event.delta] : []).join("") : "";
+  // 历史快照和容器实例可能与当前草稿同名，只有对应的顶层节点可以直接编辑。
+  const snapshotNode = trace && (!trace.containerId || trace.containerId === trace.nodeId) && (trace.executionPath?.length ?? 0) <= 1
+    ? definition?.nodes.find(node => node.id === trace.nodeId) : undefined;
+  const draftNode = props.phase === "terminal" && props.run?.workflowId === props.draft.id && snapshotNode
+    ? props.draft.nodes.find(node => node.id === snapshotNode.id && node.kind === snapshotNode.kind && node.type === snapshotNode.type) : undefined;
   const canStart = Boolean(definition) && (props.phase === "idle" || props.phase === "terminal" || props.phase === "error")
     && (props.mode !== "production" || Boolean(versionId))
     && (props.mode !== "node-test" || Boolean(props.selectedNode));
@@ -165,8 +116,8 @@ export function WorkflowRunPanel(props: {
       if (props.mode === "node-test" && !props.selectedNode) throw new UserInputError("请先在画布中选择一个节点。");
       if (props.mode === "production" && !versionId) throw new UserInputError("请先选择一个已发布版本。");
       props.onStart({
-        inputs: collectInputs(workflowInputFields, inputs),
-        nodeInputs: collectInputs(nodeInputFields, nodeInputs),
+        inputs: collectWorkflowRunInputs(workflowInputFields, inputs),
+        nodeInputs: collectWorkflowRunInputs(nodeInputFields, nodeInputs),
         targetNodeId: props.mode === "node-test" ? props.selectedNode?.id : undefined,
         versionId: props.mode === "production" ? versionId : undefined,
       });
@@ -203,9 +154,9 @@ export function WorkflowRunPanel(props: {
             </WorkspaceSelect></label>
           ) : null}
           {props.mode === "production" && props.versions.length === 0 ? <div className="workflow-run-empty">还没有可运行的发布版本。请先在右上角「发布」中创建不可变版本。</div> : null}
-          {workflowInputFields.map((field) => <InputControl key={`workflow-${field.id}`} field={field} value={inputs[field.id] ?? ""} onChange={(value) => setForms((current) => ({ ...current, [inputKey]: { ...current[inputKey], [field.id]: value } }))} />)}
+          {workflowInputFields.map((field) => <WorkflowRunInput key={`workflow-${field.id}`} field={field} value={inputs[field.id] ?? ""} onChange={(value) => setForms((current) => ({ ...current, [inputKey]: { ...current[inputKey], [field.id]: value } }))} />)}
           {props.mode === "node-test" ? <div className="workflow-run-node-input-title"><FlaskConical aria-hidden="true" />{props.selectedNode ? `${props.selectedNode.label} 的节点输入` : "尚未选择节点"}</div> : null}
-          {nodeInputFields.map((field) => <InputControl key={`node-${field.id}`} field={field} value={nodeInputs[field.id] ?? ""} onChange={(value) => setForms((current) => ({ ...current, [nodeKey]: { ...current[nodeKey], [field.id]: value } }))} />)}
+          {nodeInputFields.map((field) => <WorkflowRunInput key={`node-${field.id}`} field={field} value={nodeInputs[field.id] ?? ""} onChange={(value) => setForms((current) => ({ ...current, [nodeKey]: { ...current[nodeKey], [field.id]: value } }))} />)}
           {workflowInputFields.length === 0 && nodeInputFields.length === 0 && props.mode !== "production" ? <div className="workflow-run-empty">当前运行不需要补充输入。</div> : null}
           <Button variant="ghost" size="sm" type="button" className="workflow-run-start" disabled={!canStart || props.phase === "preparing"} onClick={start}>
             {props.phase === "starting" || props.phase === "preparing" ? <RotateCcw className="spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
@@ -236,6 +187,7 @@ export function WorkflowRunPanel(props: {
           {!trace ? <div className="workflow-run-empty">选择画布节点可查看本次输入、输出、日志、耗时与错误。</div> : (
             <>
               <div className="workflow-run-trace-title"><strong>{trace.nodeId}</strong><span className={trace.status}>{statusLabel[trace.status] ?? trace.status}</span></div>
+              {draftNode ? <Button variant="ghost" size="sm" type="button" onClick={() => props.onEditDraftNode(draftNode.id)}><Pencil size={14} aria-hidden="true" />编辑草稿节点</Button> : null}
               <div className="workflow-run-trace-meta"><span>attempt {trace.attempt}</span><span>{trace.durationMs === undefined ? "耗时 —" : `${trace.durationMs} ms`}</span></div>
               {trace.agentVersion ? <label>Agent 固定版本<pre>{json(trace.agentVersion)}</pre></label> : null}
               <label>输入<pre>{json(trace.input)}</pre></label>

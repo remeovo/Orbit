@@ -8,10 +8,10 @@ import {
   type WorkflowStageECapabilityRegistry,
 } from "../contracts/runtime.js";
 import { findCycle, findReachableNodeIds } from "../graph/graph.js";
-import { checkPortConnection } from "../ports/compatibility.js";
+import { arePortTypesCompatible, checkPortConnection } from "../ports/compatibility.js";
 import { validateNodeConfig } from "../registry/builtins.js";
 import { stableSerialize } from "../serialization/stable.js";
-import { isSubgraphVariableRefAvailable, isVariableRefAvailable } from "../variables/scope.js";
+import { getAvailableVariables, isSubgraphVariableRefAvailable, isVariableRefAvailable } from "../variables/scope.js";
 
 /** 发布前静态校验结果。 */
 export type WorkflowValidationResult = {
@@ -420,6 +420,17 @@ export function validateWorkflowDraft(draft: WorkflowDraft, options: WorkflowVal
         system: [{ key: "runId", dataType: "string" }, { key: "currentTime", dataType: "string" }],
         environment: [{ key: "ORBIT_ENV", dataType: "string" }],
       })) diagnostics.push(diagnostic("variable.unavailable", "error", "变量引用不可达、已失效或不在当前作用域。", { kind: "node", nodeId: node.id }));
+    }
+    if (node.kind === "builtin" && node.type === "end" && node.config.outputs.some(output => output.dataType && output.value)) {
+      const variables = new Map(getAvailableVariables(draft, node.id).map(variable => [stableSerialize(variable.ref), variable.dataType]));
+      for (const [index, output] of node.config.outputs.entries()) {
+        if (!output.dataType || !output.value) continue;
+        const sourceType = variables.get(stableSerialize(output.value));
+        if (sourceType && !arePortTypesCompatible(sourceType, output.dataType)) diagnostics.push(diagnostic(
+          "output.type-mismatch", "error", `结束字段 ${output.id} 要求 ${output.dataType}，引用的变量类型为 ${sourceType}。请映射对应字段。`,
+          { kind: "field", nodeId: node.id, fieldPath: ["outputs", String(index), "value"] },
+        ));
+      }
     }
     if (node.kind === "builtin") validateProductReference(node, draft.id, diagnostics, options);
     if (node.kind === "builtin" && node.type === "iteration") {

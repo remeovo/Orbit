@@ -145,9 +145,17 @@ pnpm exec node scripts/run-keycloak-smoke.mjs --organization-spaces
 
 GitHub Actions 的 `Server checks` 在 Ubuntu 上继续回归两条浏览器链路。 [Linux 验收记录](https://github.com/remeovo/Orbit/actions/runs/50817768297)
 
+### 工作台 Workflow 适配验收
+
+2026-12-22 在独立分支 `codex/space-workflow-integration`、上游 `b85d312`，合入工作台 Workflow 基线 `4ed9686`。本地聊天仍在左侧，打开 Workflow 方案或草稿时使用同一个右侧位置，关闭后返回 Agent 空间。保留标题栏收起、展开及拖动分隔线。独立消息附件使用会话文件表，空间 CSV 仍走原有归属校验、固定版本和产物写回。
+
+SQLite 保留原来的组织空间 v27 迁移，v28 新增会话附件索引。旧工作台的 v21 也曾用于附件，升级时凭空间表和附件表识别该版本，复用原附件索引。回归验证了旧 v21 对话与已绑定附件、组织空间 v26 及 v27 的离线备份、成员、版本绑定、原始 CSV 和外键完整性。
+
+`pnpm build`、结构和 Workflow 边界检查通过。Web 352 项、共享契约 39 项、Runtime 33 项专项和 BFF 全包 391 项通过。BFF 默认跳过的外部环境用例另行验证其中两条组织空间浏览器链路。Chrome + Keycloak 的组织 Workflow 用例通过，覆盖固定版本、CSV 输入和产物、审批恢复和撤权。Chrome + Keycloak + OpenBao + Docker 的组织 CSV 用例通过，覆盖固定 Agent 版本、报表下载和重启中断。另以真实 DeepSeek Flash 验证本地空间中从主对话设计、确认草稿、侧栏试跑并核对固定版本，刷新后从历史打开原运行。在 1280、738、390px 下核对聊天与右栏位置，桌面实测拖宽、收起后聊天扩宽及重新展开。
+
 ### 未来对外部署时复验
 
-1. 使用当前部署版本在目标主机备份 `WORKFLOW_DATA_ROOT` 中的产品 SQLite。按现有部署流程保管备份，并使用副本演练离线恢复。新版 BFF 首次打开 v26 数据库会升级到 v27，升级后运行 `pnpm --filter agent-bff workflows:health`，核对 `migrationVersion` 和已有空间、成员、固定版本及文件。回退旧版时使用升级前的 SQLite 备份。 [备份与恢复命令](server-hardening.md)
+1. 使用当前部署版本在目标主机备份 `WORKFLOW_DATA_ROOT` 中的产品 SQLite。按现有部署流程保管备份，并使用副本演练离线恢复。适配版 BFF 首次打开 v26 或 v27 数据库会升级到 v28，升级后运行 `pnpm --filter agent-bff workflows:health`，核对 `migrationVersion` 和已有空间、成员、固定版本及文件。回退旧版时使用升级前的 SQLite 备份。 [备份与恢复命令](server-hardening.md)
 2. 在预发布 BFF 启用 `BFF_SAAS_ORGANIZATION_SPACE_ACCESS=restricted` 和 `BFF_SAAS_WORKFLOW_ACCESS=restricted`。核对 `GET /api/auth/config` 的能力开关和 `GET /api/readyz` 的就绪状态。使用实际 IdP 为发起人、独立审批人及空间外账号登录，确认 `orbit_org_roles` 从目标组织映射。 [SaaS 部署配置](saas-identity.md)
 3. 在 `/studio` 上传合成 CSV，发起带审批节点的固定版本 Workflow，重启 BFF 后由第二个账号审批。核对下载内容、来源运行 ID 与产物数量，复用产物再发起一个等待审批的运行。移出绑定后确认审批返回 `409`、运行进入取消状态、产物数量不增加。空间外账号请求相关运行和文件应返回 `404`。
 4. 在独立数据目录做 v27 备份恢复，保留 Agent Runtime 的运行目录，重启 BFF 并复验原审批人可以读取运行、原发起人可以下载且只有一份产物、空间外账号仍被拒绝。记录部署版本、迁移版本、两次运行 ID 与恢复验收结果。

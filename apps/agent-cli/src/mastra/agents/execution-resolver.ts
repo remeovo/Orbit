@@ -8,6 +8,7 @@ import type {
 } from "@orbit/runtime-contracts";
 import type { Agent, DelegationConfig, SubAgent, ToolsInput, PublicStructuredOutputOptions } from "@mastra/core/agent";
 import { toStandardSchema, type PublicSchema } from "@mastra/core/schema";
+import type { TracingOptions } from "@mastra/core/observability";
 import type { MastraMemory } from "@mastra/core/memory";
 import {
   MASTRA_RESOURCE_ID_KEY,
@@ -55,11 +56,14 @@ export type MastraAgentStreamOutput = {
 
 export type MastraAgentExecutionOptions = {
   maxSteps?: number;
+  stopWhen?: () => boolean;
+  images?: Array<{ data: Uint8Array; mediaType: string }>;
   inputProcessors?: InputProcessorOrWorkflow[];
   modelSettings?: { maxOutputTokens: number; maxRetries?: number };
   runId: string;
   abortSignal: AbortSignal;
   requestContext: RequestContext;
+  tracingOptions?: TracingOptions;
   activeTools: string[];
   delegation?: DelegationConfig;
   structuredOutput?: PublicStructuredOutputOptions<Record<string, unknown>>;
@@ -143,9 +147,12 @@ function asExecutor(agent: Agent): MastraAgentExecutor {
       };
     },
     async stream(messages, options) {
-      const { structuredOutput, ...baseOptions } = options;
-      const input = messages.filter((message) => message.role !== "system").map((message) => message.role === "user"
-        ? { role: "user" as const, content: message.content }
+      const { structuredOutput, images, ...baseOptions } = options;
+      const dialogue = messages.filter((message) => message.role !== "system");
+      const input = dialogue.map((message, index) => message.role === "user"
+        ? { role: "user" as const, content: images?.length && index === dialogue.length - 1
+          ? [{ type: "text" as const, text: message.content }, ...images.map(({ data, mediaType }) => ({ type: "image" as const, image: data, mediaType }))]
+          : message.content }
         : { role: "assistant" as const, content: message.content });
       const output = structuredOutput
         ? await agent.stream(input, { ...baseOptions, structuredOutput })

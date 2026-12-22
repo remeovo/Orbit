@@ -125,7 +125,7 @@ function nodeStatus(
   if (step?.status === "skipped") return "skipped";
   if (frame && Object.prototype.hasOwnProperty.call(frame.nodeOutputs, node.id)) return "succeeded";
   if (status === "cancelled") return "cancelled";
-  return status === "running" ? "pending" : "skipped";
+  return status === "running" || status === "waiting" ? "pending" : "skipped";
 }
 
 /** 只保留可安全写入 Mastra snapshot 的 Workflow request context 字段。 */

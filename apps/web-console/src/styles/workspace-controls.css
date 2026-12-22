@@ -117,8 +117,7 @@
 }
 
 .workspace-field .workspace-field-box[data-state="focused"] {
-  outline: 2px solid var(--ring);
-  outline-offset: -1px;
+  border-color: var(--ring);
 }
 
 .compact-console .workflow-pal-item :is(.workflow-pal-nm, .workflow-pal-ds) {

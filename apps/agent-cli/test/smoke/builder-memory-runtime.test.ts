@@ -12,7 +12,7 @@ for (const [protocol, omitUsage] of [...["openai-compatible", "openai", "anthrop
   it(`${protocol}${omitUsage ? "（缺失用量）" : ""}: 真实 Mastra 归纳、近期窗口、复用摘要及非法归纳拒绝`, async () => {
     let invalid = false;
     const provider = await startModelProvider({ omitUsage, textOnly: true, text: body => {
-      if (JSON.stringify(body).includes("你只归纳历史设计资料")) return invalid ? '{"summary":"不完整"}' : JSON.stringify({ summary: "用户要求保留 Orbit 术语，设计翻译助手。", confirmedConstraintIds: ["c0"], openQuestionIds: [] });
+      if (JSON.stringify(body).includes("你只归纳历史设计资料")) return JSON.stringify({ summary: "用户要求保留 Orbit 术语，设计翻译助手。", confirmedConstraintIds: [invalid ? "invented" : "c0"], openQuestionIds: [] });
       return "依据已确认要求继续设计。";
     } });
     const storage = new InMemoryStore({ id: randomUUID() });
@@ -39,8 +39,9 @@ for (const [protocol, omitUsage] of [...["openai-compatible", "openai", "anthrop
       const next = await adapter.turn({ ...input, turnId: randomUUID(), sessionRevision: 9, history: history.filter(m => first.contextSnapshot!.includedMessageIds.includes(m.id)), memory: first.memory }, () => {}, new AbortController().signal);
       expect(next.contextSnapshot?.summaryCalls).toBe(0);expect(provider.requests).toHaveLength(summaryCalls + 2);
       invalid = true;
-      await expect(adapter.turn({ ...input, turnId: randomUUID() }, () => {}, new AbortController().signal)).rejects.toThrow();
-      expect(provider.requests).toHaveLength(summaryCalls + 3);
+      await expect(adapter.turn({ ...input, turnId: randomUUID() }, () => {}, new AbortController().signal)).rejects.toMatchObject({ code: "BUILDER_CONTEXT_FAILED", message: expect.stringContaining("不存在的原文片段") });
+      expect(provider.requests).toHaveLength(summaryCalls + 4);
+      expect(provider.requests.slice(-2).every(request => JSON.stringify(request.body).includes("你只归纳历史设计资料"))).toBe(true);
       expect(Object.keys(mastra.listAgents())).toHaveLength(0);
       expect(await memory.getThreadById({ threadId: `builder:${input.sessionId}:${input.turnId}` })).toBeNull();
     } finally { await mastra.shutdown();await provider.close(); }
