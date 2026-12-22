@@ -73,3 +73,5 @@ export class WorkflowRunsController {
     return respond(res, 200, () => this.service.get(id));
   }
 }
+
+export { respond as respondWorkflowRun };

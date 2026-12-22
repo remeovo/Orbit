@@ -308,10 +308,10 @@ export class WorkflowRunsService {
   }
 
   /** 查询 Agent 最新快照并同步本地索引。 */
-  async get(runId: string): Promise<BrowserWorkflowRun> {
+  async get(runId: string, signal?: AbortSignal): Promise<BrowserWorkflowRun> {
     this.operations.require("workflow.read");
     const projected = this.requireOwnedRun(runId);
-    const response = await this.agent.workflowRun(runId);
+    const response = signal ? await this.agent.workflowRun(runId, signal) : await this.agent.workflowRun(runId);
     this.spaceData?.read(runId);
     if (projected?.status === "queued" && response.ok && response.status === 404
       && asObject(asObject(response.body).error).code === "WORKFLOW_RUN_NOT_FOUND") {

@@ -216,6 +216,24 @@ export class SqliteWorkflowRunsRepository implements WorkflowRunsRepository {
     return rows as (BrowserWorkflowRunSummary & { terminal: 0 | 1 })[];
   }
 
+  /** 扫描当前审批人有权读取的活动运行，同时拾取本地投影滞后的等待状态。 */
+  listApprovalCandidates(limit: number, after?: WorkflowRunActivityPosition) {
+    const { issuer, tenantId } = this.storage.tenantScope();
+    return this.storage.database.prepare(`select workflow_runs.id,workflow_runs.workflow_id as workflowId,workflow_runs.created_at as createdAt,
+        coalesce(nullif(trim(json_extract(v.content_json,'$.metadata.name')), ''), w.name, workflow_runs.workflow_id) as workflowName
+      from workflow_runs
+      left join workflow_versions v on v.issuer=workflow_runs.issuer and v.tenant_id=workflow_runs.tenant_id and v.id=workflow_runs.version_id
+      left join workflow_drafts w on w.issuer=workflow_runs.issuer and w.tenant_id=workflow_runs.tenant_id and w.id=workflow_runs.workflow_id
+      where workflow_runs.issuer=@issuer and workflow_runs.tenant_id=@tenantId and workflow_runs.initiated_by<>@viewer
+        and workflow_runs.status in ('queued','running','waiting') and ${visibleInOrganization}
+        and (@createdAt is null or (workflow_runs.created_at,workflow_runs.id)<(@createdAt,@id))
+        and not exists (select 1 from agent_space_workflow_data d
+          where d.issuer=workflow_runs.issuer and d.tenant_id=workflow_runs.tenant_id and d.run_id=workflow_runs.id and d.invalidated=1)
+      order by workflow_runs.created_at desc,workflow_runs.id desc limit @limit`)
+      .all({ issuer, tenantId, limit, ...this.spaceViewer(), createdAt: after?.createdAt ?? null, id: after?.id ?? null }) as
+      { id: string; workflowId: string; createdAt: number; workflowName: string }[];
+  }
+
   private spaceViewer() {
     const permissions = currentOrganizationAccess()?.permissions;
     return { viewer: this.storage.isTenantScoped ? requireTenantContext().subject : "",

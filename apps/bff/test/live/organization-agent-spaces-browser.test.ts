@@ -235,14 +235,24 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     const replay = await setup(first.messageURL, first.input);
     expect(replay.status()).toBe(202);
     expect((await replay.json()).data).toMatchObject({ replayed: true, turn: { workflowRun: { runId } } });
-    await member.page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "Workflow", exact: true }).click();
-    await member.page.getByRole("button", { name: "销售月报", exact: true }).click();
-    await member.page.getByRole("button", { name: `${runId} · waiting`, exact: true }).click();
+    const inboxURL = `${baseURL}/api/workflow-approvals`;
+    expect((await (await other.page.request.get(inboxURL)).json()).data.items).toEqual([]);
+    const ownInbox = await admin.page.request.get(inboxURL);
+    expect(ownInbox.status(), await ownInbox.text()).toBe(200);
+    expect((await ownInbox.json()).data.items).toEqual([]);
+    expect((await setup(`${spaceURL}/members`, { subject: member.subject, role: null })).status()).toBe(200);
+    expect((await (await member.page.request.get(inboxURL)).json()).data.items).toEqual([]);
+    expect((await member.page.request.get(runURL(runId))).status()).toBe(404);
+    expect((await setup(`${spaceURL}/members`, { subject: member.subject, role: "editor" })).status()).toBe(200);
+    await member.page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "待我审批", exact: true }).click();
+    const inbox = member.page.getByRole("region", { name: "审批待办", exact: true });
+    await inbox.getByRole("button", { name: "销售月报", exact: true }).click();
     const [approved] = await Promise.all([
       member.page.waitForResponse(response => response.url() === `${runURL(runId)}/resume` && response.request().method() === "POST"),
       member.page.getByRole("button", { name: "同意并继续", exact: true }).click(),
     ]);
     expect(approved.status(), await approved.text()).toBe(200);
+    await inbox.getByText("暂无待审批运行。", { exact: true }).waitFor();
     await member.page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "组织空间", exact: true }).click();
     await runDetail.getByText("已完成", { exact: true }).waitFor();
     const download = runDetail.getByRole("link", { name: "下载产物 monthly-report.csv", exact: true });
@@ -277,6 +287,7 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
     await runDetail.getByText("等待审批", { exact: true }).waitFor();
     const next = (await (await member.page.request.get(runURL(secondId))).json()).data as BrowserWorkflowRun;
     expect(next.inputs).toMatchObject({ spaceFiles: [{ name: "monthly-report.csv", csv }, { name: "previous.csv", csv: previousCsv }] });
+    expect((await (await member.page.request.get(inboxURL)).json()).data.items).toMatchObject([{ id: secondId }]);
     await admin.page.setViewportSize({ width: 1280, height: 820 });
     await admin.page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "组织空间", exact: true }).click();
     await bound.waitFor();
@@ -292,6 +303,7 @@ it.skipIf(!configPath || process.env.ORBIT_ORGANIZATION_SPACE_BROWSER_SMOKE !== 
       data: { ...decision, interruptId: nextInterrupt.interruptId, idempotencyKey: randomUUID() }, headers: { Origin: baseURL },
     });
     expect(denied.status(), await denied.text()).toBe(409);
+    expect((await (await member.page.request.get(inboxURL)).json()).data.items).toEqual([]);
     await expect.poll(async () => (await (await member.page.request.get(runURL(secondId))).json()).data,
       { timeout: 15_000, intervals: [250, 500, 750] }).toMatchObject({ status: "cancelled", spaceWorkflow: { invalidated: true } });
     expect((await (await member.page.request.get(filesURL)).json()).data).toEqual(files);
