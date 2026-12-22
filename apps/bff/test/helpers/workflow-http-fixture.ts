@@ -23,7 +23,7 @@ export async function stopAgent(child: ChildProcess): Promise<void> {
 }
 
 /** 在测试独占目录启动真实 Agent；不加载项目工作目录里的本地数据。 */
-export async function startAgentProcess(root: string, serviceToken: string, port = 0, fixture?: { modelProtocol: true; env: NodeJS.ProcessEnv }) {
+export async function startAgentProcess(root: string, serviceToken: string, port = 0, fixture?: { modelProtocol?: true; env: NodeJS.ProcessEnv }) {
   const entry = new URL(fixture?.modelProtocol ? "../../../agent-cli/test/fixtures/saas-model-server.ts" : "../../../agent-cli/src/entrypoints/server.ts", import.meta.url).href;
   const config = fileURLToPath(new URL("../../../agent-cli/tsconfig.json", import.meta.url));
   const program = fixture?.modelProtocol

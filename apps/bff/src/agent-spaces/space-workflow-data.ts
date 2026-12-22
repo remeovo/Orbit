@@ -10,7 +10,7 @@ import { spaceCsv, spaceFileName } from "./agent-space-input.js";
 
 /** 服务端绑定的文件运行归属，客户端只能提交文件 ID 和输出文件名。 */
 export type SpaceWorkflowDataSelection = { spaceId: string; versionId: string; fileIds: string[]; outputName?: string };
-type RunData = { spaceId: string; outputName: string | null; outputId: string | null; subject: string; artifactError: string | null; invalidated: 0 | 1; reconciled: 0 | 1 };
+type RunData = { spaceId: string; inputIds: string; outputName: string | null; outputId: string | null; subject: string; artifactError: string | null; invalidated: 0 | 1; reconciled: 0 | 1 };
 type PendingRun = TenantContext & { id: string; workflowId: string };
 
 /** 管理 Workflow 文件引用、运行可见性和幂等 CSV 回写。 */
@@ -92,7 +92,7 @@ export class SpaceWorkflowData {
   private find(runId: string) {
     if (!this.storage.isTenantScoped) return;
     const { issuer, tenantId } = this.storage.tenantScope();
-    return this.storage.database.prepare(`select space_id as spaceId,output_name as outputName,output_id as outputId,
+    return this.storage.database.prepare(`select space_id as spaceId,input_ids as inputIds,output_name as outputName,output_id as outputId,
       subject,invalidated,reconciled,artifact_error as artifactError from agent_space_workflow_data
       where issuer=? and tenant_id=? and run_id=?`).get(issuer, tenantId, runId) as RunData | undefined;
   }
@@ -135,6 +135,10 @@ export class SpaceWorkflowData {
       id: run.id, workflowId: run.workflowId, versionId: run.versionId, mode: run.mode, status: run.status,
       createdAt: run.createdAt, startedAt: run.startedAt, finishedAt: run.finishedAt, inputs: {}, nodeRuns: {}, spaceWorkflow,
     };
+    if (run.status === "succeeded") {
+      spaceWorkflow.inputFileIds = JSON.parse(row.inputIds);
+      if (row.outputName) spaceWorkflow.requestedOutputName = row.outputName;
+    }
     if (row.outputId) spaceWorkflow.artifact = this.files.metadata(scope, row.outputId);
     if (row.artifactError) spaceWorkflow.artifactError = row.artifactError;
     return { ...run, spaceWorkflow };

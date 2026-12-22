@@ -11,7 +11,9 @@ import { getErrorMessage } from "../../lib/errors/error-factory";
 const labels = { queued: "启动待确认", running: "运行中", waiting: "等待审批", succeeded: "已完成", failed: "失败", cancelled: "已取消" };
 
 /** 一次只订阅当前运行；卸载或切换组织立即关闭 EventSource，不取消运行。 */
-export function TenantRunPanel({ runId, session, onSessionInvalid }: { runId: string; session: BrowserIdentitySession; onSessionInvalid: () => void }) {
+export function TenantRunPanel({ runId, session, onSessionInvalid, onRunChange }: {
+  runId: string; session: BrowserIdentitySession; onSessionInvalid: () => void; onRunChange?: (run: BrowserWorkflowRun) => void;
+}) {
   const [run, setRun] = useState<BrowserWorkflowRun | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -19,6 +21,7 @@ export function TenantRunPanel({ runId, session, onSessionInvalid }: { runId: st
   const live = useRef(true);
   const pending = useRef(false);
   const latestRead = useRef(0);
+  useEffect(() => { if (run) onRunChange?.(run); }, [run, onRunChange]);
   const reload = async (signal?: AbortSignal) => {
     const generation = ++latestRead.current;
     try { const value = await fetchOrganizationRun(runId, session, signal); if (live.current && !signal?.aborted && generation === latestRead.current) { setRun(value); setError(""); } return value; }

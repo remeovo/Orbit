@@ -74,6 +74,7 @@ function isAllowedSaasRoute(method: string, pathname: string, workflowAccess: bo
   if (/^GET \/api\/workflows\/[^/%]+\/versions(?:\/[^/%]+)?$/.test(route)) return true;
   if (route === "POST /api/workflow-runs") return true;
   if (route === "GET /api/workflow-runs") return true;
+  if (route === "GET /api/workflow-approvals") return true;
   if (/^GET \/api\/workflow-runs\/[^/%]+(?:\/events)?$/.test(route)) return true;
   if (/^POST \/api\/workflow-runs\/[^/%]+\/(?:cancel|resume)$/.test(route)) return true;
   return false;
