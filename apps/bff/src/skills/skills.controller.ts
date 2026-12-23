@@ -2,6 +2,7 @@ import { Body, Controller, Get, Inject, Param, Post, Put, Res } from "@nestjs/co
 import type { ServerResponse } from "node:http";
 import { errorPayload, writeJson } from "../http/http-utils.js";
 import { SkillLifecycleConflictError, SkillRegistryService } from "./skill-registry.service.js";
+import { SkillPackageVersionConflict } from "./skill-package-storage.js";
 import type { SkillPackageInput } from "./skill-types.js";
 
 function writeLifecycleError(res: ServerResponse, error: unknown): boolean {
@@ -98,16 +99,36 @@ export class SkillsController {
   /** Uploads a custom skill package after validation. */
   @Post("upload")
   async uploadSkill(@Body() body: SkillPackageInput, @Res() res: ServerResponse): Promise<void> {
+    return this.savePackage(body, res, false);
+  }
+
+  /** Saves a skill in this local library even when a remote registry is configured. */
+  @Post("local-packages")
+  saveLocally(@Body() body: SkillPackageInput, @Res() res: ServerResponse) {
+    return this.savePackage(body, res, true);
+  }
+
+  /** Reads an exact local version for download without contacting the registry. */
+  @Get(":skillId/versions/:version/package")
+  async readPackage(@Param("skillId") skillId: string, @Param("version") version: string, @Res() res: ServerResponse) {
+    const pack = await this.skillRegistryService.readCustomPackage(skillId, version);
+    res.setHeader("Cache-Control", "no-store");
+    if (!pack) return writeJson(res, 404, errorPayload("SKILL_NOT_FOUND", "本机没有此技能版本。"));
+    writeJson(res, 200, { ok: true, data: pack });
+  }
+
+  private async savePackage(body: SkillPackageInput, res: ServerResponse, localOnly: boolean) {
     try {
-      const result = await this.skillRegistryService.uploadCustomSkill(body);
+      const result = await this.skillRegistryService.uploadCustomSkill(body, localOnly);
       if ("errors" in result) {
         writeJson(res, 400, errorPayload("SKILL_PACKAGE_INVALID", "skill package is invalid", { errors: result.errors }));
         return;
       }
       writeJson(res, 201, { ok: true, skill: result });
     } catch (error) {
-      if (writeLifecycleError(res, error)) {
-        return;
+      if (writeLifecycleError(res, error)) return;
+      if (localOnly && error instanceof SkillPackageVersionConflict) {
+        return writeJson(res, 409, errorPayload("SKILL_VERSION_CONFLICT", "此技能版本已有不同内容，请使用新版本号。"));
       }
       throw error;
     }
@@ -116,12 +137,14 @@ export class SkillsController {
   /** Installs one downloaded, builtin, or custom skill by id. */
   @Post(":skillId/install")
   async installSkill(@Param("skillId") skillId: string, @Body() body: unknown, @Res() res: ServerResponse): Promise<void> {
-    const version =
-      body && typeof body === "object" && !Array.isArray(body) && typeof (body as { version?: unknown }).version === "string"
-        ? (body as { version: string }).version
-        : undefined;
+    const input = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+    const version = typeof input.version === "string" ? input.version : undefined;
+    const { sourceType } = input;
+    if (sourceType !== undefined && sourceType !== "custom" && sourceType !== "builtin" && sourceType !== "remote") {
+      return writeJson(res, 400, errorPayload("SKILL_PACKAGE_INVALID", "unknown skill source"));
+    }
     try {
-      const skill = await this.skillRegistryService.installSkill(skillId, version);
+      const skill = await this.skillRegistryService.installSkill(skillId, version, sourceType);
       if (!skill) {
         const message = `skill ${skillId} was not found`;
         await this.skillRegistryService.auditFailure("install", skillId, "SKILL_NOT_FOUND", message);

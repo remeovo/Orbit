@@ -11,6 +11,7 @@ const spaceRun = process.argv.includes("--space-run");
 const organizationRun = process.argv.includes("--organization-space-run");
 const personal = spaceRun || process.argv.includes("--personal");
 const browser = process.argv.includes("--browser");
+const skillBrowserOnly = process.argv.includes("--skills-browser") && process.env.ORBIT_SKILL_BROWSER_ONLY === "1";
 if (personal && organizationRun) throw new Error("Choose either personal or organization space mode");
 if (browser && !spaceRun && !organizationRun) throw new Error("--browser requires a space run mode");
 if ((spaceRun || organizationRun) && !process.env.ORBIT_AGENT_SPACE_TEST_IMAGE_ID) throw new Error("Space run requires ORBIT_AGENT_SPACE_TEST_IMAGE_ID");
@@ -36,7 +37,7 @@ try {
   }
   const configPath = join(root, "fixture.json");
   await writeFile(configPath, JSON.stringify({ baseURL, token }), { mode: 0o600 });
-  if (!personal && !organizationRun) {
+  if (!personal && !organizationRun && !skillBrowserOnly) {
     const result = await exec("pnpm", ["--filter", "agent-bff", "test", "test/live/openbao-model-connections.test.ts", "--maxWorkers=1", "--minWorkers=1"], {
       env: { ...process.env, NODE_ENV: "test", ORBIT_OPENBAO_FIXTURE_PATH: configPath }, timeout: 120_000, maxBuffer: 2_097_152,
     });

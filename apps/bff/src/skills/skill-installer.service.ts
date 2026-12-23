@@ -216,7 +216,7 @@ export class SkillInstallerService {
       message: "",
       skillId: skill.id,
       skillName: skill.name,
-      version: skill.installedVersion || skill.version,
+      version: action === "upload" ? skill.version : skill.installedVersion || skill.version,
       status: skill.status,
       at,
     };
@@ -311,7 +311,7 @@ export class SkillInstallerService {
       const previous = state.installedSkills.find((record) => record.skillId === skillId);
       const nextRecord = installationRecordFromSkill(target);
       const previousInstalledSkills =
-        previous && previous.version && previous.version !== nextRecord.version
+        previous && previous.version && (previous.version !== nextRecord.version || previous.sourceType !== nextRecord.sourceType)
           ? replaceRecord(state.previousInstalledSkills, previous)
           : state.previousInstalledSkills;
       return {
@@ -330,7 +330,7 @@ export class SkillInstallerService {
       const current = state.installedSkills.find((record) => record.skillId === skillId);
       const previous = state.previousInstalledSkills.find((record) => record.skillId === skillId);
       if (!previous) return state;
-      const target = localSkills.find((skill) => skill.id === skillId && skill.version === previous.version && skill.status !== "available" && skill.status !== "invalid");
+      const target = localSkills.find((skill) => skill.id === skillId && skill.version === previous.version && skill.sourceType === previous.sourceType && skill.status !== "available" && skill.status !== "invalid");
       if (!target) return state;
       rolledBack = true;
       return {

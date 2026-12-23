@@ -1,4 +1,4 @@
-import type { OrganizationSkillTransition } from "@orbit/runtime-contracts";
+import { isSkillLicensePath, type OrganizationSkillTransition } from "@orbit/runtime-contracts";
 import { OrganizationSkillLifecycleRepository } from "./organization-skill-lifecycle.repository.js";
 import type { AgentVersionSkillBinding } from "@orbit/workflow-core";
 import { OrganizationSkillsRepository } from "./organization-skills.repository.js";
@@ -9,7 +9,7 @@ import { OrganizationSkillError, validateOrganizationSkillPackage } from "./orga
 export class OrganizationSkillsService {
   constructor(private readonly repository: OrganizationSkillsRepository, private readonly operations: OrganizationOperationsService, private readonly enabled = false, private readonly lifecycle?: OrganizationSkillLifecycleRepository) {}
   private requireEnabled() { if (!this.enabled) throw new OrganizationSkillError(403, "SKILL_ACCESS_DISABLED", "组织技能尚未启用。"); }
-  list(input: { scope?: unknown; limit?: unknown; cursor?: unknown }) { this.requireEnabled(); this.operations.require("skill.read"); return this.repository.list(input); }
+  list(input: Parameters<OrganizationSkillsRepository["list"]>[0]) { this.requireEnabled(); this.operations.require("skill.read"); return this.repository.list(input); }
   get(reference: string) { this.requireEnabled(); this.operations.require("skill.read"); return this.repository.get(reference); }
   download(reference: string) { this.requireEnabled(); this.operations.require("skill.read"); return this.repository.read(reference).package; }
   upload(input: unknown) {
@@ -61,7 +61,7 @@ export class OrganizationSkillsService {
       if (summary.state !== "active") throw new OrganizationSkillError(409, "SKILL_UNAVAILABLE_FOR_USE", "技能已停用或撤回。");
       if (!summary.published || summary.version !== binding.version || summary.packageSha256 !== binding.packageSha256
         || binding.sourceType !== (summary.scope === "public" ? "builtin" : "custom") || binding.registrySource !== (summary.scope === "public" ? "official" : "private")) throw new OrganizationSkillError(403, "SKILL_BINDING_INVALID");
-      const content = resolved.package.files.filter((file) => file.path !== "skill.json" && file.path !== "permissions.json")
+      const content = resolved.package.files.filter((file) => file.path !== "skill.json" && file.path !== "permissions.json" && !isSkillLicensePath(file.path))
         .map((file) => `File: ${file.path}\n${file.content}`).join("\n\n");
       return `Instruction-only skill ${summary.reference}@${summary.version} (${summary.packageSha256}). No tool permissions are granted.\n${content}`;
     });

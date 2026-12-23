@@ -1,3 +1,5 @@
+import { SkillPackageEditor } from "../skills/components/SkillPackageEditor";
+import { SkillZipDownload } from "../skills/components/SkillZipDownload";
 import { WorkspaceDisclosure } from "../../components/controls/WorkspaceDisclosure";
 import { WorkspaceSelect } from "../../components/controls/WorkspaceSelect";
 import { Button } from "../../components/beui/components/motion/button/base";
@@ -12,13 +14,17 @@ export const skillStateLabels = { active: "可用", disabled: "已停用", withd
 const actionLabels = { disable: "停用", restore: "恢复", withdraw: "撤回", reclaim: "回收正文" };
 
 /** 固定技能的内容、引用与状态；危险操作必须确认，冲突只刷新而不重放。 */
-export function TenantSkillDetail({ value, versions, session, onSessionInvalid, onChanged }: {
-  value: OrganizationSkillVersion; versions: OrganizationSkillVersion[]; session: BrowserIdentitySession;
-  onSessionInvalid: () => void; onChanged: (value?: OrganizationSkillVersion) => void;
+export function TenantSkillDetail({ value, session, onSessionInvalid, onChanged, onUse, onDerive }: {
+  value: OrganizationSkillVersion; session: BrowserIdentitySession;
+  onSessionInvalid: () => void; onChanged: (value?: OrganizationSkillVersion) => void; onUse?: (skill: OrganizationSkillVersion) => void;
+  onDerive?: (pack: OrganizationTextSkillPackage, signal: AbortSignal) => Promise<void>;
 }) {
   const { run, busy, error } = useTenantTask(onSessionInvalid);
   const [content, setContent] = useState<OrganizationTextSkillPackage>();
   const [references, setReferences] = useState<OrganizationSkillReferences>();
+  const [versions, setVersions] = useState<OrganizationSkillVersion[]>([]);
+  const [versionCursor, setVersionCursor] = useState<string>();
+  const [deriving, setDeriving] = useState(false);
   const [comparison, setComparison] = useState<OrganizationTextSkillPackage>();
   const [compareTo, setCompareTo] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -29,10 +35,20 @@ export function TenantSkillDetail({ value, versions, session, onSessionInvalid, 
     setReferences(undefined);
     void run(async signal => {
       const api = skillApi(session, signal);
-      const [refs, text] = await Promise.all([api.references(value.reference), value.state === "reclaimed" ? undefined : api.content(value.reference)]);
-      if (!signal.aborted && generation === details.current) { setReferences(refs); setContent(text); }
+      const [refs, text, family] = await Promise.all([api.references(value.reference), value.state === "reclaimed" ? undefined : api.content(value.reference), api.list(value.scope, "", { skillId: value.skillId })]);
+      if (!signal.aborted && generation === details.current) {
+        setReferences(refs); setContent(text); setVersions(family.items); setVersionCursor(family.nextCursor);
+      }
     });
   }, [value.reference, value.revision, refresh, run]);
+  const loadMoreVersions = () => void run(async signal => {
+    const generation = details.current;
+    const family = await skillApi(session, signal).list(value.scope, versionCursor, { skillId: value.skillId });
+    if (!signal.aborted && generation === details.current) {
+      setVersions(current => [...current, ...family.items.filter(item => !current.some(old => old.reference === item.reference))]);
+      setVersionCursor(family.nextCursor);
+    }
+  }, true);
   const selectComparison = (reference: string) => {
     const generation = ++reads.current; setCompareTo(reference); setComparison(undefined);
     if (reference) void run(async signal => {
@@ -51,6 +67,17 @@ export function TenantSkillDetail({ value, versions, session, onSessionInvalid, 
       } catch (reason) { if (!signal.aborted && reason instanceof ApiRequestError && reason.status === 409) { setConflict("技能状态已变化，已重新读取；请核对最新状态后再操作。"); onChanged(); } throw reason; }
     }, true);
   };
+  const download = () => void run(async signal => {
+    const pack = await skillApi(session, signal).content(value.reference);
+    if (signal.aborted) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(pack)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${value.skillId}-${value.version}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }, true);
+  const canUse = onUse && value.published && value.state === "active" && ["skill.use", "agent.read", "agent.edit", "model.read"].every(permission => session.permissions.includes(permission));
   const canPublish = value.scope === "organization" && session.permissions.includes("skill.publish");
   const candidates = versions.filter(item => item.reference !== value.reference && item.skillId === value.skillId && item.scope === value.scope && item.state !== "reclaimed");
   const differences = content && comparison ? compareSkillFiles(comparison, content) : [];
@@ -76,11 +103,28 @@ export function TenantSkillDetail({ value, versions, session, onSessionInvalid, 
         {references.profiles.map(item => <p key={item.id}>草稿 {item.id} · 修订 {item.revision}</p>)}
         {references.versions.map(item => <p key={item.id}>Agent {item.agentProfileId} · 发布 v{item.version}</p>)}
       </WorkspaceDisclosure>}</> : <p role="status">正在读取引用…</p>}
-    <h3>文本预览</h3>
+    <div className="tenant-actions">
+      <h3>文本预览</h3>
+      {value.state !== "reclaimed" ? <>
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={download}>下载技能包 JSON</Button>
+        <SkillZipDownload id={value.skillId} version={value.version} disabled={busy} load={async signal => {
+          try { return (await skillApi(session, signal).content(value.reference)).files; }
+          catch (reason) {
+            if (!signal.aborted && reason instanceof ApiRequestError && (reason.status === 401 || reason.code === "ORGANIZATION_CONTEXT_CHANGED")) onSessionInvalid();
+            throw reason;
+          }
+        }} />
+      </> : null}
+      {canUse ? <Button type="button" variant="primary" size="sm" disabled={busy} onClick={() => onUse(value)}>用于 Agent</Button> : null}
+    </div>
+    {onDerive && content && value.state !== "reclaimed" ? deriving
+      ? <SkillPackageEditor mode="derive" organization source={{ version: value, files: content.files }} submitLabel="保存新版本草稿" onSave={onDerive} onClose={() => setDeriving(false)} />
+      : <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setDeriving(true)}>派生新版本</Button> : null}
     {value.state === "reclaimed" ? <p>正文已回收，版本身份与哈希保留。</p> : content ? content.files.map(file => <WorkspaceDisclosure label={<>{file.path}</>} key={file.path} defaultOpen={file.path === "SKILL.md"}><pre>{file.content}</pre></WorkspaceDisclosure>) : <p role="status">正在读取正文…</p>}
-    {content && candidates.length ? <div><h3>版本对比</h3><label>对比基准<WorkspaceSelect aria-label="对比基准" value={compareTo} onValueChange={selectedValue => selectComparison(selectedValue)}>
-      <option value="">选择已加载的同技能版本</option>{candidates.map(item => <option key={item.reference} value={item.reference}>{item.version} · {skillStateLabels[item.state]}</option>)}
-    </WorkspaceSelect></label><p className="tenant-caption">从基准版本 → 当前 {value.version}。更多版本可在列表中继续加载。</p>
+    {content && (candidates.length || versionCursor) ? <div><h3>版本对比</h3><label>对比基准<WorkspaceSelect aria-label="对比基准" value={compareTo} onValueChange={selectedValue => selectComparison(selectedValue)}>
+      <option value="">选择同一技能的版本</option>{candidates.map(item => <option key={item.reference} value={item.reference}>{item.version} · {skillStateLabels[item.state]}</option>)}
+    </WorkspaceSelect></label><p className="tenant-caption">从基准版本 → 当前 {value.version}。</p>
+      {versionCursor ? <Button variant="ghost" size="sm" disabled={busy} onClick={loadMoreVersions}>加载更多同技能版本</Button> : null}
       {comparison && !differences.length ? <p>两个版本的文本一致。</p> : null}
       {differences.map(file => <WorkspaceDisclosure label={<>{file.kind} · {file.path}</>} key={file.path} defaultOpen>
         <div className="tenant-skill-diff"><div><h4>基准</h4><pre>{file.before ?? "（不存在）"}</pre></div><div><h4>当前</h4><pre>{file.after ?? "（不存在）"}</pre></div></div>

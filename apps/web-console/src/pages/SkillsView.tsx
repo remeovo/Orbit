@@ -4,6 +4,9 @@ import { AnimatedBadge } from "../components/beui/components/motion/animated-bad
 import { Card, CardHeader, CardTitle, CardDescription, CardAction, CardContent, CardFooter } from "../components/beui/components/motion/card";
 import { Button } from "../components/beui/components/motion/button/base";
 import { WorkspaceSelect } from "../components/controls/WorkspaceSelect";
+import { fetchLocalSkillPackage } from "../api/skills";
+import { SkillPackageEditor } from "../features/skills/components/SkillPackageEditor";
+import { SkillZipDownload } from "../features/skills/components/SkillZipDownload";
 import { SkillPublishForm } from "../features/skills/components/SkillPublishForm";
 import { useState, useEffect } from "react";
 import {
@@ -97,19 +100,22 @@ export function SkillsView({
   uploadOpen: boolean;
   onUploadOpenChange: (open: boolean) => void;
   onSkillAction: (skill: SkillRegistryItem, version: string) => void;
-  onUploadPackage: (input: SkillPackageInput) => Promise<void>;
+  onUploadPackage: (input: SkillPackageInput, local?: boolean) => Promise<void>;
   onRefreshRegistry: () => void;
 }) {
   const [source, setSource] = useState<string>("all");
   const [status, setStatus] = useState<string>("all");
   const [maturity, setMaturity] = useState<string>("all");
   const [openDetailId, setOpenDetailId] = useState<string | null>(null);
+  const [downloadVersion, setDownloadVersion] = useState("");
+  const [localEditor, setLocalEditor] = useState<"create" | "import">();
   useEffect(() => { if (active && requestedSkillId) { setOpenDetailId(requestedSkillId); onConsumeSkill?.(); } }, [active, requestedSkillId]);
   // Per-skill chosen install version (keyed by skill id); falls back to displayVersion.
   const [installVersions, setInstallVersions] = useState<Record<string, string>>({});
 
   function installVersionFor(skill: SkillRegistryItem): string {
-    return installVersions[skill.id] ?? displayVersion(skill);
+    const requested = installVersions[skill.id];
+    return skill.versions.includes(requested) ? requested : displayVersion(skill);
   }
 
   const sources = Array.from(new Set(skills.map((s) => s.registrySource)));
@@ -124,7 +130,7 @@ export function SkillsView({
 
   const keyword = query.trim().toLowerCase();
   const filtered = skills.filter((skill) => {
-    const haystack = `${skill.name} ${skill.summary} ${skill.category} ${skill.tags.join(" ")}`.toLowerCase();
+    const haystack = `${skill.id} ${skill.name} ${skill.summary} ${skill.category} ${skill.tags.join(" ")}`.toLowerCase();
     if (keyword && !haystack.includes(keyword)) return false;
     if (source !== "all" && skill.registrySource !== source) return false;
     if (maturity !== "all" && skill.maturity !== maturity) return false;
@@ -164,6 +170,8 @@ export function SkillsView({
   ];
 
   const detail = skills.find(skill => skill.id === openDetailId);
+  const exportVersion = detail?.versions.includes(downloadVersion) ? downloadVersion : detail?.version;
+  useEffect(() => setDownloadVersion(""), [openDetailId]);
   const detailAgents = detail ? agents.filter(agent => agent.skills.some(binding => binding.skillId === detail.id)) : [];
   const detailAudits = detail ? auditEvents.filter(event => event.skillId === detail.id).slice(0, 3) : [];
 
@@ -186,13 +194,17 @@ export function SkillsView({
             {maturityItems.map(item => <option key={item.key} value={item.key}>{item.key === "all" ? "全部成熟度" : item.label} · {item.count}</option>)}
           </WorkspaceSelect> : null}
           <Button variant="ghost" size="icon" aria-label="刷新技能" title="刷新技能" disabled={registryRefreshing} onClick={onRefreshRegistry}><RefreshCw size={17} /></Button>
-          <Button type="button" className="btn btn-primary btn-sm" variant="primary" size="sm"
-            onClick={() => onUploadOpenChange(true)}>
+          <Button type="button" variant="primary" size="sm" onClick={() => { onUploadOpenChange(false); setLocalEditor("create"); }}>新建 Skill</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => { onUploadOpenChange(false); setLocalEditor("import"); }}>导入技能 ZIP</Button>
+          <Button type="button" variant="ghost" size="sm"
+            onClick={() => { setLocalEditor(undefined); onUploadOpenChange(true); }}>
             <Plus aria-hidden="true" /> 发布私有技能
           </Button>
         </div>
       </div>
       {registryRefreshing ? <p role="status" className="draft-sub">正在同步技能…</p> : null}
+      {active && !uploadOpen && localEditor ? <SkillPackageEditor key={localEditor} mode={localEditor} submitLabel="保存到本机"
+        onSave={pack => onUploadPackage(pack, true)} onClose={() => setLocalEditor(undefined)} /> : null}
       <div hidden={!uploadOpen}><SkillPublishForm onPublish={onUploadPackage} onClose={() => onUploadOpenChange(false)} /></div>
       {filtered.length === 0 ? (
         <div className="collection-empty">
@@ -205,6 +217,7 @@ export function SkillsView({
           {filtered.map(skill => {
             const Icon = skillIcon(skill.category);
             const version = installVersionFor(skill);
+            const switchVersion = skill.sourceType === "custom" && skill.installed && version !== skill.installedVersion;
             return (
               <Card size="compact" key={skill.id} className="orbit-resource-card">
                 <CardHeader>
@@ -219,7 +232,7 @@ export function SkillsView({
                 <CardContent className="orbit-resource-description">{skill.summary || skill.description}</CardContent>
                 <CardFooter className="orbit-resource-footer">
                   <span>{compactNumber(skill.downloads)} 下载{skill.rating === null ? "" : ` · ★ ${skill.rating.toFixed(1)}`}</span>
-                  {!skill.installed && skill.versions.length ? (
+                  {skill.versions.length > 0 && (!skill.installed || skill.sourceType === "custom" && skill.versions.length > 1) ? (
                     <WorkspaceSelect aria-label={`${skill.name} 安装版本`} value={version}
                       onValueChange={next => setInstallVersions(current => ({ ...current, [skill.id]: next }))}>
                       {skill.versions.map(item => <option key={item} value={item}>v{item}</option>)}
@@ -227,7 +240,7 @@ export function SkillsView({
                   ) : null}
                   <Button variant={skill.status === "updateAvailable" ? "primary" : "outline"} size="sm"
                     onClick={() => onSkillAction(skill, version)}>
-                    {skill.status === "updateAvailable" ? <><Download size={15} />升级到 {version}</> : skillActionLabel(skill).label}
+                    {skill.status === "updateAvailable" ? <><Download size={15} />升级到 {skill.availableVersion}</> : switchVersion ? `切换到 ${version}` : skillActionLabel(skill).label}
                   </Button>
                 </CardFooter>
               </Card>
@@ -254,6 +267,13 @@ export function SkillsView({
                 <dt>SHA-256</dt><dd>{detail.packageSha256 || "未提供"}</dd>
                 <dt>使用中的 Agent</dt><dd>{detailAgents.map(agent => agent.name).join("、") || "暂无绑定"}</dd>
               </dl>
+              {detail.sourceType === "custom" && exportVersion ? <div className="ag-actions">
+                {detail.versions.length > 1 ? <WorkspaceSelect aria-label="下载版本" value={exportVersion} onValueChange={setDownloadVersion}>
+                  {detail.versions.map(version => <option key={version} value={version}>v{version}</option>)}
+                </WorkspaceSelect> : null}
+                <SkillZipDownload key={`${detail.id}:${exportVersion}`} id={detail.id} version={exportVersion}
+                  load={signal => fetchLocalSkillPackage(detail.id, exportVersion, signal)} />
+              </div> : null}
               <Card size="compact" className="orbit-drawer-card">
                 <CardHeader><CardTitle as="h3">最近审计</CardTitle></CardHeader>
                 <CardContent>{detailAudits.length ? <ul>{detailAudits.map(event => (

@@ -250,6 +250,7 @@ export const domainErrors: Record<
     kind: "not-found",
     message: "这个技能已不存在，请刷新技能列表。",
   },
+  SKILL_VERSION_CONFLICT: { kind: "conflict", message: "这个技能版本已有不同内容，请使用新版本号。" },
   SKILL_PACKAGE_INVALID: {
     kind: "validation",
     message: "技能包格式不符合要求，请检查技能文件后重新上传。",

@@ -89,6 +89,14 @@ describe("skills/loader", () => {
     expect(skills[0]?.content).toContain("Review the workspace changes.");
   });
 
+  it("uses the folded description from a BOM-marked portable skill", () => {
+    const root = createSkillRoot();
+    writeSkill(root, "shipment-guide", "\uFEFF---\r\nname: shipment-guide\r\ndescription: >-\r\n  Use consistent\r\n  shipping terms.\r\n---\r\nUse shipment.");
+    expect(loadSkill("shipment-guide", { roots: [root] })).toMatchObject({
+      name: "shipment-guide", description: "Use consistent shipping terms.", content: "Use shipment.",
+    });
+  });
+
   it("discovers skill summaries without exposing full skill body", () => {
     const root = createSkillRoot();
     writeSkill(
@@ -161,6 +169,16 @@ describe("skills/loader", () => {
       ok: true,
       skills: [{ name: "remote-review", sourceType: "remote", content: "Use exact remote version." }],
     });
+  });
+
+  it.each(["custom", "remote"] as const)("derives the bound %s skill capability flag from its catalog source", sourceType => {
+    const root = createSkillRoot();
+    writeSkillHubPackage(root, sourceType, "writing-guide", "1.0.0",
+      "---\nname: writing-guide\ndescription: Writing guide.\nsource: local\nallowed-tools: bash\n---\nUse concise language.");
+    const resolved = resolveBoundSkills({ id: "agent", name: "Agent", skills: [
+      { skillId: "writing-guide", version: "1.0.0", sourceType, registrySource: "local" },
+    ] }, { skillHubRoots: [root] });
+    expect(resolved).toMatchObject({ ok: true, skills: [{ sourceType, canRunShell: false }] });
   });
 
   it("reports structured issues for missing bound SkillHub packages", () => {

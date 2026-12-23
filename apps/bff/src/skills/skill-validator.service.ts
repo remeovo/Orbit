@@ -1,4 +1,5 @@
 import { valid } from "semver";
+import { readSkillFrontmatter } from "@orbit/runtime-contracts/skill-frontmatter";
 import { Injectable } from "@nestjs/common";
 import type {
   SkillManifest,
@@ -43,7 +44,7 @@ function normalizePath(path: unknown): string {
   return typeof path === "string" ? path.trim() : "";
 }
 
-function parseFrontmatter(raw: string): Record<string, string> {
+function parseLegacyFrontmatter(raw: string): Record<string, string> {
   const normalized = raw.replace(/\r\n/g, "\n");
   if (!normalized.startsWith("---\n")) {
     return {};
@@ -176,7 +177,8 @@ export class SkillValidatorService {
       return { ok: false, errors };
     }
 
-    const definition = parseFrontmatter(skillFile.content);
+    // 旧 JSON 包可能使用 YAML 无法解析的单行描述，保留本机目录的读回兼容。
+    const definition = readSkillFrontmatter(skillFile.content) ?? parseLegacyFrontmatter(skillFile.content);
     const id = cleanText(definition.name, "", 80);
     const description = cleanText(definition.description, "", 1200);
     if (!id || !skillIdPattern.test(id)) {

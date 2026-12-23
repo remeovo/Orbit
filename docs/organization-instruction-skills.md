@@ -1,6 +1,10 @@
 # M4：组织说明型技能
 
-更新：2026-12-01。M4 后续实现顺序见 [独立实现路线](m4-implementation-roadmap.md)。本轮只实现说明型技能管理和无工具聊天中的使用；文件工具、脚本、容器、网络工具和 MCP 不在本轮范围。完整 M4 仍未完成。
+更新日期为 2026-12-23。本文记录说明型技能的制作、组织管理和 Agent 使用。M4 的完整范围见[独立实现路线](m4-implementation-roadmap.md)。
+
+## 从本地制作 Skill
+
+桌面工作台的 Skills 页可新建说明型 Skill 或导入单一 Agent Skills ZIP，预览文件后保存到本机。安装后可在 Agent 配置中绑定，使用现有的独立试跑。自定义技能卡片支持选择已保存的安装版本，详情可下载指定版本的 ZIP。已有 Agent 保留绑定的版本。包支持根目录或单层技能目录，包含 `SKILL.md`，可带参考文本及许可文件；缺少 Orbit 的 `skill.json` 时，导入表单会补充名称和版本，原有 JSON 发布入口仍可使用。
 
 ## 能力边界
 
@@ -26,7 +30,7 @@
 
 ## 上传格式与校验
 
-只接受 JSON 文本包：
+组织 HTTP 接口接收以下 JSON 文本包。工作台在浏览器内读取 ZIP，预览后将文本文件提交给同一接口。
 
 ```json
 {
@@ -40,11 +44,11 @@
 
 - 必须包含 `SKILL.md`、`skill.json`，沿用现有技能的身份和规范语义版本校验。
 - 包及文件对象严格校验字段，拒绝伪造 scope、actor、链接类型、执行配置等。
-- 仅允许 ASCII 规范相对路径，扩展名 `.md`、`.txt`、`.json`；拒绝绝对路径、点路径、反斜杠、隐藏文件、大小写冲突、重复路径、文件/目录冲突和 `scripts/`。
-- 每包最多 32 文件；单文件最多 8 KiB；路径与正文合计最多 16 KiB；规范 JSON 最多 64 KiB。拒绝控制字符和非法 UTF-8 表示，不接受压缩包或二进制附件。
+- 仅允许 ASCII 规范相对路径，扩展名支持 `.md`、`.txt`、`.json`，根目录也支持无扩展名的 `LICENSE` 和 `NOTICE`。拒绝绝对路径、点路径、反斜杠、隐藏文件、大小写冲突、重复路径、文件/目录冲突和 `scripts/`。
+- 每包最多 32 文件；单文件最多 8 KiB；路径与正文合计最多 16 KiB；规范 JSON 最多 64 KiB。HTTP 接口会拒绝控制字符、非法 UTF-8 表示、压缩包及二进制附件。
 - `skill.json` 只允许 id/name/version/permissions/summary/description/tags，permissions 必须缺省或为空；可选 `permissions.json` 也只能声明空权限。
 
-JSON 文本没有可恢复的文件链接、模式或可执行位，因此没有符号链接创建和解压膨胀路径。本轮无需沙箱；未来接入可执行文件、解压包或工具时必须重新设计执行边界，不能沿用“文本已校验”作为执行许可。
+ZIP 预览限制压缩和解压后的大小，只读取普通文本文件。组织服务把校验后的文本保存在产品数据库中。
 
 ## 固定发布与实际使用
 
@@ -52,7 +56,7 @@ JSON 文本没有可恢复的文件链接、模式或可执行位，因此没有
 
 Agent 创建/更新接受 `skillReferences` 字符串数组，最多 4 个、不允许重复；用户不提交哈希、来源、版本或文件路径。服务端解析已发布版本，将引用、语义版本、内容哈希和来源写入草稿及不可变 AgentVersion。发布使用 revision 并在异步 hash 后复查配置与技能；跨组织、未发布、本机 ID 和伪造绑定拒绝。
 
-聊天创建和内部授权回调重新校验固定绑定。`SKILL.md` 与参考文本进入模型输入，`skill.json`、`permissions.json` 不进入技能说明。技能合并上下文最多 3,500 UTF-8 字节，超出时明确拒绝，不静默截断；它和 Agent 指令、历史、当前消息共同受 M2 的 6,000 字节输入上限约束。因此能安全保存的参考包，不一定能整体绑定进当前小上下文聊天，须先精简。Agent 保存、发布、新建会话与旧会话执行回调还会检查固定指令加技能的合计 UTF-8 字节数，为换行与至少一个字节的非空消息留出空间；超过时返回 413 AGENT_CONTEXT_LIMIT。此检查防止固定配置本身耗尽输入预算，不保证任意大小的实际消息或历史都能放入。
+聊天创建和内部授权回调重新校验固定绑定。模型输入包含 `SKILL.md` 与参考文本，跳过 `skill.json`、`permissions.json` 和无扩展名的许可文件。技能合并上下文最多 3,500 UTF-8 字节，超出时明确拒绝，不静默截断；它和 Agent 指令、历史、当前消息共同受 M2 的 6,000 字节输入上限约束。因此能安全保存的参考包，不一定能整体绑定进当前小上下文聊天，须先精简。Agent 保存、发布、新建会话与旧会话执行回调还会检查固定指令加技能的合计 UTF-8 字节数，为换行与至少一个字节的非空消息留出空间；超过时返回 413 AGENT_CONTEXT_LIMIT。此检查防止固定配置本身耗尽输入预算，不保证任意大小的实际消息或历史都能放入。
 
 发布 `2.0.0` 不改变 `1.0.0` 的引用；更新 Agent 草稿也不改变旧 AgentVersion 和已创建会话。所有聊天仍为无工具模型请求，技能不授予任何文件、Bash、网络或 MCP 能力。
 
@@ -60,7 +64,7 @@ Agent 创建/更新接受 `skillReferences` 字符串数组，最多 4 个、不
 
 | 接口 | 用途 |
 | --- | --- |
-| `GET /api/organization-skills?scope=organization` | 组织版本分页，默认 50、最多 100，nextCursor 翻页 |
+| `GET /api/organization-skills?scope=organization` | 组织版本分页，默认 50、最多 100，支持 `query`、`status`、`skillId`，用返回的 `nextCursor` 作为下页 `cursor` |
 | `GET /api/organization-skills?scope=public` | 已发布公共版本分页 |
 | `POST /api/organization-skills` | 上传说明型包 |
 | `GET /api/organization-skills/:reference` | 版本摘要 |
@@ -80,11 +84,15 @@ WORKFLOW_DATA_ROOT=/absolute/path/to/workflows pnpm --filter agent-bff skills:pu
 
 维护者应保存命令输出的引用/哈希。此命令不接受用户 Cookie、角色或服务 Token；租户 HTTP 无公共写入路径。
 
-## SaaS 管理入口与平台治理（2026-12-01）
+## SaaS 管理入口与平台治理
 
 `/studio` 在服务端显式启用 `skillAccess=restricted` 时显示「技能管理」与「Agent 配置」。组织页面使用现有 OIDC Cookie 和预期组织请求头；切换组织、退出或身份失效时卸载页面、取消待返回请求并清除内存状态。没有在浏览器持久化技能正文、模型密钥或试跑消息。
 
-技能页面支持公共/组织目录分页、JSON 文件上传预览、固定版本/哈希/状态、引用计数、文本文件比较和生命周期操作。预览使用 React 纯文本节点，不渲染包内 HTML，不自动访问 URL。版本比较从用户选中的同技能基准指向当前版本，显示新增/删除/修改文件及前后正文；对比候选来自当前已加载列表，可继续分页。前端只预检 JSON 形状和 64 KiB 上限，服务端完整执行路径、UTF-8、32 文件、8 KiB 单文件、16 KiB 合计、权限与配额检查。
+技能目录按技能 ID 分组，可以按名称、ID 或版本搜索，并筛选发布和生命周期状态。版本详情展示固定引用、哈希、Agent 草稿与历史发布引用及正文。版本比较可以分页查找同一技能的基准版本。预览以纯文本显示包内容，下载时重新校验读取权限。正文回收后，详情继续显示固定版本的元数据。
+
+1. 有编辑权限的成员可在「技能管理 → 新建 Skill」填写技能 ID、显示名称、版本、适用场景、说明和可选参考文本，直接保存为组织草稿。也可导入 ZIP 或 JSON，预览后保存草稿，或从有正文的组织版本派生新版本。
+2. 发布者在详情发布此版本。具备编辑权限的成员从「用于 Agent」选择 Agent，加入该固定版本或指定要替换的绑定，再保存草稿。草稿经 Agent 发布后才成为新的固定运行配置，历史发布版本继续保有原有引用。
+3. 跨组织转移时，从来源组织下载固定版本 ZIP，切换到有上传权限的目标组织后导入。新草稿保留文件和内容哈希，并获得目标组织独立的引用、发布状态和治理权限。
 
 上传者、发布者分别按现有角色显示按钮。发布固定 SHA-256，生命周期提交 expectedRevision；409 不自动重放，刷新真实状态后由用户核对。撤回与回收要求确认，带引用或引用尚未读取时禁用回收。公共版本在组织页面只读，即使组织 admin 也没有公共修改按钮或 HTTP 写入授权。
 
@@ -121,6 +129,11 @@ pnpm --workspace-concurrency=1 -r test --maxWorkers=2 --minWorkers=1
 pnpm test:skills:saas
 # 先 pnpm build，再运行同一真实服务链路和 Chrome 页面验收。
 ORBIT_BROWSER_EXECUTABLE='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' pnpm test:skills:browser
+# 本机 Skills 和 Agent 的完整界面流程。
+ORBIT_LOCAL_SKILL_BROWSER_SMOKE=1 ORBIT_BROWSER_EXECUTABLE='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \
+  pnpm --filter agent-bff exec vitest run --no-cache test/live/skill-factory-browser.test.ts
+# 只运行技能浏览器用例，仍启动真实 Keycloak、OpenBao 和 Runtime。
+ORBIT_SKILL_BROWSER_ONLY=1 pnpm test:skills:browser
 pnpm check:structure
 pnpm check:workflow-boundaries
 git diff --check

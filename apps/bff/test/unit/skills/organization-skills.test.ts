@@ -66,7 +66,7 @@ describe("组织说明型技能", () => {
   it("拒绝路径别名、脚本、链接条目、未知字段、文件/目录冲突、非法文本和超额包", () => {
     const { service } = fixture();
     as(["admin"], () => {
-      for (const path of ["../escape.md", "/tmp/escape.md", "a/../b.md", "a/./b.md", "a//b.md", "a\\b.md", "scripts/run.sh", ".env", "run.py", "a\u0000.md", "C:/file.md", "a%2fb.md", "a%252fb.md", "Scripts/run.py", "scripts/notes.md", "Ａ.md"]) {
+      for (const path of ["../escape.md", "/tmp/escape.md", "a/../b.md", "a/./b.md", "a//b.md", "a\\b.md", "scripts/run.sh", ".env", "run.py", "a\u0000.md", "C:/file.md", "a%2fb.md", "a%252fb.md", "Scripts/run.py", "Scripts/notes.md", "scripts/notes.md", "Ａ.md"]) {
         const input = textPackage(); input.files.push({ path, content: "x" }); expect(() => service.upload(input), path).toThrow();
       }
       const linked = textPackage(); Object.assign(linked.files[2]!, { type: "symlink", target: "/etc/passwd" }); expect(() => service.upload(linked)).toThrow();
@@ -78,6 +78,24 @@ describe("组织说明型技能", () => {
       const huge = textPackage(); huge.files[2]!.content = "x".repeat(9000); expect(() => service.upload(huge)).toThrow();
       const permissions = textPackage(); permissions.files[1]!.content = JSON.stringify({ id: "writing-guide", name: "Writing", version: "1.0.0", permissions: ["bash"] }); expect(() => service.upload(permissions)).toThrow();
       const excessive = textPackage(); excessive.files.push(...Array.from({ length: 32 }, (_, n) => ({ path: `ref-${n}.txt`, content: "x" }))); expect(() => service.upload(excessive)).toThrow();
+    });
+  });
+  it("保留 ZIP 中的许可文件和带点文本路径，绑定时只加载业务文本", () => {
+    const { service } = fixture();
+    as(["admin"], () => {
+      const input = textPackage();
+      input.files.push(
+        { path: "LICENSE", content: "Legal terms." },
+        { path: "LICENSE.md", content: "Existing text instructions." },
+        { path: "references/guide.v1.MD", content: "Dotted reference." },
+      );
+      const item = service.upload(input);
+      service.publish(item.reference, { packageSha256: item.packageSha256 });
+      expect(service.download(item.reference).files).toEqual(expect.arrayContaining(input.files));
+      const [instructions] = service.instructions(service.bind([item.reference]));
+      expect(instructions).toContain("Dotted reference.");
+      expect(instructions).toContain("Existing text instructions.");
+      expect(instructions).not.toContain("Legal terms.");
     });
   });
   it("上下文、绑定数、分页和组织存储上限明确拒绝，其他组织保有独立额度", () => {
@@ -101,6 +119,25 @@ describe("组织说明型技能", () => {
       expect(() => service.upload(textPackage("3.0.0"))).toThrowError(expect.objectContaining({ statusCode: 429 }));
     });
     expect(as(["admin"], () => service.upload(textPackage()), "beta").published).toBe(false);
+  });
+  it("先按组织、关键词和发布状态筛选，再使用固定引用分页", () => {
+    const { service } = fixture();
+    const foreign = as(["admin"], () => service.upload(textPackage()), "beta");
+    as(["admin"], () => {
+      const one = service.upload(textPackage());
+      const two = service.upload(textPackage("2.0.0"));
+      service.publish(one.reference, { packageSha256: one.packageSha256 });
+      expect(service.list({ query: " WRITING ", status: "published", limit: 1 })).toEqual({ items: [expect.objectContaining({ reference: one.reference })] });
+      expect(service.list({ query: "2.0.0", status: "draft" }).items).toEqual([two]);
+      expect(service.list({ skillId: "unknown-guide" }).items).toEqual([]);
+      const first = service.list({ skillId: "writing-guide", limit: 1 });
+      const second = service.list({ skillId: "writing-guide", limit: 1, cursor: first.nextCursor });
+      expect([...first.items, ...second.items].map(item => item.reference).sort()).toEqual([one.reference, two.reference].sort());
+      expect([...first.items, ...second.items]).not.toContainEqual(foreign);
+      for (const query of [{ query: ["writing"] }, { query: "a".repeat(81) }, { status: "constructor" }, { skillId: "../writing" }]) {
+        expect(() => service.list(query)).toThrowError(expect.objectContaining({ code: "SKILL_PAGE_INVALID" }));
+      }
+    });
   });
   it("畸形分页参数和发布 hash 类型明确返回 400，不隐式转换为其他目录或冲突", () => {
     const { service } = fixture();

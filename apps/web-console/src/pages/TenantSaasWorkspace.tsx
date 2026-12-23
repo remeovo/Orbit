@@ -1,6 +1,6 @@
 import { Button } from "../components/beui/components/motion/button/base";
 import { useEffect, useState } from "react";
-import type { BrowserIdentityConfiguration, BrowserIdentitySession } from "@orbit/runtime-contracts";
+import type { BrowserIdentityConfiguration, BrowserIdentitySession, OrganizationSkillVersion } from "@orbit/runtime-contracts";
 import { OrganizationAgentSpacesPage } from "../features/agent-spaces/OrganizationAgentSpacesPage";
 import { PersonalWorkbenchView } from "../features/workbench/PersonalWorkbenchView";
 import { TenantWorkflowPage } from "./TenantWorkflowPage";
@@ -17,6 +17,7 @@ export function TenantSaasWorkspace({ config, session, onSessionInvalid }: { con
   const spaceRuns = spaces && (csv || workflow);
   const agents = skills || (csv && config.chatAccess === "restricted" && session.permissions.includes("agent.read"));
   const approvals = workflow && session.permissions.includes("workflow.approve") && session.permissions.includes("workflow.read");
+  const [skillToBind, setSkillToBind] = useState<OrganizationSkillVersion>();
   const [initialSpace, setInitialSpace] = useState<string>();
   const activePageKey = `orbit:organization-page:${JSON.stringify([session.issuer, session.tenantId, session.user.subject])}`;
   const [page, setPage] = useState<"workflow" | "skills" | "agents" | "spaces" | "conversations" | "approvals">(() => {
@@ -25,6 +26,7 @@ export function TenantSaasWorkspace({ config, session, onSessionInvalid }: { con
   });
   useEffect(() => {
     if (spaceRuns) sessionStorage.setItem(activePageKey, page);
+    if (page !== "agents") setSkillToBind(undefined);
   }, [activePageKey, page, spaceRuns]);
   const props = { session, onSessionInvalid };
   return <>
@@ -42,8 +44,8 @@ export function TenantSaasWorkspace({ config, session, onSessionInvalid }: { con
       : spaces && (page === "spaces" || !workflow && !skills) ? <OrganizationAgentSpacesPage {...props} workflowEnabled={workflow} filesEnabled={spaceRuns} onChat={spaceRuns ? id => {
         setInitialSpace(id); setPage("conversations");
       } : undefined} />
-      : skills && page === "skills" ? <TenantSkillsPage {...props} />
-      : agents && page === "agents" ? <TenantAgentsPage {...props} skillsEnabled={skills} />
+      : skills && page === "skills" ? <TenantSkillsPage {...props} onUse={skill => { setSkillToBind(skill); setPage("agents"); }} />
+      : agents && page === "agents" ? <TenantAgentsPage {...props} skillsEnabled={skills} skillToBind={skillToBind} onBindingDone={() => setSkillToBind(undefined)} />
       : approvals && page === "approvals" ? <TenantApprovalsPage {...props} />
       : workflow ? <TenantWorkflowPage {...props} />
       : <main className="tenant-entry"><h1>工作流尚未开放</h1><p>当前可登录并选择组织，工作流服务等待部署验收。</p></main>}

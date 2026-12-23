@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as process from "node:process";
+import { readSkillFrontmatter } from "@orbit/runtime-contracts/skill-frontmatter";
 
 export type SkillMetadataValue = string | string[];
 
@@ -216,16 +217,14 @@ function listSkillFiles(root: string): string[] {
 }
 
 function parseFrontmatter(raw: string): { metadata: SkillMetadata; body: string } {
-  const normalized = raw.replace(/\r\n/g, "\n");
-  if (!normalized.startsWith("---\n")) {
-    return { metadata: {}, body: normalized.trim() };
-  }
-  const endIndex = normalized.indexOf("\n---\n", 4);
-  if (endIndex < 0) {
-    return { metadata: {}, body: normalized.trim() };
-  }
-  const metadataBlock = normalized.slice(4, endIndex).trim();
-  const body = normalized.slice(endIndex + 5).trim();
+  const normalized = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  const opening = /^---[\t ]*\n/.exec(normalized);
+  if (!opening) return { metadata: {}, body: normalized.trim() };
+  const remainder = normalized.slice(opening[0].length);
+  const closing = /\n---[\t ]*(?:\n|$)/.exec(remainder);
+  if (!closing) return { metadata: {}, body: normalized.trim() };
+  const metadataBlock = remainder.slice(0, closing.index).trim();
+  const body = remainder.slice(closing.index + closing[0].length).trim();
   const metadata: SkillMetadata = {};
   let currentListKey: string | null = null;
   for (const line of metadataBlock.split("\n")) {
@@ -257,6 +256,9 @@ function parseFrontmatter(raw: string): { metadata: SkillMetadata; body: string 
       currentListKey = key;
     }
   }
+  const standard = readSkillFrontmatter(raw);
+  if (standard?.name) metadata.name = standard.name;
+  if (standard?.description) metadata.description = standard.description;
   return { metadata, body };
 }
 
@@ -385,9 +387,8 @@ function toBoundSkillDefinition(
 ): BoundSkillResolution {
   try {
     const loaded = toLoadedSkillDefinition(filePath, root, cwd);
-    const skill = {
-      ...loaded,
-      sourceType: binding.sourceType === "builtin" ? loaded.sourceType : binding.sourceType,
+    const skill = binding.sourceType === "builtin" ? loaded : {
+      ...loaded, sourceType: binding.sourceType, canRunShell: false,
     };
     const packageVersion = readPackageVersion(path.dirname(filePath));
     const metadataVersion = metadataValueToString(getMetadataValue(skill.metadata, "version")) ?? "";

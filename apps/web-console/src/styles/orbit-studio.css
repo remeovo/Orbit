@@ -1226,6 +1226,9 @@
   flex-wrap: wrap;
   gap: 8px;
   align-items: flex-end;
+}
+
+.orbit-studio :is(.hub-upload-panel, .skill-package-editor) {
   padding: 14px 16px;
   border: 1px solid var(--border-subtle);
   border-radius: 14px;
