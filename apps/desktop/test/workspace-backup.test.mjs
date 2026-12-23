@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { createWorkspaceBackup, verifyWorkspaceBackup } from "../src/workspace-backup.mjs";
+import { recoverWorkspaceRestore, restoreWorkspace } from "../src/workspace-restore.mjs";
 
 async function fixture(t) {
   const temp = await mkdtemp(join(tmpdir(), "orbit-workspace-backup-"));
@@ -85,3 +86,84 @@ test("拒绝将备份放回工作区及复制符号链接，不留下半成品",
   await assert.rejects(createWorkspaceBackup(workspace, destination, "1.2.3"), /符号链接/);
   assert.deepEqual(await readdir(destination), []);
 });
+
+async function restoreFixture(t) {
+  const { workspace, destination, write } = await fixture(t);
+  const session = ".sessions/session_one.jsonl";
+  await write(session, "backup");
+  const backup = await createWorkspaceBackup(workspace, destination, "1.2.3");
+  await write(session, "current");
+  await write(".runtime/model-connections/key", "current secret");
+  const calls = [];
+  const options = { workspace, backupPath: backup.path, port: "34124",
+    confirm: async summary => { calls.push("confirm"); assert.equal(summary.appVersion, "1.2.3"); return true; },
+    stopService: async () => { calls.push("stop"); return true; },
+    startService: async () => { calls.push("start"); },
+  };
+  return { options, session, calls, backup };
+}
+
+test("恢复只使用已校验的暂存副本，并保留恢复前的工作区与密钥", async t => {
+  const { options, session, calls, backup } = await restoreFixture(t);
+  const confirm = options.confirm;
+  options.confirm = async summary => {
+    await confirm(summary);
+    // 用户确认期间，外部备份发生变化，恢复仍使用已经校验的副本。
+    await writeFile(join(backup.path, "workspace", session), "changed after verification");
+    return true;
+  };
+  const result = await restoreWorkspace(options);
+  assert.equal(result.status, "restored");
+  assert.match(basename(result.previousWorkspace), /^workspace-before-restore-/);
+  assert.deepEqual(calls, ["confirm", "stop", "start"]);
+  assert.equal(await readFile(join(options.workspace, session), "utf8"), "backup");
+  assert.equal(await readFile(join(options.workspace, "desktop-port.txt"), "utf8"), "34124");
+  assert.equal(await readFile(join(result.previousWorkspace, session), "utf8"), "current");
+  const secret = ".runtime/model-connections/key";
+  assert.equal(await readFile(join(result.previousWorkspace, secret), "utf8"), "current secret");
+  await assert.rejects(readFile(join(options.workspace, secret)), { code: "ENOENT" });
+  await recoverWorkspaceRestore(options.workspace);
+  assert.equal(await readFile(join(options.workspace, session), "utf8"), "backup");
+});
+
+test("取消和校验失败不会停止服务或替换工作区", async t => {
+  const { options, calls, session, backup } = await restoreFixture(t);
+  options.confirm = async () => { calls.push("cancel"); return false; };
+  assert.deepEqual(await restoreWorkspace(options), { status: "canceled" });
+  await writeFile(join(backup.path, "workspace", session), "invalid contents");
+  assert.match((await restoreWorkspace(options)).message, /校验失败/);
+  assert.deepEqual(calls, ["cancel"]);
+  assert.equal(await readFile(join(options.workspace, session), "utf8"), "current");
+  assert.deepEqual((await readdir(dirname(options.workspace))).sort(), ["backups", "workspace"]);
+});
+
+test("候选工作区无法启动时恢复原工作区并重新启动服务", async t => {
+  const { options, calls, session } = await restoreFixture(t);
+  const started = [];
+  options.startService = async flags => {
+    const content = await readFile(join(options.workspace, session), "utf8");
+    started.push(content);
+    if (content === "backup") {
+      assert.deepEqual(flags, { verifyRestoredWorkspace: true });
+      throw new Error("fixture startup failure");
+    }
+    assert.equal(flags, undefined);
+  };
+  assert.match((await restoreWorkspace(options)).message, /已切回/);
+  assert.deepEqual(calls, ["confirm", "stop", "stop"]);
+  assert.deepEqual(started, ["backup", "current"]);
+  assert.deepEqual((await readdir(dirname(options.workspace))).sort(), ["backups", "workspace"]);
+});
+
+for (const switched of [false, true]) {
+  test(`异常退出后恢复原工作区（候选${switched ? "已" : "未"}切入）`, async t => {
+    const { options, session, backup } = await restoreFixture(t);
+    const pending = join(dirname(options.workspace), ".workspace-restore");
+    await mkdir(pending);
+    await rename(options.workspace, join(pending, "previous"));
+    await rename(join(backup.path, "workspace"), switched ? options.workspace : join(pending, "workspace"));
+    await recoverWorkspaceRestore(options.workspace);
+    assert.equal(await readFile(join(options.workspace, session), "utf8"), "current");
+    assert.deepEqual((await readdir(dirname(options.workspace))).sort(), ["backups", "workspace"]);
+  });
+}

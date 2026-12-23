@@ -110,6 +110,13 @@ async function start() {
     headers: { [desktopAuthorization]: `Bearer ${windowToken}` }, signal: AbortSignal.any([startup.signal, AbortSignal.timeout(5_000)]),
   });
   if (!response.ok || !(await response.json()).ok) throw new Error("Orbit 工作台未能连接本机 Runtime。");
+  if (process.argv.includes("--verify-restored-workspace")) {
+    // 健康接口只统计行数。恢复时读取目录，检查结构和元数据是否兼容。
+    const registry = await fetch(`${registryUrl}/skills`, {
+      headers: { Authorization: `Bearer ${registryToken}` }, signal: AbortSignal.any([startup.signal, AbortSignal.timeout(5_000)]),
+    });
+    if (!registry.ok || !Array.isArray((await registry.json()).skills)) throw new Error("Orbit 工作台未能读取本机技能仓库。");
+  }
   await writeFile(`${portFile}.tmp`, String(bff.address().port), { mode: 0o600 });
   await rename(`${portFile}.tmp`, portFile);
   process.send?.({ origin });

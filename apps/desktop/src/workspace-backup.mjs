@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { constants, createReadStream } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -81,7 +81,7 @@ async function inspectFile(root, path) {
 
 async function copyPrivate(from, to) {
   await mkdir(dirname(to), { recursive: true, mode: 0o700 });
-  await copyFile(from, to);
+  await copyFile(from, to, constants.COPYFILE_EXCL);
   await chmod(to, 0o600);
 }
 
@@ -165,8 +165,7 @@ export async function createWorkspaceBackup(workspace, parent, appVersion) {
   } finally { await rm(stage, { recursive: true, force: true }); }
 }
 
-/** 校验清单与工作区副本的文件集合、大小和摘要，读取时不修改备份。 */
-export async function verifyWorkspaceBackup(path) {
+async function inspectWorkspaceBackup(path, destination) {
   const manifestPath = join(path, manifestName);
   if (!(await statEntry(path))?.isDirectory() || !(await statEntry(manifestPath))?.isFile()) throw new Error("请选择包含 Orbit 备份清单的文件夹。");
   let manifest;
@@ -188,10 +187,38 @@ export async function verifyWorkspaceBackup(path) {
   for await (const file of filesUnder(workspace)) {
     const expected = files.get(file);
     if (!expected) throw new Error("备份文件与清单不一致。");
-    const actual = await inspectFile(workspace, file);
+    if (destination) {
+      const source = await sourceFile(workspace, file);
+      if (!source) throw new Error("备份文件与清单不一致，部分文件已丢失。");
+      await copyPrivate(source, join(destination, file));
+    }
+    const actual = await inspectFile(destination ?? workspace, file);
     if (actual.bytes !== expected.bytes || actual.sha256 !== expected.sha256) throw new Error(`备份校验失败：${file}`);
     files.delete(file);
   }
   if (files.size) throw new Error("备份文件与清单不一致，部分文件已丢失。");
   return { path, appVersion: manifest.appVersion, createdAt: manifest.createdAt, fileCount: manifest.files.length };
+}
+
+/** 校验清单与工作区副本的文件集合、大小和摘要，读取时不修改备份。 */
+export async function verifyWorkspaceBackup(path) {
+  return inspectWorkspaceBackup(path);
+}
+
+/** 在独立目录复制清单中的文件，并校验实际将要恢复的内容。 */
+export async function stageWorkspaceBackup(path, destination) {
+  await mkdir(destination, { mode: 0o700 });
+  const summary = await inspectWorkspaceBackup(path, destination);
+  for (const path of databases) {
+    const file = await sourceFile(destination, path);
+    if (!file) continue;
+    const database = new DatabaseSync(file, { readOnly: true });
+    try {
+      if (database.prepare("pragma journal_mode").get().journal_mode !== "delete"
+        || database.prepare("pragma quick_check").all().some(row => row.quick_check !== "ok")) {
+        throw new Error(`数据库校验失败：${path}`);
+      }
+    } finally { database.close(); }
+  }
+  return summary;
 }
