@@ -1,0 +1,26 @@
+.tenant-studio:has(.tenant-skills) {
+  background: var(--panel-bg-strong);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] .tenant-studio:has(.tenant-skills) { color-scheme: dark; }
+
+.tenant-studio:has(.tenant-skills) .tenant-topbar {
+  background: var(--panel-bg);
+  border-color: var(--border-subtle);
+}
+
+.tenant-studio:has(.tenant-skills) :is(button, a):focus-visible {
+  outline: 2px solid var(--text-soft);
+  outline-offset: 2px;
+}
+
+.tenant-skills { align-items: start; }
+.tenant-skills > aside { display: block; }
+
+.tenant-skills pre {
+  max-height: 240px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
