@@ -83,6 +83,31 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     expect(zipDownload.suggestedFilename()).toBe("browser-guide-3.0.0.zip");
     const zip = await readFile(await zipDownload.path());
     expect(await uploadZip(alice.page, zip)).toMatchObject({ reference: one.reference, packageSha256: one.packageSha256 });
+    const newSkill = alice.page.getByRole("button", { name: "新建 Skill", exact: true });
+    await newSkill.click();
+    const create = alice.page.getByRole("form", { name: "新建 Skill", exact: true });
+    await create.getByLabel("技能 ID").fill("support-checklist");
+    await create.getByLabel("显示名称").fill("Support checklist");
+    await create.getByLabel("版本", { exact: true }).fill("1.1.0");
+    await create.getByLabel("何时使用").fill("Answer support questions.");
+    await create.getByLabel("Skill 说明").fill("Ask one question before suggesting a solution.");
+    await create.getByLabel("参考文本（可选）").fill("Use the support handbook.");
+    const [createdSkillResponse] = await Promise.all([
+      alice.page.waitForResponse(response => new URL(response.url()).pathname === "/api/organization-skills" && response.request().method() === "POST"),
+      create.getByRole("button", { name: "保存组织草稿" }).click(),
+    ]);
+    expect(createdSkillResponse.status(), await createdSkillResponse.text()).toBe(201);
+    const createdSkill = (await createdSkillResponse.json()).data;
+    expect(createdSkill).toMatchObject({ scope: "organization", skillId: "support-checklist", version: "1.1.0", published: false });
+    await create.waitFor({ state: "hidden" });
+    const createdDetail = alice.page.getByRole("region", { name: "技能详情" });
+    await createdDetail.getByRole("heading", { name: "Support checklist 1.1.0", exact: true }).waitFor();
+    await createdDetail.getByText(/Ask one question before suggesting a solution/).waitFor();
+    await createdDetail.getByRole("button", { name: "references/notes.txt", exact: true }).click();
+    await createdDetail.getByText("Use the support handbook.", { exact: true }).waitFor();
+    expect(await createdDetail.getByRole("button", { name: "发布此版本", exact: true }).count()).toBe(0);
+
+    await alice.page.getByRole("button", { name: /Browser guide.*3.0.0/ }).click();
     const exportSkill = async (page, filename) => {
       const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "下载技能包 JSON", exact: true }).click()]);
       expect(download.suggestedFilename()).toBe(filename);
@@ -97,6 +122,16 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     expect(await alice.page.getByRole("button", { name: "发布此版本" }).count()).toBe(0);
     const bob = await login("bob"); await enterSkills(bob.page);
     expect(await bob.page.getByLabel("选择技能包 JSON").count()).toBe(0);
+    expect(await bob.page.getByRole("button", { name: "新建 Skill", exact: true }).count()).toBe(0);
+    await bob.page.getByRole("button", { name: /Support checklist.*1.1.0/ }).click();
+    const bobDetail = bob.page.getByRole("region", { name: "技能详情" });
+    await bobDetail.getByText(/可用 · 未发布/).waitFor();
+    const [createdPublished] = await Promise.all([
+      bob.page.waitForResponse(response => new URL(response.url()).pathname === `/api/organization-skills/${encodeURIComponent(createdSkill.reference)}/publish`),
+      bobDetail.getByRole("button", { name: "发布此版本", exact: true }).click(),
+    ]);
+    expect(createdPublished.status(), await createdPublished.text()).toBe(200);
+    await bobDetail.getByText(/可用 · 已发布/).waitFor();
     await bob.page.getByRole("button", { name: /Browser guide.*3.0.0/ }).click();
     await bob.page.getByRole("button", { name: "发布此版本" }).click();
     await bob.page.getByRole("region", { name: "技能详情" }).getByText(/可用 · 已发布/).waitFor();
@@ -278,6 +313,7 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     await alice.page.getByRole("button", { name: "刷新技能列表" }).click();
     await alice.page.getByRole("heading", { name: "Browser guide 3.0.0", exact: true }).waitFor();
     expect(await alice.page.getByRole("button", { name: "导入技能 ZIP", exact: true }).count()).toBe(0);
+    expect(await newSkill.count()).toBe(0);
     expect(await alice.page.getByRole("button", { name: "发布此版本", exact: true }).count()).toBe(0);
     const viewerUpload = await alice.page.request.post(`${baseURL}/api/organization-skills`, { headers: { Origin: baseURL }, data: downloaded });
     expect(viewerUpload.status()).toBe(403);
@@ -337,7 +373,7 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     expect((await blocked.json()).error.code).toBe("SKILL_UNAVAILABLE_FOR_USE");
     expect(requests).toHaveLength(upstreamCount);
     expect(failures).toEqual([]);
-    console.info("M4 browser: ZIP exchange, directory, version pinning, runtime, mobile layout and organization transfer passed", { references: [one.reference, two.reference, three.reference, imported.reference] });
+    console.info("M4 browser: organization authoring, ZIP exchange, directory, version pinning, runtime, mobile layout and organization transfer passed", { references: [one.reference, two.reference, three.reference, imported.reference] });
   } catch (error) {
     if (alice && !alice.page.isClosed()) console.error("M4 browser failure:", (await alice.page.locator("body").innerText()).slice(0, 1800));
     throw error;

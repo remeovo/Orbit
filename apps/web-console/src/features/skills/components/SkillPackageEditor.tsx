@@ -6,7 +6,7 @@ import { organizationSkillPackageLimits as limits, type OrganizationSkillVersion
 import type { SkillPackageInput } from "../../../api/types";
 import type { readSkillZip } from "../skill-zip";
 
-/** 新建个人技能、预览可移植包，或基于组织版本编辑新草稿。 */
+/** 新建个人或组织技能、预览可移植包，或基于组织版本编辑新草稿。 */
 export function SkillPackageEditor({ mode, submitLabel, organization = false, source, onSave, onClose }: {
   mode: "create" | "import" | "derive"; submitLabel: string; organization?: boolean;
   source?: { version: OrganizationSkillVersion; files: SkillPackageInput["files"] }; onSave: (input: SkillPackageInput, signal: AbortSignal) => Promise<void>; onClose: () => void;
