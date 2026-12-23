@@ -99,3 +99,24 @@ it("首份摘要比原文短但仍超出可用窗口时，用同批完整原文�
   await expect(prepareHistoryContext(options, alwaysTooLarge, new AbortController().signal)).rejects.toThrow("设计摘要与当前方案超过上下文预算");
   expect(alwaysTooLarge).toHaveBeenCalledTimes(2);
 });
+
+it("仅有一个待归纳回合且摘要未缩短时，用原文重试一次", async () => {
+  const history = input.history.slice(2, 4);
+  const toolTokens = 7200;
+  const contextWindow = input.outputReserveTokens + input.toolReserveTokens + builderTokens(input.compose([])) + toolTokens + 120;
+  const options = { ...input, history, toolTokens, contextWindow };
+  const expanded = { summary: "重复的背景和解释".repeat(180), confirmedConstraints: [], openQuestions: [] };
+  const compact = { summary: "已核对历史出货记录", confirmedConstraints: [], openQuestions: [] };
+  const summarize = vi.fn().mockResolvedValueOnce(expanded).mockResolvedValueOnce(compact);
+  const result = await prepareHistoryContext(options, summarize, new AbortController().signal);
+  expect(summarize).toHaveBeenCalledTimes(2);
+  expect(summarize.mock.calls[0]?.[1]).toEqual(history);
+  expect(summarize.mock.calls[1]?.[1]).toEqual(history);
+  expect(summarize.mock.calls[1]?.[3]?.maxMemoryTokens).toBeGreaterThan(0);
+  expect(result.memory).toMatchObject({ ...compact, revision: 1, coveredThroughMessageId: history[1]!.id });
+  expect(result.snapshot.estimatedInputTokens).toBeLessThanOrEqual(result.snapshot.inputBudgetTokens);
+
+  const alwaysExpanded = vi.fn().mockResolvedValue(expanded);
+  await expect(prepareHistoryContext(options, alwaysExpanded, new AbortController().signal)).rejects.toThrow("设计摘要没有缩减上下文");
+  expect(alwaysExpanded).toHaveBeenCalledTimes(2);
+});

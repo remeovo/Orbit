@@ -16,7 +16,7 @@ import { redactMastraBoundaryValue } from "../adapters/redaction.js";
 import { createWorkbenchToolClient, createWorkbenchTools } from "./workbench-tools.js";
 import { prepareWorkbenchContext } from "./workbench-context.js";
 import { summarizeBuilderHistory } from "../builder/builder-summary.js";
-import { BUILDER_DELEGATION_DESCRIPTION, BUILDER_DELEGATION_TOOL, BUILDER_SUBAGENT_NAME, createWorkbenchBuilderDelegation } from "./workbench-builder-delegation.js";
+import { createWorkbenchDesignDelegation } from "./workbench-design-delegation.js";
 import { WorkbenchRuntimeError } from "./workbench-runtime-error.js";
 import { loadWorkbenchImages } from "./workbench-images.js";
 import { fitWorkbenchStep } from "./workbench-step-context.js";
@@ -70,22 +70,22 @@ export class MastraWorkbenchAdapter {
       const tools = createWorkbenchTools(input.toolIds, invoke);
       let delegationError: string | undefined;
       const rejectedNames = new Set<string>();
-      const builder = input.toolIds.includes("design_agent") ? createWorkbenchBuilderDelegation(invoke, signal, message => {
+      const designDelegation = createWorkbenchDesignDelegation(input.toolIds, invoke, signal, (tool, message) => {
         delegationError ??= message;
         rejectedTool = true;
-        rejectedNames.add(BUILDER_DELEGATION_TOOL);
-      }) : undefined;
-      const activeTools = [...Object.keys(tools), ...(builder ? [BUILDER_DELEGATION_TOOL] : [])];
+        rejectedNames.add(tool);
+      });
+      const activeTools = [...Object.keys(tools), ...designDelegation.tools.map(({ tool }) => tool)];
       const registeredTools = new Set(activeTools);
       const registry = new MastraAgentDefinitionRegistry({ mastra: { addAgent: (agent, key) => { const id = key ?? agent.id; if (!id) throw new Error("主助手注册缺少身份。"); registered.add(id); return this.options.mastra.addAgent(agent, key); } } });
       const resolver = new OrbitMastraAgentExecutionResolver({ registry, modelCatalog: catalog, modelPolicyService: this.options.policy ?? new ModelPolicyService(), defaultModel: input.modelId,
         promptSource: { core: "", tools: [], skills: [], rules: [] }, resolveTools: async command => command.agentId.startsWith("orbit-builder-summary-") ? {} : tools,
-        resolveSubagents: (command, model) => builder && !command.agentId.startsWith("orbit-builder-summary-") ? { [BUILDER_SUBAGENT_NAME]: builder.subagent(model) } : undefined });
+        resolveSubagents: (command, model) => command.agentId.startsWith("orbit-builder-summary-") ? undefined : designDelegation.subagents(model) });
       const contextWindow = Math.min(limits.maxContextTokens, catalog.describe(input.modelId).contextWindowTokens ?? limits.maxContextTokens);
       const outputTokens = Math.min(limits.maxOutputTokens, Math.floor(contextWindow / 4));
       const run = new BuilderRun(event => { if (event.type === "progress") emit(event); }, signal, contextWindow, { maxModelCalls: limits.maxModelCalls, maxReservedTokens: limits.maxReservedTokens });
       const toolCost = builderTokens(Object.entries(tools).map(([name, tool]) => ({ name, description: tool.description, schema: standardSchemaToJSONSchema(tool.inputSchema!) })))
-        + (builder ? builderTokens(BUILDER_DELEGATION_DESCRIPTION) + 512 : 0);
+        + designDelegation.tools.reduce((sum, { description }) => sum + builderTokens(description) + 512, 0);
       let budgetError: Error | undefined;
       const images = await loadWorkbenchImages(input, model, signal, this.options.env, this.options.fetchImpl);
       const imageTokens = images.length * 1000;
@@ -119,7 +119,7 @@ export class MastraWorkbenchAdapter {
       const resolution = await resolver.resolve(command, { mastraResourceId: command.resourceId, mastraThreadId: command.threadId });
       const started = Date.now(), redactor = new BuilderTextRedactor(secrets.filter(Boolean));
       // 按产品回执结束已启动的后台运行及需要用户处理的流程操作。
-      const output = await resolution.executor.stream(command.messages, { ...resolution.executionOptions, images, activeTools, delegation: builder?.delegation, maxSteps: limits.maxSteps, stopWhen: () => launchedRun || workflowActionError !== undefined || failedReads.size > 0, inputProcessors: [guard("generation")], modelSettings: { maxOutputTokens: outputTokens, maxRetries: 0 }, runId: randomUUID(), abortSignal: signal });
+      const output = await resolution.executor.stream(command.messages, { ...resolution.executionOptions, images, activeTools, delegation: designDelegation.delegation, maxSteps: limits.maxSteps, stopWhen: () => launchedRun || workflowActionError !== undefined || failedReads.size > 0, inputProcessors: [guard("generation")], modelSettings: { maxOutputTokens: outputTokens, maxRetries: 0 }, runId: randomUUID(), abortSignal: signal });
       const completion = Promise.allSettled([output.text, output.finishReason, output.totalUsage]);
       let chars = 0;
       for await (const chunk of output.fullStream) {

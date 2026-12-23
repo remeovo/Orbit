@@ -112,6 +112,32 @@ it("原生配置委派的无效目标参数在启动专业任务之前被拒绝"
   } finally { await mastra.shutdown(); await provider.close(); }
 });
 
+it("Workflow 设计使用原生委派并沿用现有任务和产品操作回执", async () => {
+  const taskId = "workflow-task";
+  const goal = "保留固定角色，只修改汇总字段";
+  const provider = await startModelProvider({ tool: { name: "agent-workflow-designer", input: { prompt: JSON.stringify({ goal, taskId }) } }, text: () => "已更新汇总字段。" });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }) });
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+    const { operationId, tool } = JSON.parse(String(init?.body));
+    return Response.json({ ok: true, data: { id: operationId, tool, sessionId: "s", turnId: "t", status: "succeeded", resources: [], result: {
+      taskId, revision: 4, design: { canSaveDraft: true, openQuestions: [] },
+    } } });
+  });
+  const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
+  const adapter = new MastraWorkbenchAdapter({ mastra, catalog, env: {}, fetchImpl });
+  try {
+    const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["design_agent", "design_workflow"], message: goal, sessionRevision: 4, history: [], tasks: [], resources: [], operations: [] };
+    const result = await adapter.turn(input, () => {}, new AbortController().signal);
+    expect(result.text).toBe("已更新汇总字段。");
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toMatchObject({ tool: "design_workflow", arguments: { taskId, message: goal } });
+    const tools = provider.requests[0]!.body.tools.map((tool: { function: { name: string } }) => tool.function.name);
+    expect(tools).toEqual(expect.arrayContaining(["agent-builder", "agent-workflow-designer"]));
+    expect(tools).not.toContain("design_workflow");
+    expect(JSON.stringify(provider.requests.at(-1)?.body.messages)).toContain("canSaveDraft");
+  } finally { await mastra.shutdown(); await provider.close(); }
+});
+
 it("模型策略拒绝后直接返回预算错误，不发送供应商请求", async () => {
   const provider = await startModelProvider({ textOnly: true, text: () => "不应执行" });
   const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }) });

@@ -95,7 +95,10 @@ export async function prepareHistoryContext(input: {
         if (!prior && (!source || !source.content.includes(fact.text))) throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "设计摘要包含没有原文依据的确认或问题，原始历史仍保留。");
       }
     }
-    if (builderTokens(candidate) >= builderTokens({ previous: memory, messages: batch })) {
+    const candidateTokens = builderTokens(candidate);
+    const sourceTokens = builderTokens({ previous: memory, messages: batch });
+    const shrank = candidateTokens < sourceTokens;
+    if (!shrank) {
       // 主动归纳没有收益时保留仍可装入窗口的完整原文。
       if (cost([...batchRounds, ...pending, ...selected].flat()) <= inputBudgetTokens) {
         selected.unshift(...batchRounds, ...pending.splice(0));
@@ -103,19 +106,20 @@ export async function prepareHistoryContext(input: {
       }
       // 只归纳一个短回合时，合并下一完整回合重新归纳，覆盖点仍从原位置开始。
       const nextRound = selected[0];
-      if (pending.length || !nextRound || builderTokens(summarySources(memory, [...batch, ...nextRound]).input) > summaryBudget) {
-        throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "设计摘要没有缩减上下文，请重试；原始历史仍保留。");
+      if (summaryOptions?.maxMemoryTokens === undefined && !pending.length && nextRound
+        && builderTokens(summarySources(memory, [...batch, ...nextRound]).input) <= summaryBudget) {
+        pending.push(...batchRounds, selected.shift()!);
+        continue;
       }
-      pending.push(...batchRounds, selected.shift()!);
-      continue;
     }
     const minimumCost = cost([], candidate);
-    if (minimumCost > inputBudgetTokens) {
-      // 摘要变短仍可能超过剩余窗口。用同一批原文再归纳，未采用的候选不推进覆盖位置。
+    if (!shrank || minimumCost > inputBudgetTokens) {
+      // 用同一批原文再归纳，未采用的候选不推进覆盖位置。
       if (summaryOptions?.maxMemoryTokens !== undefined || summaryCalls >= BUILDER_RUN_LIMITS.maxSummaryCalls) {
-        throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", "设计摘要与当前方案超过上下文预算，请缩小需求。");
+        throw new BuilderRuntimeError("BUILDER_CONTEXT_FAILED", shrank ? "设计摘要与当前方案超过上下文预算，请缩小需求。" : "设计摘要没有缩减上下文，请重试；原始历史仍保留。");
       }
-      summaryOptions = { ...summaryOptions, maxMemoryTokens: Math.max(1, builderTokens(candidate) - (minimumCost - inputBudgetTokens)) };
+      const windowLimit = candidateTokens - Math.max(0, minimumCost - inputBudgetTokens);
+      summaryOptions = { ...summaryOptions, maxMemoryTokens: Math.max(1, Math.min(sourceTokens - 1, windowLimit)) };
       pending.unshift(...batchRounds);
       continue;
     }

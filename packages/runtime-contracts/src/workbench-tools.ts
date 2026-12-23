@@ -45,7 +45,7 @@ export const WORKBENCH_MODEL_TOOLS = {
 
 export const WORKBENCH_DESIGN_TASK_TOOLS = {
   design_agent: { description: "委派配置子 Agent 多轮设计名称、职责、偏好和已安装技能。新任务省略 taskId，已有卡片可指定 agentId；用户回答或调整必须带原 taskId 继续。只更新方案，不保存卡片。message 传本轮真实要求，不添加未经用户确认的偏好。", effect: "write", schema: object({ taskId: text, agentId: text, workflowTaskId: text, roleId: text, message: text }, ["message"]) },
-  select_task: { description: "按用户明确指向切换当前任务，不执行设计、不修改方案、不创建卡片。待处理设计仍保留；继续调整使用 design_agent 并带同一 taskId。", effect: "write", schema: object({ taskId: text }, ["taskId"]) },
+  select_task: { description: "按用户明确指向切换当前任务，不执行设计、不修改方案、不创建卡片。待处理设计仍保留；继续调整时委派对应子 Agent 并带同一 taskId。", effect: "write", schema: object({ taskId: text }, ["taskId"]) },
   get_agent_design: { description: "读取当前任务最新方案摘要和 revision，保存前读取即可。仅用户要求具体字段时传 includePlan=true；同轮委派回执已有摘要，无需重复读取。", effect: "read", schema: object({ taskId: text, includePlan: { type: "boolean" } }, ["taskId"]) },
   save_agent_design: { description: "用户要求保存或创建时，按刚读取的方案 revision 保存到真实 Agent 卡片，包含已确认偏好与技能。不得重新编写一份近似 create_agent 参数；冲突先核对，保留方案。", effect: "write", schema: object({ taskId: text, revision }, ["taskId", "revision"]) },
   abandon_agent_design: { description: "用户明确放弃该设计时取消子任务，保留历史和已创建卡片；停止生成不等于放弃。", effect: "write", schema: object({ taskId: text }, ["taskId"]) },
@@ -55,12 +55,12 @@ export const WORKBENCH_WORKFLOW_TOOLS = {
   design_workflow: { description: "委派流程子 Agent 澄清并设计 Workflow。新任务必须完全省略 taskId，不能填写空串、流程名或自造 ID；taskId只能使用当前已有任务索引中的真实 ID。可用 workflowId 从最新画布派生独立设计；回答或调整必须带原 taskId。仅当回执 design 非 null 才有已保存的结构化方案。“保存方案”或“保存更新后的方案”应在当前设计任务内完成。已有固定角色优先复用，缺角色返回需求由主助手协调配置。", effect: "write", schema: object({ taskId: text, workflowId: text, message: text }, ["message"]) },
   get_workflow_design: { description: "读取本会话流程任务最新 revision、设计能否生成草稿 canSaveDraft、待确认问题、角色和诊断。完整图在方案面板。指定 roleId 可读单个角色配置。", effect: "read", schema: object({ taskId: text, roleId: text }, ["taskId"]) },
   bind_workflow_role: { description: "将本会话已保存的配置子任务产物，按真实独立试跑 runId 核对精确配置后固定版本并绑定 Workflow 角色。revision 是流程设计最新修订。不能用启动中、失败或旧配置的试跑。", effect: "write", schema: object({ taskId: text, revision, roleId: text, agentTaskId: text, runId: text }, ["taskId", "revision", "roleId", "agentTaskId", "runId"]) },
-  save_workflow_design: { description: "仅当用户明确要求把方案生成可编辑 Workflow 草稿（画布）时调用，仅当最新回执 design.canSaveDraft=true 时，按该回执 revision 生成草稿。design=null 时先用原 taskId 委派 design_workflow。单纯保存设计方案使用 design_workflow。所有角色必须复用固定版本或独立验证完成，无未解问题；不发布、不运行。人工画布修改产生冲突时保留双方成果。", effect: "write", schema: object({ taskId: text, revision }, ["taskId", "revision"]) },
+  save_workflow_design: { description: "仅当用户明确要求把方案生成可编辑 Workflow 草稿（画布）时调用，仅当最新回执 design.canSaveDraft=true 时，按该回执 revision 生成草稿。design=null 时先用原 taskId 委派流程设计子 Agent。单纯保存设计方案只委派设计。所有角色必须复用固定版本或独立验证完成，无未解问题；不发布、不运行。人工画布修改产生冲突时保留双方成果。", effect: "write", schema: object({ taskId: text, revision }, ["taskId", "revision"]) },
   abandon_workflow_design: { description: "用户明确放弃流程设计时取消任务，保留已保存草稿和历史。", effect: "write", schema: object({ taskId: text }, ["taskId"]) },
   list_workflows: { description: "查询工作流草稿目录，按名称检索，最多20项。", effect: "read", schema: object({ search: text }) },
   get_workflow: { description: "读取工作流最新 revision、公开输入、步骤和校验诊断；运行前必须读取，不从旧记忆推断配置。", effect: "read", schema: object({ workflowId: text }, ["workflowId"]) },
   update_workflow_draft: { description: "用户明确要求微调本会话已关联的 Workflow 草稿时，先用 get_workflow 读最新 revision。只改 patch 指定的名称、说明或单个节点名称，写回同一草稿。node.id 使用真实节点 ID。", effect: "write", schema: object({ workflowId: text, revision, patch: object({ name: text, summary: text, node: object({ id: text, label: text }, ["id", "label"]) }) }, ["workflowId", "revision", "patch"]) },
-  run_workflow: { description: "用户明确要求时按最新草稿 revision 启动实际 Workflow，输入从公开输入契约提供。启动后用 get_run 检查实际状态；需要审批时请用户在运行详情或工作流画布处理。", effect: "write", schema: object({ workflowId: text, revision, inputs: { type: "object" } }, ["workflowId", "revision", "inputs"]) },
+  run_workflow: { description: "用户明确要求时按最新草稿 revision 启动实际 Workflow，输入从公开输入契约提供。后续回合用 get_run 检查实际状态；需要审批时请用户在运行详情或工作流画布处理。", effect: "write", schema: object({ workflowId: text, revision, inputs: { type: "object" } }, ["workflowId", "revision", "inputs"]) },
   cancel_run: { description: "按用户要求取消本主会话已关联的实际运行，不删除产物。", effect: "write", schema: object({ runId: text }, ["runId"]) },
 } as const;
 

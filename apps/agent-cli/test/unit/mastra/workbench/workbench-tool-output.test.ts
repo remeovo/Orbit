@@ -20,6 +20,8 @@ it("默认读取轻量方案摘要，按需读取完整方案和问题，始终�
   expect(details).toEqual({ taskId: "task", revision: 3, plan, goal: result.goal, question: result.question });
 
   const reply = "设计说明".repeat(200);
-  const output = workbenchToolOutput("design_workflow", { revision: 4, reply, design: { openQuestions: ["输入是什么？"] } });
+  const output = workbenchToolOutput("design_workflow", { revision: 4, reply, design: { openQuestions: ["输入是什么？"], nodes: [{ id: "start", label: "流程入口" }] } });
   expect(output).toEqual({ revision: 4, reply: reply.slice(0, 480), replyTruncated: true, design: { openQuestions: ["输入是什么？"] } });
+  expect(workbenchToolOutput("save_workflow_design", { revision: 4, workflowDraftId: "draft", design: { nodes: [{ id: "start" }] } }))
+    .toEqual({ taskId: undefined, designSessionId: undefined, revision: 4, workflowDraftId: "draft", detailTool: "get_workflow" });
 });

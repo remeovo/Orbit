@@ -56,9 +56,9 @@ export function createWorkbenchToolClient(input: WorkbenchRuntimeInput, signal: 
   };
 }
 
-/** Agent 设计通过原生子 Agent 暴露，其余产品操作使用普通工具。 */
+/** 设计入口由原生子 Agent 调用，其余产品操作使用普通工具。 */
 export function createWorkbenchTools(toolIds: readonly WorkbenchToolId[], invoke: ReturnType<typeof createWorkbenchToolClient>) {
-  return Object.fromEntries(toolIds.filter(name => name !== "design_agent").map(name => {
+  return Object.fromEntries(toolIds.filter(name => name !== "design_agent" && name !== "design_workflow").map(name => {
     const definition = WORKBENCH_TOOLS[name];
     return [name, createTool({
       id: name, description: definition.description, inputSchema: toStandardSchema<Record<string, unknown>>(definition.schema as PublicSchema<Record<string, unknown>>),

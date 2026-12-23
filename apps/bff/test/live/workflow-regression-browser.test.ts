@@ -72,6 +72,7 @@ it.skipIf(!browserEnabled)("Chromium：保存回归用例并比较真实发布�
       await page.goto(`${origin}/studio`);
       await page.getByRole("button", { name: "Workflow", exact: true }).click();
       await page.getByRole("button", { name: draft.name, exact: true }).click();
+      await page.locator(".react-flow__edge-path").waitFor({ state: "attached" });
       await page.getByRole("button", { name: "发布", exact: true }).click();
       await page.getByText("发布前回归", { exact: true }).click();
       return page.getByRole("region", { name: "发布前回归" });
@@ -79,7 +80,7 @@ it.skipIf(!browserEnabled)("Chromium：保存回归用例并比较真实发布�
     const regression = await open();
     const text = JSON.stringify([
       { name: "正常汇总", inputs: { amount: 30, adjusted: 33 }, expected: { total: 30 } },
-      { name: "缺少金额", inputs: { adjusted: 33 }, expectedError: "WORKFLOW_RUN_INVALID" },
+      { name: "缺少金额", inputs: { adjusted: 33 }, expectedError: "WORKFLOW_RUN_INPUT_INVALID" },
       { name: "空表汇总", inputs: { amount: 0, adjusted: 0 }, expected: { total: 0 } },
     ]);
     await regression.getByRole("textbox", { name: "回归用例 JSON" }).fill(text);
@@ -102,7 +103,7 @@ it.skipIf(!browserEnabled)("Chromium：保存回归用例并比较真实发布�
     await changed.getByText(/"total": 33/).waitFor();
     const rejected = regression.getByRole("article", { name: "缺少金额" });
     await rejected.getByText("当前草稿 · 通过", { exact: true }).click();
-    await rejected.locator("details[open]").getByText(/WORKFLOW_RUN_INVALID/).waitFor();
+    await rejected.locator("details[open]").getByText(/WORKFLOW_RUN_INPUT_INVALID/).waitFor();
     await regression.getByRole("article", { name: "空表汇总" }).getByText(/结果一致/).waitFor();
     expect(requests).toHaveLength(6);
     expect(requests.slice(0, 2)).toMatchObject([

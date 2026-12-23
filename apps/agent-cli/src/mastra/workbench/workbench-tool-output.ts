@@ -18,7 +18,17 @@ export function workbenchToolOutput(tool: WorkbenchToolCall["tool"], result: Rec
     // 保存只需最新修订和引用。完整配置由方案面板或显式读取提供。
     return { ...receipt, planSummary, questionPreview: typeof question === "string" ? question.slice(0, 160) : undefined };
   }
-  if (tool === "design_workflow") return { ...result, ...replyPreview };
+  if (tool === "design_workflow" || tool === "get_workflow_design" && args?.roleId === undefined) {
+    const design = result.design;
+    if (!design || typeof design !== "object" || Array.isArray(design)) return { ...result, ...replyPreview };
+    // 决策需要修订、待确认事项与角色。右侧方案保留图节点和完整诊断。
+    const { nodes: _nodes, ...decision } = design as Record<string, unknown>;
+    return { ...result, design: decision, ...(tool === "design_workflow" ? replyPreview : {}) };
+  }
+  if (tool === "save_workflow_design") {
+    const { taskId, designSessionId, revision, workflowDraftId } = result;
+    return { taskId, designSessionId, revision, workflowDraftId, detailTool: "get_workflow" };
+  }
   if (["create_agent", "update_agent"].includes(tool) && result.agent && typeof result.agent === "object") {
     const { id, revision, name, description } = result.agent as Record<string, unknown>;
     return { agent: { id, revision, name, description }, detailTool: "get_agent" };
