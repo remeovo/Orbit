@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "node apps/orbit-cli/src/main.js",
     "orbit": "node apps/orbit-cli/src/main.js",
-    "build": "pnpm -r build",
+    "build": "pnpm --config.enable-pre-post-scripts=false -r build",
     "lint": "pnpm -r lint",
     "test": "pnpm -r test",
     "release:check": "pnpm --filter agent-runtime release:check",
