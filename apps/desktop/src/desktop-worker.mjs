@@ -5,12 +5,12 @@ import { delimiter, join } from "node:path";
 import { desktopHost } from "./endpoint.mjs";
 
 /** 控制桌面服务子进程，并区分预期停机与意外退出。 */
-export function startDesktopWorker({ resources, workspace, logPath, token, onFailure }) {
+export function startDesktopWorker({ resources, workspace, logPath, token, verifyRestoredWorkspace, onFailure }) {
   const path = [process.env.PATH, join(homedir(), ".docker", "bin"), "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"].filter(Boolean).join(delimiter);
   const log = openSync(logPath, "a", 0o600);
   let child;
   try {
-    child = fork(join(resources, "runtime", "src", "services.mjs"), [], {
+    child = fork(join(resources, "runtime", "src", "services.mjs"), verifyRestoredWorkspace ? ["--verify-restored-workspace"] : [], {
       execPath: join(resources, "node"), execArgv: [], cwd: workspace,
       env: { ...process.env, PATH: path, ORBIT_DESKTOP_WINDOW_TOKEN: token }, stdio: ["ignore", log, log, "ipc"],
     });
