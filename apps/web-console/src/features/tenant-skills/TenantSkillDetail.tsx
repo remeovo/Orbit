@@ -7,6 +7,7 @@ import { WorkspaceDisclosure } from "../../components/controls/WorkspaceDisclosu
 import { WorkspaceSelect } from "../../components/controls/WorkspaceSelect";
 import { Button } from "../../components/beui/components/motion/button/base";
 import { useEffect, useRef, useState } from "react";
+import { formatOrganizationSkillInstruction, ORGANIZATION_SKILL_CONTEXT_LIMIT_BYTES } from "@orbit/runtime-contracts";
 import type { BrowserIdentitySession, OrganizationSkillVersion, OrganizationSkillReferences, OrganizationSkillTransition, OrganizationTextSkillPackage } from "@orbit/runtime-contracts";
 import { ApiRequestError } from "../../api/client";
 import { skillApi } from "./skills-api";
@@ -84,6 +85,7 @@ export function TenantSkillDetail({ value, session, onSessionInvalid, onChanged,
   const canUse = onUse && value.published && value.state === "active" && ["skill.use", "agent.read", "agent.edit", "model.read"].every(permission => session.permissions.includes(permission));
   const canPublish = value.scope === "organization" && session.permissions.includes("skill.publish");
   const candidates = versions.filter(item => item.reference !== value.reference && item.skillId === value.skillId && item.scope === value.scope && item.state !== "reclaimed");
+  const contextBytes = content && value.state !== "reclaimed" ? new TextEncoder().encode(formatOrganizationSkillInstruction(value, content)).byteLength : undefined;
   const differences = content && comparison ? compareSkillFiles(comparison, content) : [];
   return <Card size="compact" role="region" aria-label="技能详情">
     <CardHeader>
@@ -99,7 +101,9 @@ export function TenantSkillDetail({ value, session, onSessionInvalid, onChanged,
         <dt className="text-muted-foreground">固定引用</dt><dd className="break-all font-mono">{value.reference}</dd>
         <dt className="text-muted-foreground">SHA-256</dt><dd className="break-all font-mono">{value.packageSha256}</dd>
         <dt className="text-muted-foreground">正文大小</dt><dd>{value.bytes.toLocaleString()} 字节</dd>
+        {contextBytes !== undefined ? <><dt className="text-muted-foreground">模型上下文占用</dt><dd>{contextBytes.toLocaleString("zh-CN")} / {ORGANIZATION_SKILL_CONTEXT_LIMIT_BYTES.toLocaleString("zh-CN")} 字节</dd></> : null}
       </dl>
+      {contextBytes !== undefined && contextBytes > ORGANIZATION_SKILL_CONTEXT_LIMIT_BYTES ? <Alert variant="warning"><AlertIcon /><AlertContent>此版本单独绑定也会超过技能上下文上限。请精简正文或参考文本后再用于 Agent。</AlertContent></Alert> : null}
       {error || conflict ? <Alert variant="destructive"><AlertIcon /><AlertContent>{error || conflict}</AlertContent></Alert> : null}
       <div className="flex flex-wrap items-center gap-2">
         {canPublish && !value.published && value.state === "active" ? <Button size="sm" disabled={busy} onClick={() => void run(async signal => {

@@ -1,3 +1,5 @@
+import { ORGANIZATION_MODEL_LIMITS } from "./model-connections.js";
+
 /** SaaS 只接受说明型 UTF-8 文本包；此契约不授予脚本、文件或网络执行权限。 */
 export type OrganizationTextSkillPackage = { files: Array<{ path: string; content: string }> };
 
@@ -17,6 +19,30 @@ export function isSkillLicensePath(path: string): boolean {
   return /^(LICENSE|NOTICE)$/i.test(path);
 }
 
+/** 组织 Skill 合计预算及固定指令之间的分隔符。 */
+export const ORGANIZATION_SKILL_CONTEXT_LIMIT_BYTES = 3_500;
+export const ORGANIZATION_INSTRUCTION_SEPARATOR = "\n\n";
+
+/** 固定指令的上限为模型预算减去换行与至少一个字节的用户消息。 */
+export const ORGANIZATION_AGENT_FIXED_CONTEXT_LIMIT_BYTES = ORGANIZATION_MODEL_LIMITS.promptBytes - 2;
+
+/** 与服务端发送给模型的说明型技能格式一致。输入须使用已校验包的文件顺序。 */
+export function formatOrganizationSkillInstruction(skill: Pick<OrganizationSkillVersion, "reference" | "version" | "packageSha256">, pack: OrganizationTextSkillPackage): string {
+  const content = pack.files.filter(file => file.path !== "skill.json" && file.path !== "permissions.json" && !isSkillLicensePath(file.path))
+    .map(file => `File: ${file.path}\n${file.content}`).join(ORGANIZATION_INSTRUCTION_SEPARATOR);
+  return `Instruction-only skill ${skill.reference}@${skill.version} (${skill.packageSha256}). No tool permissions are granted.\n${content}`;
+}
+
+/** Agent 职责与各绑定的实际模型文本计量，含指令间的分隔字节。 */
+export function measureOrganizationAgentContext(instructions: string, skillSizes: readonly number[]) {
+  const separatorBytes = ORGANIZATION_INSTRUCTION_SEPARATOR.length;
+  const skillBytes = skillSizes.reduce((total, bytes) => total + bytes, 0) + Math.max(0, skillSizes.length - 1) * separatorBytes;
+  return {
+    skillBytes,
+    fixedBytes: new TextEncoder().encode(instructions.trim()).byteLength + skillBytes + (skillSizes.length ? separatorBytes : 0),
+  };
+}
+
 /** 搜索匹配名称、ID 与版本；状态筛选把活跃草稿和发布版本分开。 */
 export type OrganizationSkillDirectoryFilters = {
   query?: string;
@@ -30,6 +56,9 @@ export type OrganizationSkillVersion = {
   state: "active" | "disabled" | "withdrawn" | "reclaimed"; revision: number;
   packageSha256: string; bytes: number; published: boolean; createdBy: string; createdAt: number; publishedAt?: number;
 };
+
+/** 单版本详情中的模型字节数。正文已回收时省略此字段。 */
+export type OrganizationSkillDetails = OrganizationSkillVersion & { contextBytes?: number };
 
 /** 显式版本生命周期命令；撤回不可恢复，回收保留身份墓碑。 */
 export type OrganizationSkillTransition = "disable" | "restore" | "withdraw" | "reclaim";

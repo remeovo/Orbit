@@ -1,4 +1,4 @@
-import { isSkillLicensePath, type OrganizationSkillTransition } from "@orbit/runtime-contracts";
+import { formatOrganizationSkillInstruction, ORGANIZATION_INSTRUCTION_SEPARATOR, ORGANIZATION_SKILL_CONTEXT_LIMIT_BYTES, type OrganizationSkillTransition } from "@orbit/runtime-contracts";
 import { OrganizationSkillLifecycleRepository } from "./organization-skill-lifecycle.repository.js";
 import type { AgentVersionSkillBinding } from "@orbit/workflow-core";
 import { OrganizationSkillsRepository } from "./organization-skills.repository.js";
@@ -10,7 +10,7 @@ export class OrganizationSkillsService {
   constructor(private readonly repository: OrganizationSkillsRepository, private readonly operations: OrganizationOperationsService, private readonly enabled = false, private readonly lifecycle?: OrganizationSkillLifecycleRepository) {}
   private requireEnabled() { if (!this.enabled) throw new OrganizationSkillError(403, "SKILL_ACCESS_DISABLED", "组织技能尚未启用。"); }
   list(input: Parameters<OrganizationSkillsRepository["list"]>[0]) { this.requireEnabled(); this.operations.require("skill.read"); return this.repository.list(input); }
-  get(reference: string) { this.requireEnabled(); this.operations.require("skill.read"); return this.repository.get(reference); }
+  get(reference: string) { this.requireEnabled(); this.operations.require("skill.read"); return this.repository.getDetails(reference); }
   download(reference: string) { this.requireEnabled(); this.operations.require("skill.read"); return this.repository.read(reference).package; }
   upload(input: unknown) {
     this.requireEnabled(); this.operations.require("skill.edit");
@@ -61,11 +61,9 @@ export class OrganizationSkillsService {
       if (summary.state !== "active") throw new OrganizationSkillError(409, "SKILL_UNAVAILABLE_FOR_USE", "技能已停用或撤回。");
       if (!summary.published || summary.version !== binding.version || summary.packageSha256 !== binding.packageSha256
         || binding.sourceType !== (summary.scope === "public" ? "builtin" : "custom") || binding.registrySource !== (summary.scope === "public" ? "official" : "private")) throw new OrganizationSkillError(403, "SKILL_BINDING_INVALID");
-      const content = resolved.package.files.filter((file) => file.path !== "skill.json" && file.path !== "permissions.json" && !isSkillLicensePath(file.path))
-        .map((file) => `File: ${file.path}\n${file.content}`).join("\n\n");
-      return `Instruction-only skill ${summary.reference}@${summary.version} (${summary.packageSha256}). No tool permissions are granted.\n${content}`;
+      return formatOrganizationSkillInstruction(summary, resolved.package);
     });
-    if (Buffer.byteLength(instructions.join("\n\n")) > 3500) throw new OrganizationSkillError(413, "SKILL_CONTEXT_LIMIT", "技能内容超过聊天上下文预算，请精简技能。");
+    if (Buffer.byteLength(instructions.join(ORGANIZATION_INSTRUCTION_SEPARATOR)) > ORGANIZATION_SKILL_CONTEXT_LIMIT_BYTES) throw new OrganizationSkillError(413, "SKILL_CONTEXT_LIMIT", "技能内容超过聊天上下文预算，请精简技能。");
     return instructions;
   }
   /** 发布与新建会话属于用户动作，必须单独有使用权限；已有会话读取不要求模型调用权限。 */
