@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright";
 import { desktopHost } from "../src/endpoint.mjs";
+import { verifyDesktopDiagnostics } from "./diagnostics.mjs";
 
 const executablePath = fileURLToPath(new URL(`../dist/Orbit-darwin-${process.arch}/Orbit.app/Contents/MacOS/Orbit`, import.meta.url));
 const profile = await mkdtemp(join(tmpdir(), "orbit-desktop-smoke-"));
@@ -58,6 +59,7 @@ try {
   assert.equal((await fetch(`${origin}/api/healthz`)).status, 403);
   const profileUsed = await app.evaluate(({ app: desktop }) => desktop.getPath("userData"));
   assert.equal(profileUsed, profile);
+  await verifyDesktopDiagnostics(app, page, profile);
   const clipboardRead = await page.evaluate(async () => (await navigator.permissions.query({ name: "clipboard-read" })).state);
   assert.equal(clipboardRead, "denied");
   const processes = execFileSync("ps", ["-axo", "pid=,ppid=,rss="], { encoding: "utf8" }).trim().split("\n")
@@ -180,7 +182,7 @@ try {
   }, { ...draft, id: "clipboard-source" });
   await reopened.waitForFunction(() => document.querySelectorAll(".react-flow__node").length === 2);
   assert.equal(calls, 2);
-  console.log("Orbit 桌面 smoke 通过。覆盖本机服务、工作台工具、流式回复、最小窗口保存与版本入口、文件导入导出、应用退出及历史恢复。");
+  console.log("Orbit 桌面 smoke 通过。覆盖本机服务、系统诊断、工作台工具、流式回复、最小窗口保存与版本入口、文件导入导出、应用退出及历史恢复。");
 } catch (error) {
   const log = await readFile(join(profile, "services.log"), "utf8").catch(() => "");
   if (log) console.error(log);

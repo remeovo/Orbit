@@ -7,7 +7,10 @@ export async function showStartupWindow() {
   const window = new BrowserWindow({
     title: "Orbit", width: 1440, height: 940, minWidth: 820, minHeight: 580,
     show: false, backgroundColor: nativeTheme.shouldUseDarkColors ? "#171717" : "#f6f5f4",
-    webPreferences: { partition: "persist:orbit-workbench", sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: {
+      partition: "persist:orbit-workbench", sandbox: true, contextIsolation: true, nodeIntegration: false,
+      preload: fileURLToPath(new URL("diagnostics-preload.cjs", import.meta.url)),
+    },
   });
   await window.loadFile(fileURLToPath(new URL("startup/index.html", import.meta.url)));
   if (!window.isDestroyed()) window.show();

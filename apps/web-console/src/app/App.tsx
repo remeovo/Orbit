@@ -95,7 +95,6 @@ export function App() {
   const [requestedSkillId, setRequestedSkillId] = useState<string>();
   const [requestedWorkflowId, setRequestedWorkflowId] = useState<string>();
   const {
-    health,
     sessions,
     sessionItems,
     activeSession,
@@ -490,7 +489,6 @@ export function App() {
               }}
               active={view === "settings"}
               activeSection={settingsSection}
-              health={health}
               sessionCount={sessions.length}
               streamState={streamState}
               theme={theme}

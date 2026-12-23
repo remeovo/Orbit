@@ -6,15 +6,14 @@ import { useState } from "react";
 import { Settings, SlidersHorizontal, UserRound, Cpu } from "lucide-react";
 import { ModelConnectionsPanel } from "../features/settings/components/ModelConnectionsPanel";
 import "../features/settings/styles/models.css";
-import type { HealthStatus, UserProfile } from "../api/index";
+import type { UserProfile } from "../api/index";
 import type { SettingsSection } from "../features/settings/lib/settings-route";
 import type { ThemeMode } from "../features/settings/lib/theme";
-import { streamLabel } from "../features/chat/lib/chat-format";
+import { SystemDiagnosticsPanel } from "../features/settings/components/SystemDiagnosticsPanel";
 
 export function SettingsView({
   active,
   activeSection,
-  health,
   sessionCount,
   streamState,
   theme,
@@ -35,7 +34,6 @@ export function SettingsView({
   onModelCatalogChanged?: () => void;
   active: boolean;
   activeSection: SettingsSection;
-  health: HealthStatus | null;
   sessionCount: number;
   streamState: "connecting" | "connected" | "disconnected";
   theme: ThemeMode;
@@ -180,42 +178,7 @@ export function SettingsView({
           ) : null}
 
           {activeSection === "models" ? <ModelConnectionsPanel onOpenAgent={onOpenAgent} onCatalogChanged={onModelCatalogChanged} /> : null}
-          {activeSection === "system" ? (
-            <div className="set-card">
-              <div className="kv">
-                <span className="k">运行时健康检查</span>
-                <span className="pill green">
-                  <span className="d" /> {health?.ok ? "正常" : "异常"}
-                </span>
-              </div>
-              <div className="kv">
-                <span className="k">BFF 连接</span>
-                <span className="pill green">
-                  <span className="d" /> {health?.bffStatus ?? "unknown"}
-                </span>
-              </div>
-              <div className="kv">
-                <span className="k">SSE 连接</span>
-                <span className="pill green">
-                  <span className="d" /> {streamLabel(streamState)}
-                </span>
-              </div>
-              <div className="kv">
-                <span className="k">历史会话</span>
-                <span className="v">{sessionCount}</span>
-              </div>
-              <div className="kv">
-                <span className="k">存储位置</span>
-                <span className="v">~/.orbit</span>
-              </div>
-              <div className="kv" style={{ borderBottom: 0 }}>
-                <span className="k">协议化审批</span>
-                <span className="pill green">
-                  <span className="d" /> 启用
-                </span>
-              </div>
-            </div>
-          ) : null}
+          {active && activeSection === "system" ? <SystemDiagnosticsPanel streamState={streamState} sessionCount={sessionCount} /> : null}
         </div>
       </div>
     </section>
