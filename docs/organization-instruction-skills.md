@@ -58,6 +58,8 @@ Agent 创建/更新接受 `skillReferences` 字符串数组，最多 4 个、不
 
 聊天创建和内部授权回调重新校验固定绑定。模型输入包含 `SKILL.md` 与参考文本，跳过 `skill.json`、`permissions.json` 和无扩展名的许可文件。技能合并上下文最多 3,500 UTF-8 字节，超出时明确拒绝，不静默截断；它和 Agent 指令、历史、当前消息共同受 M2 的 6,000 字节输入上限约束。因此能安全保存的参考包，不一定能整体绑定进当前小上下文聊天，须先精简。Agent 保存、发布、新建会话与旧会话执行回调还会检查固定指令加技能的合计 UTF-8 字节数，为换行与至少一个字节的非空消息留出空间；超过时返回 413 AGENT_CONTEXT_LIMIT。此检查防止固定配置本身耗尽输入预算，不保证任意大小的实际消息或历史都能放入。
 
+组织技能详情分别展示包正文大小和实际模型上下文字节数。编辑 Agent 草稿时，「绑定容量」会按已选择的固定版本汇总技能字节数，并显示 Agent 职责与技能合计。已知超限时可直接缩短职责或调整绑定；模型执行仍会校验实际消息与历史用量。
+
 发布 `2.0.0` 不改变 `1.0.0` 的引用；更新 Agent 草稿也不改变旧 AgentVersion 和已创建会话。所有聊天仍为无工具模型请求，技能不授予任何文件、Bash、网络或 MCP 能力。
 
 ## API、额度与部署
@@ -67,7 +69,7 @@ Agent 创建/更新接受 `skillReferences` 字符串数组，最多 4 个、不
 | `GET /api/organization-skills?scope=organization` | 组织版本分页，默认 50、最多 100，支持 `query`、`status`、`skillId`，用返回的 `nextCursor` 作为下页 `cursor` |
 | `GET /api/organization-skills?scope=public` | 已发布公共版本分页 |
 | `POST /api/organization-skills` | 上传说明型包 |
-| `GET /api/organization-skills/:reference` | 版本摘要 |
+| `GET /api/organization-skills/:reference` | 版本摘要与模型上下文字节数 `contextBytes`，正文回收后省略该字段 |
 | `GET /api/organization-skills/:reference/package` | 下载包 JSON，经鉴权响应并禁止缓存 |
 | `POST /api/organization-skills/:reference/publish` | 提交 `{ "packageSha256": "..." }` 发布 |
 

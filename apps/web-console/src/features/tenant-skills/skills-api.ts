@@ -1,4 +1,4 @@
-import type { BrowserIdentitySession, OrganizationSkillDirectoryFilters, OrganizationSkillVersion, OrganizationSkillReferences, OrganizationSkillTransition, OrganizationTextSkillPackage } from "@orbit/runtime-contracts";
+import type { BrowserIdentitySession, OrganizationSkillDetails, OrganizationSkillDirectoryFilters, OrganizationSkillVersion, OrganizationSkillReferences, OrganizationSkillTransition, OrganizationTextSkillPackage } from "@orbit/runtime-contracts";
 import { jsonRequest, requestJson } from "../../api/client";
 
 /** 组织技能控制面；所有读写附带预期组织，并可在离开页面时中止。 */
@@ -13,7 +13,7 @@ export function skillApi(session: BrowserIdentitySession, signal: AbortSignal) {
       if (status) params.set("status", status);
       return call<{ items: OrganizationSkillVersion[]; nextCursor?: string }>(`?${params}`);
     },
-    get: (reference: string) => call<OrganizationSkillVersion>(path(reference)),
+    get: (reference: string) => call<OrganizationSkillDetails>(path(reference)),
     content: (reference: string) => call<OrganizationTextSkillPackage>(`${path(reference)}/package`),
     references: (reference: string) => call<OrganizationSkillReferences>(`${path(reference)}/references`),
     upload: (value: OrganizationTextSkillPackage) => call<OrganizationSkillVersion>("", jsonRequest("POST", value)),

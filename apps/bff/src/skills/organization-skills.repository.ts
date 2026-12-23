@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { currentServiceTenant, requireServiceTenant } from "@orbit/service-auth";
-import type { OrganizationSkillVersion } from "@orbit/runtime-contracts";
+import { formatOrganizationSkillInstruction, type OrganizationSkillDetails, type OrganizationSkillVersion } from "@orbit/runtime-contracts";
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { OrganizationSkillError, validateOrganizationSkillPackage } from "./organization-skill-package.js";
 
@@ -76,11 +76,20 @@ export class OrganizationSkillsRepository {
     return { items: rows.slice(0, 100).map(summary), ...(rows.length > 100 ? { nextCursor: rows[99]!.reference } : {}) };
   }
   get(reference: string) { return summary(this.row(reference)); }
+  getDetails(reference: string): OrganizationSkillDetails {
+    const row = this.row(reference);
+    const version = summary(row);
+    if (version.state === "reclaimed") return version;
+    return { ...version, contextBytes: Buffer.byteLength(formatOrganizationSkillInstruction(version, this.readPackage(row))) };
+  }
   read(reference: string) {
     const row = this.row(reference);
+    return { summary: summary(row), package: this.readPackage(row) };
+  }
+  private readPackage(row: Row) {
     if (row.state === "reclaimed") throw new OrganizationSkillError(410, "SKILL_VERSION_RECLAIMED", "技能正文已回收。");
     if (createHash("sha256").update(row.package_json).digest("hex") !== row.package_sha256) throw new OrganizationSkillError(503, "SKILL_PACKAGE_CORRUPT");
-    return { summary: summary(row), package: JSON.parse(row.package_json) as ReturnType<typeof validateOrganizationSkillPackage>["package"] };
+    return JSON.parse(row.package_json) as ReturnType<typeof validateOrganizationSkillPackage>["package"];
   }
   upload(input: unknown) {
     const tenant = requireServiceTenant();

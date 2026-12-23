@@ -41,6 +41,7 @@ describe("组织说明型技能", () => {
     expect(() => as(["viewer"], () => service.bind([draft.reference]))).toThrow();
     for (const [tenant, issuer] of [["beta", "https://id.example"], ["alpha", "https://other.example"]]) {
       expect(as(["admin"], () => service.list({}), tenant, issuer).items).toEqual([]);
+      expect(() => as(["admin"], () => service.get(draft.reference), tenant, issuer)).toThrow(/不存在/);
       expect(() => as(["admin"], () => service.download(draft.reference), tenant, issuer)).toThrow(/不存在/);
       expect(() => as(["admin"], () => service.bind([draft.reference]), tenant, issuer)).toThrow(/不存在/);
     }
@@ -87,7 +88,7 @@ describe("组织说明型技能", () => {
       input.files.push(
         { path: "LICENSE", content: "Legal terms." },
         { path: "LICENSE.md", content: "Existing text instructions." },
-        { path: "references/guide.v1.MD", content: "Dotted reference." },
+        { path: "references/guide.v1.MD", content: "Dotted reference. 中文" },
       );
       const item = service.upload(input);
       service.publish(item.reference, { packageSha256: item.packageSha256 });
@@ -96,6 +97,21 @@ describe("组织说明型技能", () => {
       expect(instructions).toContain("Dotted reference.");
       expect(instructions).toContain("Existing text instructions.");
       expect(instructions).not.toContain("Legal terms.");
+      expect(service.get(item.reference).contextBytes).toBe(Buffer.byteLength(instructions!));
+    });
+  });
+  it("按实际模型文本接受 3,500 字节并拒绝多一个字节的版本", () => {
+    const { service } = fixture();
+    as(["admin"], () => {
+      const baseline = service.upload(textPackage("1.0.0", "x"));
+      const padding = 3_500 - service.get(baseline.reference).contextBytes!;
+      const exact = service.upload(textPackage("2.0.0", "x".repeat(padding + 1)));
+      const excess = service.upload(textPackage("3.0.0", "x".repeat(padding + 2)));
+      for (const item of [exact, excess]) service.publish(item.reference, { packageSha256: item.packageSha256 });
+      const [instruction] = service.instructions(service.bind([exact.reference]));
+      expect(Buffer.byteLength(instruction!)).toBe(3_500);
+      expect(service.get(excess.reference).contextBytes).toBe(3_501);
+      expect(() => service.instructions(service.bind([excess.reference]))).toThrowError(expect.objectContaining({ code: "SKILL_CONTEXT_LIMIT" }));
     });
   });
   it("上下文、绑定数、分页和组织存储上限明确拒绝，其他组织保有独立额度", () => {

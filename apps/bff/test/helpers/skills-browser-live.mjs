@@ -109,7 +109,8 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     await create.getByLabel("版本", { exact: true }).fill("1.1.0");
     await create.getByLabel("何时使用").fill("Answer support questions.");
     await create.getByLabel("Skill 说明").fill("Ask one question before suggesting a solution.");
-    await create.getByLabel("参考文本（可选）").fill("Use the support handbook.");
+    const supportNotes = `Use the support handbook.\n${"术语".repeat(600)}`;
+    await create.getByLabel("参考文本（可选）").fill(supportNotes);
     await expectCenteredButton(create.getByRole("button", { name: "保存组织草稿" }));
     const [createdSkillResponse] = await Promise.all([
       alice.page.waitForResponse(response => new URL(response.url()).pathname === "/api/organization-skills" && response.request().method() === "POST"),
@@ -123,7 +124,9 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     await createdDetail.getByRole("heading", { name: "Support checklist 1.1.0", exact: true }).waitFor();
     await createdDetail.getByText(/Ask one question before suggesting a solution/).waitFor();
     await createdDetail.getByRole("button", { name: "references/notes.txt", exact: true }).click();
-    await createdDetail.getByText("Use the support handbook.", { exact: true }).waitFor();
+    await createdDetail.getByText(/Use the support handbook/).waitFor();
+    await createdDetail.getByText("模型上下文占用", { exact: true }).waitFor();
+    await createdDetail.getByText(/此版本单独绑定也会超过/).waitFor();
     expect(await createdDetail.getByRole("button", { name: "发布此版本", exact: true }).count()).toBe(0);
 
     await alice.page.getByRole("button", { name: /Browser guide.*3.0.0/ }).click();
@@ -185,6 +188,23 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     await alice.page.getByRole("button", { name: "模型连接", exact: true }).click();
     await alice.page.getByRole("option", { name: /组织模型 · 修订/ }).click();
     await alice.page.getByRole("button", { name: "加入 Browser guide · 3.0.0" }).click();
+    const saveDraft = alice.page.getByRole("button", { name: "保存 Agent 草稿" });
+    const budget = alice.page.getByRole("region", { name: "绑定容量" });
+    const smallDetails = await (await alice.page.request.get(`${baseURL}/api/organization-skills/${encodeURIComponent(one.reference)}`)).json();
+    const selectedBytes = `${smallDetails.data.contextBytes.toLocaleString("zh-CN")} / 3,500 字节`;
+    await budget.getByText(selectedBytes, { exact: true }).waitFor();
+    await select(alice.page, "绑定技能来源", "平台公共");
+    await budget.getByText(selectedBytes, { exact: true }).waitFor();
+    await select(alice.page, "绑定技能来源", "组织私有");
+    await alice.page.getByRole("checkbox", { name: "Support checklist · 1.1.0", exact: true }).click();
+    await budget.getByRole("alert").getByText(/技能上下文超过/).waitFor();
+    expect(await saveDraft.isDisabled()).toBe(true);
+    await alice.page.getByRole("checkbox", { name: "Support checklist · 1.1.0", exact: true }).click();
+    await alice.page.getByLabel("Agent 职责", { exact: true }).fill("说明".repeat(1_000));
+    await budget.getByRole("alert").getByText(/Agent 职责和技能合计超过/).waitFor();
+    expect(await saveDraft.isDisabled()).toBe(true);
+    await alice.page.getByLabel("Agent 职责", { exact: true }).fill("Use the fixed instruction-only guide.");
+    await expect.poll(() => saveDraft.isEnabled()).toBe(true);
     expect(apiRequests.filter(item => item.username === "alice" && item.method === "POST" && item.path === "/api/organization-agents")).toEqual([]);
     const save = alice.page.waitForResponse(response => new URL(response.url()).pathname === "/api/organization-agents" && response.request().method() === "POST");
     await alice.page.getByRole("button", { name: "保存 Agent 草稿" }).click();

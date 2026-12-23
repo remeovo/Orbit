@@ -12,7 +12,8 @@
 /* BeUI workspace palette, shared by local and organization Skill pages. */
 .compact-console,
 .orbit-sidebar[data-mobile],
-.tenant-studio:has(.tenant-skills) {
+.tenant-studio:has(.tenant-skills),
+.tenant-skill-budget {
   --ff: "Inter Variable", "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --ff-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --workspace-surround: oklch(99% 0 0);
@@ -50,7 +51,7 @@
   color: var(--text-main);
 }
 
-:root[data-theme="dark"] :is(.compact-console, .orbit-sidebar[data-mobile], .tenant-studio:has(.tenant-skills)) {
+:root[data-theme="dark"] :is(.compact-console, .orbit-sidebar[data-mobile], .tenant-studio:has(.tenant-skills), .tenant-skill-budget) {
   --workspace-surround: #151515;
   --app-bg: #151515;
   --chat-bg: #191816;

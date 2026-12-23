@@ -54,6 +54,7 @@ describe("组织技能生命周期", () => {
       const disabled = service.transition(one.reference, "disable", { expectedRevision: 0 });
       const reclaimed = service.transition(one.reference, "reclaim", { expectedRevision: disabled.revision });
       expect(reclaimed).toMatchObject({ state: "reclaimed", bytes: 0, packageSha256: one.packageSha256 });
+      expect(service.get(one.reference)).not.toHaveProperty("contextBytes");
       expect(() => service.download(one.reference)).toThrowError(expect.objectContaining({ statusCode: 410 }));
       expect(() => service.upload(pkg)).toThrowError(expect.objectContaining({ code: "SKILL_VERSION_RECLAIMED" }));
       expect(() => service.transition(one.reference, "restore", { expectedRevision: reclaimed.revision })).toThrow();
