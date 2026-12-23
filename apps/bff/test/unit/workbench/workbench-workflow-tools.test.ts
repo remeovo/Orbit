@@ -140,6 +140,29 @@ it("画布人工修改后原任务拒绝覆盖；显式从最新画布派生时�
   } finally { await qa.close(); }
 });
 
+it("从已导入的固定角色流程发起专业设计时读取人工保存后的最新修订", async () => {
+  const qa = await setup();
+  try {
+    const first = qa.begin("template", "设计用于导出的流程");
+    const design = await qa.operations.call(first.token, auth, { operationId: "design", tool: "design_workflow", arguments: { message: "设计流程" } });
+    const saved = await qa.operations.call(first.token, auth, { operationId: "save", tool: "save_workflow_design", arguments: { taskId: design.result?.taskId, revision: design.result?.revision } });
+    const source = qa.workflows.exportDraft(saved.resources[0]!.id);
+    qa.state.complete(qa.session.id, "template", { reply: "已生成" }); qa.grants.close(first.token);
+    const attachment = await qa.attachments.upload(qa.session.id, { kind: "workflow", name: "flow.json", package: source });
+    const confirm = qa.begin("import", "确认导入草稿");
+    const imported = await qa.operations.call(confirm.token, auth, { operationId: "import", tool: "import_workflow_attachment", arguments: { attachmentId: attachment.id } });
+    const draft = qa.workflows.getDraft(imported.resources[0]!.id);
+    qa.state.complete(qa.session.id, "import", { reply: "已导入" }); qa.grants.close(confirm.token);
+    const manual = qa.workflows.saveDraft(draft.id, { expectedRevision: draft.revision, draft: { ...draft, name: "导入后手工调整" } });
+    const next = qa.begin("derive", "按最新画布继续设计");
+    const derived = await qa.operations.call(next.token, auth, { operationId: "derive", tool: "design_workflow", arguments: { workflowId: draft.id, message: "按最新画布继续设计" } });
+    expect(derived).toMatchObject({ status: "succeeded", resources: [] });
+    expect(qa.inputs.at(-1)?.workflowDesign?.draft.name).toBe(manual.name);
+    expect(qa.state.get(qa.session.id).tasks.find(task => task.id === derived.result?.taskId)?.source).toEqual({ type: "workflow", id: draft.id, revision: manual.revision });
+    expect(qa.workflows.getDraft(draft.id)).toEqual(manual);
+  } finally { await qa.close(); }
+});
+
 it("工作流输入被拒绝时操作回执保留可修正的错误，没有新运行引用", async () => {
   const runError = { code: "WORKFLOW_RUN_INPUT_INVALID", message: "紧急标记（urgent）应为 boolean，实际为 string。" };
   const qa = await setup(runError);

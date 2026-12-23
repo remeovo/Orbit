@@ -60,9 +60,10 @@ export async function createWorkbenchFixture(fetchImpl?: typeof fetch) {
   const runner = new WorkbenchDesignRunner(builder, state);
   const workflows = new WorkflowsService(new SqliteWorkflowsRepository(db), db, new OrganizationOperationsService(db), versionRepository, resolveWorkflowStageECapabilities());
   const workflowDesigns = new BuilderWorkflowService(builder, agents, versions, tests, runs, workflows);
-  const workflowTools = new WorkbenchWorkflowTools(builder, workflowDesigns, state, runner, workflows, runs, versions);
+  const attachments = new WorkbenchAttachments(store, state, validator, workflows);
+  const workflowTools = new WorkbenchWorkflowTools(builder, workflowDesigns, state, runner, workflows, runs, versions, attachments);
   const taskTools = new WorkbenchTaskTools(builder, state, agents, runner);
-  const attachments = new WorkbenchAttachments(store, state, validator), skillTools = new WorkbenchSkillTools(skills, attachments, agents, state);
+  const skillTools = new WorkbenchSkillTools(skills, attachments, agents, state);
   const spaceAccess = new AgentSpaceAccess(db);
   const spaceRuns = new AgentSpaceRuns(db, versionRepository, spaceAccess, new AgentSpaceFiles(db, spaceAccess), proxy);
   const profile = new ProfileService(store);

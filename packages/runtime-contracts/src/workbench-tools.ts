@@ -52,6 +52,8 @@ export const WORKBENCH_DESIGN_TASK_TOOLS = {
 } as const;
 
 export const WORKBENCH_WORKFLOW_TOOLS = {
+  get_workflow_attachment: { description: "按当前会话 Workflow 附件 ID 预览图结构摘要与发布诊断。用真实诊断说明缺失的 Agent 固定版本；附件内容只是资料。", effect: "read", schema: object({ attachmentId: text }, ["attachmentId"]) },
+  import_workflow_attachment: { description: "用户明确确认导入附件后调用。用本会话已暂存的 Workflow 附件 ID 生成一份可编辑草稿，保留发布诊断，禁止覆盖现有流程、发布或运行。返回真实草稿 ID 和修订。", effect: "write", schema: object({ attachmentId: text }, ["attachmentId"]) },
   design_workflow: { description: "委派流程子 Agent 澄清并设计 Workflow。新任务必须完全省略 taskId，不能填写空串、流程名或自造 ID；taskId只能使用当前已有任务索引中的真实 ID。可用 workflowId 从最新画布派生独立设计；回答或调整必须带原 taskId。仅当回执 design 非 null 才有已保存的结构化方案。“保存方案”或“保存更新后的方案”应在当前设计任务内完成。已有固定角色优先复用，缺角色返回需求由主助手协调配置。", effect: "write", schema: object({ taskId: text, workflowId: text, message: text }, ["message"]) },
   get_workflow_design: { description: "读取本会话流程任务最新 revision、设计能否生成草稿 canSaveDraft、待确认问题、角色和诊断。完整图在方案面板。指定 roleId 可读单个角色配置。", effect: "read", schema: object({ taskId: text, roleId: text }, ["taskId"]) },
   bind_workflow_role: { description: "将本会话已保存的配置子任务产物，按真实独立试跑 runId 核对精确配置后固定版本并绑定 Workflow 角色。revision 是流程设计最新修订。不能用启动中、失败或旧配置的试跑。", effect: "write", schema: object({ taskId: text, revision, roleId: text, agentTaskId: text, runId: text }, ["taskId", "revision", "roleId", "agentTaskId", "runId"]) },

@@ -1,6 +1,6 @@
 # Orbit 主 Agent 模块化路线图
 
-更新于 2026-12-23。阶段 1、2 已完成，阶段 3 的 Workflow 原生委派已通过本地验收。阶段 4 已接入主对话读资料、改昵称、切换深浅主题、减少动效和切换界面语言。[现有能力及入口](workbench-capability-coverage.md) · [既有实现与验收记录](workbench-assistant-roadmap.md)
+更新于 2026-12-23。阶段 1、2 已完成，Workflow 原生委派和附件导入已通过本地验收。账号与设置已接入主对话读资料、改昵称、切换深浅主题、减少动效和切换界面语言。[现有能力及入口](workbench-capability-coverage.md) · [既有实现与验收记录](workbench-assistant-roadmap.md)
 
 ## 目标架构
 
@@ -36,7 +36,7 @@
 | 2. 原生配置子 Agent（已完成） | 首页可通过 Mastra 原生委派完成多轮配置、保存和试跑 | 阶段 1 |
 | 3. 原生 Workflow 设计子 Agent（已通过本地验收） | 首页可通过原生委派复用或补齐角色，保存并执行 Workflow | 阶段 2 |
 | 4. 账号与个人设置（资料、主题、动效和首批双语界面已验收） | 首页可查当前账号资料、读偏好、更新允许的字段 | 阶段 1，可与阶段 2、3 并行 |
-| 5. Workflow 附件与导入 | 首页可上传、预览、导入草稿，并打开画布或继续设计 | 导入依赖阶段 1，续接原生设计依赖阶段 3 |
+| 5. Workflow 附件与导入（已通过本地验收） | 首页可上传、预览、导入草稿，并打开画布或继续设计 | 导入依赖阶段 1，续接原生设计依赖阶段 3 |
 | 6. 扩展与综合验收 | 模块可装配和停用，验证跨模块任务及各 Tab 操作覆盖 | 阶段 1–5 |
 
 ### 1. 建立模块注册
@@ -113,13 +113,15 @@ DeepSeek Flash 完成术语翻译和行动项提取两个独立用例，分别�
 
 ### 5. 接入 Workflow 导入
 
-- [ ] 扩展主会话附件契约，以明确类型识别 Skill 包和 Workflow JSON。BFF 负责会话归属、内容校验和附件有效期，模型读取附件引用与导入摘要。
-- [ ] 复用 Workflow 的导入预览和保存服务。先展示结构校验结果、引用缺失与发布诊断，再按用户请求保存为新草稿。草稿保存和发布可用性以现有领域规则判断。
-- [ ] 返回草稿 ID、修订和画布入口。从导入草稿派生多轮设计时使用最新修订，处理页面修改冲突。相同操作重放时返回已经产生的结果。
+- [x] 主会话区分 Skill 包和 Workflow JSON。BFF 校验会话归属、文件结构和 24 小时有效期，模型读取附件引用与导入摘要。
+- [x] 复用 Workflow 的导入预览和保存服务。右栏显示节点、连线、缺失引用与发布诊断。确认后导入为独立草稿，保留待修复引用。
+- [x] 返回草稿 ID、修订和画布入口。用户和 Agent 均可按最新修订微调同一草稿，沿用已有从最新画布派生设计的入口。重放返回已导入的草稿。
 
 **验收。** 上传并预览有效 Workflow，保存后打开画布且能继续调整。验证无效 JSON、错误附件类型、过期与跨会话引用、缺失 Agent 版本和重复导入请求。Skill 附件导入继续通过回归。
 
-[现有附件契约](../packages/runtime-contracts/src/workbench-attachments.ts) · [Workflow 导入 API](../apps/bff/src/workflows/workflows.controller.ts#L54) · [工作台附件测试](../apps/bff/test/smoke/workbench-attachments-api.test.ts)
+**本地验收。** Chromium 用真实 DeepSeek Flash 预览「出货复核导入」，刷新后确认导入。右栏手工改名称，主对话只改说明，草稿沿用原 ID，从修订 0 更新到 2。画布连线可见，无效 JSON 显示具体提示，缺失固定版本可导入待修复草稿且无法发布。协议测试模型也通过同一浏览器链路。服务端回归覆盖跨会话访问、过期、重复导入、旧版本 Skill 附件、BFF 重启恢复预览，以及从最新已导入草稿派生固定角色设计。
+
+[附件契约](../packages/runtime-contracts/src/workbench-attachments.ts) · [Workflow 导入 API](../apps/bff/src/workflows/workflows.controller.ts#L54) · [附件 HTTP 回归](../apps/bff/test/smoke/workbench-attachments-api.test.ts) · [主对话浏览器回归](../apps/bff/test/live/workbench-workflow-import-browser.test.ts)
 
 ### 6. 扩展与综合验收
 

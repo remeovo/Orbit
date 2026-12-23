@@ -1,6 +1,6 @@
 import type {
   WorkbenchFile, WorkbenchAttachment, WorkbenchCreateInput, WorkbenchSession, WorkbenchSessionView, WorkbenchSessionPage,
-  WorkbenchHistoryPage, WorkbenchEventPage, WorkbenchTurn, WorkbenchMessageInput, WorkbenchTask, AgentBuilderSession,
+  WorkbenchHistoryPage, WorkbenchEventPage, WorkbenchTurn, WorkbenchMessageInput, WorkbenchTask, AgentBuilderSession, WorkbenchWorkflowImportPreview,
 } from "@orbit/runtime-contracts";
 import { jsonRequest, requestJson } from "./client";
 
@@ -16,7 +16,8 @@ export const workbenchApi = {
     method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
   })).data,
   attachments: async (id: string) => (await requestJson<{ data: WorkbenchAttachment[] }>(`${sessionPath(id)}/attachments`)).data,
-  uploadAttachment: async (id: string, name: string, content: unknown) => (await requestJson<{ data: WorkbenchAttachment }>(`${sessionPath(id)}/attachments`, jsonRequest("POST", { name, package: content }))).data,
+  uploadAttachment: async (id: string, name: string, kind: WorkbenchAttachment["kind"], content: unknown) => (await requestJson<{ data: WorkbenchAttachment }>(`${sessionPath(id)}/attachments`, jsonRequest("POST", { name, kind, package: content }))).data,
+  workflowAttachmentPreview: async (id: string, attachmentId: string) => (await requestJson<{ data: WorkbenchWorkflowImportPreview }>(`${sessionPath(id)}/attachments/${encodeURIComponent(attachmentId)}/workflow-preview`)).data,
   removeAttachment: async (id: string, attachmentId: string) => (await requestJson<{ data: { removed: boolean } }>(`${sessionPath(id)}/attachments/${encodeURIComponent(attachmentId)}`, jsonRequest("DELETE", {}))).data,
   capabilities: async () => (await requestJson<{ data: { sessions: boolean; execution: boolean } }>(`${root}/capabilities`)).data,
   create: async (input: WorkbenchCreateInput) => (await requestJson<{ data: WorkbenchSessionView }>(`${root}/sessions`, jsonRequest("POST", input))).data,

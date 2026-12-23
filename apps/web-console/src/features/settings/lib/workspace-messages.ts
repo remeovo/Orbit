@@ -147,11 +147,14 @@ export const workspaceAssistantMessages = {
 };
 
 export const workspaceAttachmentsMessages = {
-  group: "Skill 附件",
-  choose: "选择JSON技能包",
+  group: "Skill 或 Workflow 附件",
+  choose: "选择 JSON 附件",
   working: "处理附件…",
-  add: "添加 Skill JSON",
-  hint: "仅暂存校验，导入与安装分开执行",
+  add: "添加 JSON",
+  hint: "支持 Skill 包和 Workflow 草稿",
+  preview: "预览 Workflow",
+  invalidJson: "文件不是有效 JSON。",
+  invalidFile: "请选择 512 KiB 以内的 JSON 文件。",
   imported: "已导入",
   validated: "校验通过，待导入",
   remove: "移除附件 {name}"
@@ -337,11 +340,14 @@ export const englishWorkspaceMessages = {
     compressing: "Summarizing context…"
   },
   workspaceAttachments: {
-    group: "Skill attachments",
-    choose: "Choose a JSON skill package",
+    group: "Skill or Workflow attachments",
+    choose: "Choose a JSON attachment",
     working: "Processing attachment…",
-    add: "Add Skill JSON",
-    hint: "Validates the package before import and installation.",
+    add: "Add JSON",
+    hint: "Accepts Skill packages and Workflow drafts",
+    preview: "Preview Workflow",
+    invalidJson: "The file is not valid JSON.",
+    invalidFile: "Choose a JSON file up to 512 KiB.",
     imported: "Imported",
     validated: "Validated, ready to import",
     remove: "Remove attachment {name}"

@@ -5,7 +5,7 @@ import { useWorkbenchSpace } from "../agent-spaces/use-workbench-space";
 import { WorkbenchSpacePanel } from "../agent-spaces/WorkbenchSpacePanel";
 import { WorkbenchAttachments } from "./WorkbenchAttachments";
 import { useEffect, useId, useState, type ComponentProps } from "react";
-import { WORKBENCH_FILE_LIMITS, type WorkbenchFile, type WorkbenchTurn } from "@orbit/runtime-contracts";
+import { WORKBENCH_FILE_LIMITS, type WorkbenchAttachment, type WorkbenchFile, type WorkbenchTurn } from "@orbit/runtime-contracts";
 import { PanelRightClose, PanelRightOpen } from "lucide-react";
 import { DraftFileCard, WorkbenchFilePicker, WorkbenchMessageFiles } from "./WorkbenchMessageFiles";
 import type { SessionDetail } from "../../api/index";
@@ -13,6 +13,7 @@ import { ChatSurface as ChatView } from "../chat/components/ChatSurface";
 import { Button } from "../../components/beui/components/motion/button/base";
 import { WorkbenchWorkflowDrawer } from "./WorkbenchWorkflowDrawer";
 import { WorkbenchWorkflowDraftPanel } from "./WorkbenchWorkflowDraftPanel";
+import { WorkbenchWorkflowImportPanel } from "./WorkbenchWorkflowImportPanel";
 import { WorkbenchRunDrawer } from "./WorkbenchRunDrawer";
 import { WorkbenchToolCalls } from "./WorkbenchToolCalls";
 import { WorkbenchActivity } from "./WorkbenchActivity";
@@ -35,6 +36,8 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
   const [runId, setRunId] = useState<string>();
   const [taskId, setTaskId] = useState<string>();
   const [workflowId, setWorkflowId] = useState<string>();
+  const [attachment, setAttachment] = useState<Extract<WorkbenchAttachment, { kind: "workflow" }>>();
+  const previewAttachment = attachment?.sessionId === wb.id ? attachment : undefined;
   const dirty = wb.designDirty;
   const setDirty = wb.setDesignDirty;
   const [localError, setLocalError] = useState("");
@@ -94,13 +97,17 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
     if (dirty) { setLocalError("请先保存或撤销方案的手工修改。"); return; }
     open();
   }
-  function openDesign(id: string) { openResult(() => { setRunId(undefined); setWorkflowId(undefined); setTaskId(id); }); }
-  function openWorkflow(id: string) { openResult(() => { setRunId(undefined); setTaskId(undefined); setWorkflowId(id); }); }
+  function openDesign(id: string) { openResult(() => { setAttachment(undefined); setRunId(undefined); setWorkflowId(undefined); setTaskId(id); }); }
+  function openWorkflow(id: string) { openResult(() => { setAttachment(undefined); setRunId(undefined); setTaskId(undefined); setWorkflowId(id); }); }
+  function openPreview(item: NonNullable<typeof attachment>) { openResult(() => { setRunId(undefined); setTaskId(undefined); setWorkflowId(undefined); setAttachment(item); }); }
   function askAgent(prefix: string) {
     wb.setDraft(previous => previous.startsWith(prefix) ? previous : prefix + previous);
     wb.textareaRef.current?.focus();
   }
-  const workflowPanel = active && workflowId ? <WorkbenchWorkflowDraftPanel key={workflowId} id={workflowId} busy={Boolean(wb.busy)} sequence={wb.session?.lastSequence ?? 0} onDirtyChange={setDirty}
+  const workflowPanel = active && previewAttachment ? <WorkbenchWorkflowImportPanel key={previewAttachment.id} attachment={previewAttachment} busy={Boolean(wb.busy || wb.posting)} sequence={wb.session?.lastSequence ?? 0}
+      onClose={() => setAttachment(undefined)} onOpenDraft={openWorkflow}
+      onImport={() => wb.send(`我确认导入当前会话的 Workflow 附件 ${previewAttachment.id}。使用 import_workflow_attachment 将它保存为可编辑草稿。`)} />
+    : active && workflowId ? <WorkbenchWorkflowDraftPanel key={workflowId} id={workflowId} busy={Boolean(wb.busy)} sequence={wb.session?.lastSequence ?? 0} onDirtyChange={setDirty}
       onClose={() => setWorkflowId(undefined)} onOpenCanvas={() => onOpenWorkflow(workflowId)}
       onAskAgent={() => askAgent(`请调整当前 Workflow 草稿 ${workflowId}。我想修改：`)} /> : active && task?.designSessionId && task.kind === "workflow-design" ? <WorkbenchWorkflowDrawer key={task.designSessionId} designSessionId={task.designSessionId} busy={Boolean(wb.busy)} sequence={wb.session?.lastSequence ?? 0} onDirtyChange={setDirty}
       onClose={() => { setTaskId(undefined); setDirty(false); }} onSave={() => wb.send(`请读取流程任务 ${task.id} 的最新设计修订；确认角色已固定且无待解问题后生成可编辑 Workflow 草稿，不发布、不运行。`)}
@@ -151,7 +158,9 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
         } : {}),
       }}
       inputExtras={fileRun ? <SpacePromptFiles files={space.files} inputIds={space.selection.inputIds} hint={fileHint} disabled={Boolean(wb.busy || space.saving)} onRemove={space.toggleFile} />
-        : <WorkbenchAttachments sessionId={wb.id} sequence={wb.session?.lastSequence ?? 0} busy={Boolean(wb.busy || dirty)} ensureSession={wb.ensureSession} onUploaded={wb.attachToDraft} />}
+        : <WorkbenchAttachments sessionId={wb.id} sequence={wb.session?.lastSequence ?? 0} busy={Boolean(wb.busy || dirty)} ensureSession={wb.ensureSession}
+            onUploaded={item => { wb.attachToDraft(item); if (item.kind === "workflow") openPreview(item); }} onPreview={openPreview}
+            onRemoved={id => setAttachment(current => current?.id === id ? undefined : current)} />}
       beforeMessages={wb.session?.history.nextBefore !== undefined ? <Button variant="ghost" size="sm" disabled={wb.loading} onClick={() => void wb.loadEarlier()}>{t("older")}</Button> : null}
       messageKey={index => transcript[index]!.key}
       renderUserFiles={index => {
@@ -175,9 +184,9 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
         const hasSpaceRun = space.detail?.runs.some(run => run.sessionId === wb.id && run.turnId === turn.id);
         return <WorkbenchActivity key={turn.id} session={session} turn={turn} active={active} onDesign={openDesign}
           onAgent={id => openResult(() => onAgent(id))} onSkill={id => openResult(() => onSkill(id))}
-          onSpaceRun={hasSpaceRun ? () => openResult(() => { setWorkflowId(undefined); setTaskId(undefined); setRunId(undefined); setSpaceOpen(true); pickSpaceTab("runs"); }) : undefined}
+          onSpaceRun={hasSpaceRun ? () => openResult(() => { setAttachment(undefined); setWorkflowId(undefined); setTaskId(undefined); setRunId(undefined); setSpaceOpen(true); pickSpaceTab("runs"); }) : undefined}
           onWorkflow={openWorkflow}
-          onRun={id => openResult(() => { setTaskId(undefined); setWorkflowId(undefined); setRunId(id); })} />;
+          onRun={id => openResult(() => { setAttachment(undefined); setTaskId(undefined); setWorkflowId(undefined); setRunId(id); })} />;
       }} />
     </div>
     {!spaceName ? workflowPanel : null}

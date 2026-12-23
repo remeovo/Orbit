@@ -52,7 +52,10 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>, wor
   function setDraft(value: string | ((current: string) => string)) { setDrafts(previous => ({ ...previous, [key]: typeof value === "function" ? value(previous[key] ?? "") : value })); }
   /** 上传完成后按附件实际归属追加引用，保留用户正在编辑的输入。 */
   function attachToDraft(item: WorkbenchAttachment) {
-    setDrafts(previous => ({ ...previous, [item.sessionId]: `${previous[item.sessionId] ? previous[item.sessionId] + "\n" : ""}请查看本会话附件 ${item.id}（${item.name}）的校验摘要。经我确认后再导入和安装，不自动修改Agent。` }));
+    const request = item.kind === "workflow"
+      ? `请查看本会话的 Workflow 附件 ${item.id}，说明图结构和发布诊断。等我确认后再导入草稿。`
+      : `请查看本会话附件 ${item.id}（${item.name}）的校验摘要。经我确认后再导入和安装，不自动修改Agent。`;
+    setDrafts(previous => ({ ...previous, [item.sessionId]: `${previous[item.sessionId] ? previous[item.sessionId] + "\n" : ""}${request}` }));
   }
   async function refreshSessions(more = false) {
     const page = await api.list({ limit: 50, ...(more && nextCursor ? { cursor: nextCursor } : {}) });

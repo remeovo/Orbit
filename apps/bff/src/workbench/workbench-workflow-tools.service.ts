@@ -7,6 +7,7 @@ import { AgentVersionService } from "../agents/agent-version.service.js";
 import { WorkflowsService } from "../workflows/workflows.service.js";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
 import { WorkflowRunsService } from "../workflow-runs/workflow-runs.service.js";
+import { WorkbenchAttachments } from "./workbench-attachments.service.js";
 import { WorkbenchStateService } from "./workbench-state.service.js";
 import { WorkbenchDesignRunner } from "./workbench-design-runner.service.js";
 import type { WorkbenchGrant } from "./workbench-grants.service.js";
@@ -21,11 +22,28 @@ export class WorkbenchWorkflowTools {
     @Inject(WorkbenchDesignRunner) private readonly runner: WorkbenchDesignRunner,
     @Inject(WorkflowsService) private readonly workflows: WorkflowsService,
     @Inject(WorkflowRunsService) private readonly runs: WorkflowRunsService,
-    @Inject(AgentVersionService) private readonly versions: AgentVersionService) {}
+    @Inject(AgentVersionService) private readonly versions: AgentVersionService,
+    @Inject(WorkbenchAttachments) private readonly attachments: WorkbenchAttachments) {}
   async execute(call: WorkbenchToolCall, reservedId: string, scope: WorkbenchGrant) {
     const args = call.arguments, sessionId = scope.sessionId, turnId = scope.turnId;
     const empty: WorkbenchResource[] = [];
     const linked = this.state.get(sessionId).resources;
+    if (call.tool === "get_workflow_attachment" || call.tool === "import_workflow_attachment") {
+      const id = String(args.attachmentId);
+      const preview = await this.attachments.previewWorkflow(sessionId, id);
+      const { attachment, nodes, edges, diagnostics, publishable, workflowId } = preview;
+      // 模型只需要可行动的摘要，完整诊断由右侧预览读取。
+      const validation = { publishable, diagnosticCount: diagnostics.length, diagnostics: diagnostics.slice(0, 8).map(({ code, severity, message, location }) => ({ code, severity, message: message.slice(0, 240), location })) };
+      if (call.tool === "get_workflow_attachment") {
+        return { data: { attachmentId: id, name: attachment.workflowName, nodeCount: nodes.length, edgeCount: edges.length, workflowId, ...validation }, resources: empty };
+      }
+      if (linked.length >= 100 && !linked.some(resource => resource.type === "workflow" && resource.id === workflowId)) {
+        throw new WorkbenchError("WORKBENCH_LIMIT", "主会话产物引用已满，请开始新会话。", 429);
+      }
+      const draft = await this.attachments.importWorkflow(sessionId, id, scope.controller.signal);
+      return { data: { attachmentId: id, workflowId: draft.id, name: draft.name.slice(0, 120), revision: draft.revision, ...validation },
+        resources: [{ type: "workflow", id: draft.id, revision: draft.revision }] as WorkbenchResource[] };
+    }
     if ((call.tool === "save_workflow_design" && linked.length >= 100) || call.tool === "run_workflow" && linked.length + (linked.some(r => r.type === "workflow" && r.id === args.workflowId) ? 1 : 2) > 100) throw new WorkbenchError("WORKBENCH_LIMIT", "主会话产物引用已满，请开始新会话。", 429);
     if (call.tool === "list_workflows") {
       const query = String(args.search ?? "").toLowerCase(), rows = this.workflows.listDrafts().filter(draft => `${draft.name} ${draft.summary}`.toLowerCase().includes(query));

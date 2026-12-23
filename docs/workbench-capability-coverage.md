@@ -11,6 +11,7 @@
 | Agent 固定版本 | `list_agent_versions`、`get_agent_version`、`bind_workflow_role` | 固定流程角色需已通过对应配置的独立试跑。常规发布、删除卡片、工具权限和输出契约在 Agent 页管理 | 旧修订、试跑失败和跨任务绑定拒绝 |
 | Workflow 设计与草稿 | Mastra `agent-workflow-designer`、`get_workflow_design`、`save_workflow_design`、`abandon_workflow_design` | 原生委派经 `design_workflow` 产品回调续接任务。优先复用固定版本，缺少角色时转入配置子任务。按最新设计修订生成草稿，保留冲突的画布 | 真实串行、条件、并行、缺角色补齐、刷新续接及右栏细调 |
 | Workflow 执行 | `list_workflows`、`get_workflow`、`run_workflow`、`get_run`、`cancel_run` | 按最新修订运行草稿，显示节点状态。发布、审批、删除和直接画布编辑走 Workflow 页 | 实际运行、条件双分支、并行节点输出、取消及冲突 |
+| Workflow 附件导入 | 输入框 JSON 附件、`get_workflow_attachment`、`import_workflow_attachment` | 同会话暂存，右栏展示图与发布诊断，确认后生成独立草稿。用最新修订微调同一草稿 | 真实对话导入、刷新、过期、版本缺失、修订和重放 |
 | Skill 附件与导入 | 输入框附件、`get_skill_attachment`、`import_skill_attachment` | 本会话暂存 JSON，工具读取校验摘要。确认后导入本机 Skill Hub。暂存期限为 24 小时 | 校验、跨会话、过期、大小、内容哈希和浏览器恢复 |
 | Skill 生命周期 | `list_skills`、`get_skill`、`install_skill`、`bind_agent_skill`、`uninstall_skill` | 精确版本，按 Agent 修订绑定或解除。卸载保留本地包。下载、更新、回滚和远端发布走 Skills 页 | 两类技能真实导入、安装、试跑生效、解除与卸载 |
 | 模型配置与连接检测 | `list_models`、`test_model_connection`、设置快捷入口 | 模型与密钥通过专用表单维护。显式测试使用当前连接引用和一次无工具文本请求，消耗少量额度 | 真实连接、旧引用、取消、并发、失败脱敏 |
