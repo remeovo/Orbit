@@ -18,7 +18,7 @@
 | 本人资料 | `get_my_profile`、`update_my_display_name`、个人资料页 | 本地昵称与简介共用存储。聊天写入范围为昵称，按原值校验同字段冲突 | 真实主对话与页面双向同步、字段合并、冲突、重放 |
 | 界面主题 | `get_my_theme`、`update_my_theme`、设置页、侧栏 | 本地深浅主题共用服务端设置。只按显式要求修改，旧值冲突时重新读取 | 真实对话、页面即时生效与刷新、旧偏好迁移 |
 | 减少动效 | `get_my_motion_preference`、`update_my_motion_preference`、设置页 | 本地工作台共享设置。关闭时跟随设备，聊天写入校验原值 | 真实对话、浏览器实际过渡、刷新、冲突与重放 |
-| 界面语言 | `get_my_interface_language`、`update_my_interface_language`、设置页 | 简体中文和 English，覆盖导航、会话菜单、设置页外层和主对话常用控件。专业页面待补译 | 真实中英文对话、页面即时生效与刷新、旧值、冲突和重放 |
+| 界面语言 | `get_my_interface_language`、`update_my_interface_language`、设置页 | 简体中文和 English，覆盖导航、会话菜单、设置页、模型配置和主对话常用控件。Agent、Workflow 和 Skills 专业页面待补译 | 真实中英文对话、页面即时生效与刷新、旧值、冲突和重放 |
 | 普通聊天和 CLI | 业务聊天、设置页、`orbit` | 分别通过现有产品入口执行。主助手回合与业务聊天会话各自保存 | 原入口回归 |
 
 工具定义见 [WORKBENCH_TOOLS](../packages/runtime-contracts/src/workbench-tools.ts)。页面与 API 共享原有领域服务，后续可按板块定位到 [Web 主对话](../apps/web-console/src/features/workbench)、[BFF 主会话和操作](../apps/bff/src/workbench)、[Mastra 主助手运行时](../apps/agent-cli/src/mastra/workbench)。

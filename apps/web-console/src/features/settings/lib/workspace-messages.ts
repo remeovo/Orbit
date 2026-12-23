@@ -1,4 +1,5 @@
 import type { LocaleMessages } from "../../../components/beui/lib/i18n";
+import { englishModelMessages } from "./model-messages";
 
 export const workspaceShellMessages = {
   chat: "对话",
@@ -182,6 +183,15 @@ export const workspaceMessageFilesMessages = {
 };
 
 export const englishWorkspaceMessages = {
+  modelConnections: englishModelMessages,
+  unsavedChanges: {
+    title: "Unsaved changes",
+    description: "Save or discard your changes before leaving. Your inputs are kept if saving fails.",
+    saving: "Saving…",
+    save: "Save and leave",
+    discard: "Discard changes",
+    cancel: "Keep editing",
+  },
   workspaceMessageFiles: {
     remove: "Remove {name}", add: "Add files or images", failed: "Unable to read this file. Download the original to open it.", loading: "Loading…",
     attachments: "Message attachments", original: "Original file", download: "Download {name}", viewImage: "View image", viewText: "Read full text",
