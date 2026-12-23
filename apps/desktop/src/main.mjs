@@ -51,7 +51,7 @@ async function presentWorkbench() {
     if (existing.isVisible()) existing.focus();
     return;
   }
-  const window = createWorkbenchWindow();
+  const window = createWorkbenchWindow(dataRoot);
   window.webContents.on("render-process-gone", (_event, details) => {
     void showFailure(new Error(`Orbit 窗口已停止响应（${details.reason}）。`));
   });
