@@ -1,13 +1,21 @@
-import { BrowserWindow, shell } from "electron";
+import { BrowserWindow, nativeTheme, shell } from "electron";
+import { fileURLToPath } from "node:url";
 import { desktopAuthorization, studioPath } from "./endpoint.mjs";
 
-/** 只给工作台窗口发往本机 BFF 的请求添加桌面访问凭据。 */
-export async function openWorkbench(origin, token) {
+/** 先显示随包状态页，后台就绪后再使用同一窗口显示工作台。 */
+export async function showStartupWindow() {
   const window = new BrowserWindow({
     title: "Orbit", width: 1440, height: 940, minWidth: 820, minHeight: 580,
-    show: false, backgroundColor: "#f6f5f4",
+    show: false, backgroundColor: nativeTheme.shouldUseDarkColors ? "#171717" : "#f6f5f4",
     webPreferences: { partition: "persist:orbit-workbench", sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
+  await window.loadFile(fileURLToPath(new URL("startup/index.html", import.meta.url)));
+  if (!window.isDestroyed()) window.show();
+  return window;
+}
+
+/** 只给工作台窗口发往本机 BFF 的请求添加桌面访问凭据。 */
+export async function openWorkbench(window, origin, token) {
   const contents = window.webContents;
   const contentsId = contents.id;
   const partition = contents.session;
@@ -38,6 +46,4 @@ export async function openWorkbench(origin, token) {
   });
   window.on("closed", () => partition.webRequest.onBeforeSendHeaders(null));
   await window.loadURL(`${origin}${studioPath}`);
-  window.show();
-  return window;
 }

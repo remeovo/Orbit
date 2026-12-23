@@ -8,7 +8,7 @@
   "scripts": {
     "package": "node scripts/package-mac.mjs",
     "test": "node --test test/*.test.mjs",
-    "test:app": "node test/app-smoke.mjs"
+    "test:app": "node test/app-smoke.mjs && node --experimental-strip-types test/maturity-smoke.mjs"
   },
   "dependencies": {
     "@orbit/service-auth": "workspace:*",

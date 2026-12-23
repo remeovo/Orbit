@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'">
+    <title>Orbit</title>
+    <style>
+      :root { color-scheme: light dark; --surface: #f6f5f4; --ink: #171717; --muted: #61615d; }
+      @media (prefers-color-scheme: dark) {
+        :root { --surface: #171717; --ink: #f6f5f4; --muted: #aeaeaa; }
+      }
+      body { margin: 0; background: var(--surface); color: var(--ink); font: 14px system-ui, sans-serif; }
+      main { min-height: 100dvh; display: grid; place-content: center; justify-items: start; }
+      img { width: 40px; height: 40px; }
+      h1 { margin: 18px 0 8px; font-size: 24px; font-weight: 650; letter-spacing: -0.035em; }
+      p { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); }
+      p::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulse 1.5s ease-in-out infinite alternate; }
+      @keyframes pulse { from { opacity: .3; } }
+      @media (prefers-reduced-motion: reduce) { p::before { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="orbit.svg" alt="">
+      <h1>Orbit</h1>
+      <p role="status">正在启动本机工作台…</p>
+    </main>
+  </body>
+</html>

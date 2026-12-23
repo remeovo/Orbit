@@ -41,9 +41,13 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>, wor
     if (!mounted.current) return;
     setSessions(previous => more ? [...new Map([...previous, ...page.items].map(item => [item.id, item])).values()] : page.items); setNextCursor(page.nextCursor);
   }
+  const catalogRequest = useRef(0);
   async function loadCatalog() {
-    try { const available = await agentBuilderApi.catalog(); if (mounted.current) { setCatalog(available); setError(""); } }
-    catch (cause) { if (mounted.current) setError(getErrorMessage(cause)); }
+    const request = ++catalogRequest.current;
+    try {
+      const available = await agentBuilderApi.catalog();
+      if (mounted.current && request === catalogRequest.current) { setCatalog(available); setError(""); }
+    } catch (cause) { if (mounted.current && request === catalogRequest.current) setError(getErrorMessage(cause)); }
   }
   useEffect(() => {
     mounted.current = true;
@@ -162,5 +166,5 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>, wor
   async function stop() { await state.stop(); await reconcile(); }
   async function refresh() { await Promise.all([loadCatalog(), refreshSessions(), id && !state.session ? state.select(id) : reconcile()]); }
   return { ...state, session: state.session?.id === id ? state.session : undefined, id, sessions, nextCursor, refreshSessions, modelId, draft, setDraft, attachToDraft,
-    posting, uncertain, busy, designDirty, setDesignDirty, error: error || state.error, notice, textareaRef, ensureSession, send, stop, refresh, select, move, remove, reset, switchingLocked: busy || designDirty };
+    posting, uncertain, busy, designDirty, setDesignDirty, error: error || state.error, notice, textareaRef, ensureSession, send, stop, refresh, refreshCatalog: loadCatalog, select, move, remove, reset, switchingLocked: busy || designDirty };
 }

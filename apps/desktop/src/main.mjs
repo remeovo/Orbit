@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
-import { openWorkbench } from "./window.mjs";
+import { openWorkbench, showStartupWindow } from "./window.mjs";
 import { desktopHost } from "./endpoint.mjs";
 
 const dataRoot = app.commandLine.getSwitchValue("user-data-dir") || join(app.getPath("appData"), "Orbit Workbench");
@@ -14,8 +14,14 @@ const logPath = join(dataRoot, "services.log");
 let worker;
 let quitting = false;
 let waitingForWorker = false;
+let showingFailure = false;
 
 async function start() {
+  const window = await showStartupWindow();
+  if (quitting) return;
+  window.webContents.on("render-process-gone", (_event, details) => {
+    void showFailure(new Error(`Orbit 窗口已停止响应（${details.reason}）。`));
+  });
   const resources = join(process.resourcesPath, "orbit");
   const workspace = join(dataRoot, "workspace");
   mkdirSync(workspace, { recursive: true, mode: 0o700 });
@@ -29,13 +35,14 @@ async function start() {
       env: { ...process.env, PATH: path, ORBIT_DESKTOP_WINDOW_TOKEN: token }, stdio: ["ignore", log, log, "ipc"],
     });
   } finally { closeSync(log); }
+  let ready = false;
   const origin = await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error("等待本机 Orbit 服务启动超时。")), 45_000);
     worker.once("error", error => { clearTimeout(timeout); reject(error); });
     worker.once("exit", code => {
       clearTimeout(timeout);
       const error = new Error(`本机 Orbit 服务已停止（${code ?? "已终止"}）。`);
-      if (BrowserWindow.getAllWindows().length && !quitting) showFailure(error);
+      if (ready) void showFailure(error);
       reject(error);
     });
     worker.once("message", message => {
@@ -46,16 +53,24 @@ async function start() {
         reject(new Error("Orbit 服务返回的本机地址无效。"));
         return;
       }
+      ready = true;
       resolve(message.origin);
     });
   });
-  if (!quitting) await openWorkbench(origin, token);
+  if (!quitting && !showingFailure) await openWorkbench(window, origin, token);
 }
 
-function showFailure(error) {
-  if (quitting) return;
-  dialog.showErrorBox("Orbit 无法继续运行", `${error.message}\n\n服务日志：${logPath}`);
-  app.quit();
+async function showFailure(error) {
+  if (quitting || showingFailure) return;
+  showingFailure = true;
+  try {
+    const { response } = await dialog.showMessageBox({
+      type: "error", title: "Orbit", message: "Orbit 无法继续运行",
+      detail: `${error.message}\n\n服务日志：${logPath}`,
+      buttons: ["重新启动 Orbit", "退出"], defaultId: 0, cancelId: 1,
+    });
+    if (response === 0 && !quitting) app.relaunch();
+  } finally { app.quit(); }
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();

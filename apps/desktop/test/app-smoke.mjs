@@ -139,7 +139,7 @@ try {
   await assert.rejects(fetch(`${origin}/api/healthz`));
   app = await electron.launch({ executablePath, args: [`--user-data-dir=${profile}`], env, timeout: 30_000 });
   const reopened = await app.firstWindow({ timeout: 30_000 });
-  assert.equal(new URL(reopened.url()).origin, origin);
+  await reopened.waitForURL(`${origin}/studio`);
   const history = reopened.getByRole("region", { name: "会话消息" });
   await reopened.getByRole("textbox", { name: "消息", exact: true }).waitFor({ timeout: 20_000 });
   if (!await history.getByText(reply, { exact: true }).count()) {

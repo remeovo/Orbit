@@ -20,6 +20,8 @@ try {
   // pnpm 的隐式根包自链接指回源码工作区，运行时入口直接从 runtime/src 加载。
   await rm(join(resources, "runtime", "node_modules", ".pnpm", "node_modules", "orbit-desktop"), { force: true });
   await Promise.all([
+    cp(join(desktop, "src", "startup"), join(shell, "src", "startup"), { recursive: true }).then(() =>
+      copyFile(join(repo, "apps", "web-console", "public", "favicon.svg"), join(shell, "src", "startup", "orbit.svg"))),
     cp(join(repo, "apps", "web-console", "dist"), join(resources, "web"), { recursive: true }),
     cp(join(repo, "skills"), join(resources, "skills"), { recursive: true }),
     cp(join(repo, "registries"), join(resources, "registries"), { recursive: true }),
