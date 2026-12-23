@@ -23,7 +23,7 @@ import { BrandMark } from "../../../../components/BrandMark";
 import type { ThemeMode } from "../../../settings/lib/theme";
 import type { WorkflowSaveState } from "../workflow-editor-types";
 
-/** 自由画布的单行文档栏，低频文件、布局和运行操作收进菜单。 */
+/** 自由画布的文档栏，低频文件、布局和运行操作收进菜单。 */
 export function WorkflowToolbar(props: {
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
@@ -172,25 +172,27 @@ export function WorkflowToolbar(props: {
           event.target.value = "";
         }}
       />
-      <Button
-        className="btn btn-ghost btn-sm workflow-document-save-button" variant="outline" size="sm"
-        disabled={
-          props.saveState === "saving" || props.saveState === "conflict"
-        }
-        onClick={props.onSave}
-      >
-        保存
-      </Button>
-      <Button
-        className="btn btn-ghost btn-sm workflow-document-publish" variant="outline" size="sm"
-        onClick={props.onOpenLifecycle}
-      >
-        发布
-      </Button>
-      <Button className="btn btn-primary btn-sm" variant="primary" size="sm" onClick={props.onRunDraft}>
-        <Play size={12} />
-        运行<span className="workflow-run-draft-label">草稿</span>
-      </Button>
+      <div className="workflow-document-actions">
+        <Button
+          className="btn btn-ghost btn-sm workflow-document-save-button" variant="outline" size="sm"
+          disabled={
+            props.saveState === "saving" || props.saveState === "conflict"
+          }
+          onClick={props.onSave}
+        >
+          保存
+        </Button>
+        <Button
+          className="btn btn-ghost btn-sm workflow-document-publish" variant="outline" size="sm"
+          onClick={props.onOpenLifecycle}
+        >
+          发布
+        </Button>
+        <Button className="btn btn-primary btn-sm" variant="primary" size="sm" onClick={props.onRunDraft}>
+          <Play size={12} />
+          运行<span className="workflow-run-draft-label">草稿</span>
+        </Button>
+      </div>
     </header>
   );
 }

@@ -80,6 +80,7 @@
   font-size: 10px;
   color: var(--text-muted);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .workflow-document-save.error,
 .workflow-document-save.conflict {
@@ -87,6 +88,12 @@
 }
 .workflow-document-spacer {
   flex: 1;
+}
+.workflow-document-actions {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  flex-shrink: 0;
 }
 .workflow-menu-content {
   width: min(250px, calc(100vw - 24px));

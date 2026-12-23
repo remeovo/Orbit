@@ -2418,10 +2418,11 @@
   transform: translateY(-1px);
 }
 
+/* 发布面板覆盖整个画布，包括文档工具栏。 */
 .orbit-studio .workflow-lifecycle-scrim {
   position: absolute;
   inset: 0;
-  z-index: 30;
+  z-index: 50;
   border: 0;
   background: rgba(2, 6, 12, 0.58);
   backdrop-filter: blur(2px);
@@ -2432,7 +2433,7 @@
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: 31;
+  z-index: 51;
   width: min(410px, calc(100% - 28px));
   overflow-y: auto;
   border-left: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border-subtle));

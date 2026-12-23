@@ -99,11 +99,25 @@ try {
   await page.mouse.down();
   await page.mouse.move(area.x + area.width / 2 + 90, area.y + area.height / 2 + 55, { steps: 8 });
   await page.mouse.up();
+  // 验证应用原生最小窗口中的保存反馈和版本入口。
+  const size = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const previousSize = window.getSize();
+    window.setSize(...window.getMinimumSize());
+    return { previousSize, narrowWidth: window.getContentSize()[0] };
+  });
+  await page.waitForFunction(width => window.innerWidth === width, size.narrowWidth);
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  await page.locator(".workflow-document-save").getByText("已保存", { exact: true }).waitFor();
+  await page.locator(".workflow-document-save").getByText("已保存", { exact: true }).waitFor({ timeout: 5_000 });
   const draft = await page.evaluate(async id => (await (await fetch(`/api/workflows/${id}/export`)).json()).data, initialDraft.id);
   assert.notDeepEqual(draft.nodes[0].position, initialDraft.nodes[0].position);
   assert.equal(draft.name, name);
+  await page.getByRole("button", { name: "发布", exact: true }).click();
+  const lifecycle = page.getByRole("dialog", { name: "发布与版本" });
+  await lifecycle.getByRole("button", { name: "发布新版本", exact: true }).waitFor();
+  await lifecycle.getByRole("button", { name: "关闭", exact: true }).click({ timeout: 5_000 });
+  await page.locator(".workflow-lifecycle-panel").waitFor({ state: "detached" });
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), size.previousSize);
   await page.getByRole("button", { name: "更多流程操作", exact: true }).click();
   await page.getByRole("button", { name: "查看 / 导出 JSON", exact: true }).click();
   const exportPath = join(profile, "exported-workflow.json");
@@ -166,7 +180,7 @@ try {
   }, { ...draft, id: "clipboard-source" });
   await reopened.waitForFunction(() => document.querySelectorAll(".react-flow__node").length === 2);
   assert.equal(calls, 2);
-  console.log("Orbit 桌面 smoke 通过。覆盖本机服务、工作台工具、流式回复、画布保存、文件导入导出、应用退出及历史恢复。");
+  console.log("Orbit 桌面 smoke 通过。覆盖本机服务、工作台工具、流式回复、最小窗口保存与版本入口、文件导入导出、应用退出及历史恢复。");
 } catch (error) {
   const log = await readFile(join(profile, "services.log"), "utf8").catch(() => "");
   if (log) console.error(log);
