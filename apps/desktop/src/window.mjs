@@ -2,9 +2,9 @@ import { BrowserWindow, nativeTheme, shell } from "electron";
 import { fileURLToPath } from "node:url";
 import { desktopAuthorization, studioPath } from "./endpoint.mjs";
 
-/** 先显示随包状态页，后台就绪后再使用同一窗口显示工作台。 */
-export async function showStartupWindow() {
-  const window = new BrowserWindow({
+/** 创建独立隔离的工作台窗口，以便应用后台可用时重新打开。 */
+export function createWorkbenchWindow() {
+  return new BrowserWindow({
     title: "Orbit", width: 1440, height: 940, minWidth: 820, minHeight: 580,
     show: false, backgroundColor: nativeTheme.shouldUseDarkColors ? "#171717" : "#f6f5f4",
     webPreferences: {
@@ -12,9 +12,12 @@ export async function showStartupWindow() {
       preload: fileURLToPath(new URL("diagnostics-preload.cjs", import.meta.url)),
     },
   });
+}
+
+/** 本机服务尚未就绪时显示随应用打包的状态页。 */
+export async function showStartupWindow(window) {
   await window.loadFile(fileURLToPath(new URL("startup/index.html", import.meta.url)));
   if (!window.isDestroyed()) window.show();
-  return window;
 }
 
 /** 只给工作台窗口发往本机 BFF 的请求添加桌面访问凭据。 */
@@ -53,6 +56,10 @@ export async function openWorkbench(window, origin, token) {
     else openExternal(url);
     return { action: "deny" };
   });
-  window.on("closed", () => partition.webRequest.onBeforeSendHeaders(null));
+  window.once("closed", () => {
+    partition.webRequest.onBeforeSendHeaders(null);
+    partition.setPermissionCheckHandler(null);
+    partition.setPermissionRequestHandler(null);
+  });
   await window.loadURL(`${origin}${studioPath}`);
 }

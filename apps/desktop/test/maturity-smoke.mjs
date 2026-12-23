@@ -14,13 +14,25 @@ import { verifyDesktopBackup } from "./backup-smoke.mjs";
 const executablePath = fileURLToPath(new URL(`../dist/Orbit-darwin-${process.arch}/Orbit.app/Contents/MacOS/Orbit`, import.meta.url));
 const profile = await mkdtemp(join(tmpdir(), "orbit-desktop-release-"));
 const args = [`--user-data-dir=${profile}`];
-const provider = await startModelProvider({ textOnly: true, text: body => JSON.stringify(body.messages).includes("桌面 CSV 汇总")
-  ? JSON.stringify({ operation: "sum", group: "region", measure: "sales" }) : "本机模型验收完成" });
+const backgroundPrompt = "关闭窗口后继续执行";
+const backgroundReply = "后台任务已完成";
+const backgroundStarted = Promise.withResolvers();
+const finishBackground = Promise.withResolvers();
+const provider = await startModelProvider({ textOnly: true, async text(body) {
+  const messages = JSON.stringify(body.messages);
+  if (messages.includes(backgroundPrompt)) {
+    backgroundStarted.resolve();
+    await finishBackground.promise;
+    return backgroundReply;
+  }
+  return messages.includes("桌面 CSV 汇总")
+    ? JSON.stringify({ operation: "sum", group: "region", measure: "sales" }) : "本机模型验收完成";
+} });
 const env = { ...process.env, PATH: "/usr/bin:/bin", MODEL_ID: "", MODEL_CONFIG_FILE: "", MODEL_PROVIDER: "", OPENAI_API_KEY: "", OPENAI_BASE_URL: "" };
 let app;
 try {
   app = await electron.launch({ executablePath, args, env, timeout: 30_000 });
-  const page = await app.firstWindow();
+  let page = await app.firstWindow();
   if (page.url().startsWith("file:")) {
     await page.getByRole("status").getByText("正在启动本机工作台…").waitFor();
     assert.equal(await page.locator("img").evaluate(image => image.complete && image.naturalWidth > 0), true);
@@ -88,11 +100,38 @@ try {
   assert.equal(await readFile(portFile, "utf8"), originalPort);
   assert.equal(app.windows().length, 1);
 
-  const processes = execFileSync("ps", ["-axo", "pid=,ppid=,args="], { encoding: "utf8" });
-  const runtimePids = processes.trim().split("\n").map(line => line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/))
+  const servicePids = () => execFileSync("ps", ["-axo", "pid=,ppid=,args="], { encoding: "utf8" })
+    .trim().split("\n").map(line => line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/))
     .filter(row => row && Number(row[2]) === app.process().pid && row[3].endsWith("/runtime/src/services.mjs"))
     .map(row => Number(row[1]));
+  const runtimePids = servicePids();
   assert.equal(runtimePids.length, 1);
+  await page.getByRole("button", { name: "主页", exact: true }).click();
+  await input.fill(backgroundPrompt);
+  await page.getByRole("button", { name: "发送", exact: true }).click();
+  await Promise.race([backgroundStarted.promise, delay(10_000, undefined, { ref: false }).then(() => assert.fail("后台模型请求未到达"))]);
+  const windowClosed = page.waitForEvent("close");
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
+  await windowClosed;
+  assert.deepEqual(servicePids(), runtimePids);
+  assert.equal((await fetch(`${origin}/api/healthz`)).status, 403);
+  finishBackground.resolve();
+  const reopenedWindow = app.waitForEvent("window", { timeout: 10_000 });
+  await app.evaluate(({ app: desktop, BrowserWindow }) => {
+    if (BrowserWindow.getAllWindows().length !== 0) throw new Error("窗口应已关闭");
+    desktop.emit("activate", {}, false);
+    desktop.emit("activate", {}, true);
+  });
+  page = await reopenedWindow;
+  await page.waitForURL(`${origin}/studio`);
+  const session = page.getByRole("list", { name: "最近对话" }).getByText("模型连接失败检查", { exact: true });
+  await session.click();
+  await page.getByText(backgroundReply, { exact: true }).waitFor();
+  assert.equal(app.windows().length, 1);
+  assert.deepEqual(servicePids(), runtimePids);
+  assert.equal(await page.evaluate(async () => (await window.orbitDesktopDiagnostics.locations()).workspace), join(profile, "workspace"));
+  console.log("关闭窗口与重开验收通过。后台模型请求完成，窗口重开后可读到结果，服务进程保持不变。");
+
   // 记录调用的原生对话框，实际杀掉本次启动的子进程，避免人工关闭测试对话框。
   const resultPath = join(profile, "failure.json");
   await app.evaluate(({ dialog }, path) => {
@@ -126,6 +165,7 @@ try {
   if (log) console.error(log);
   throw error;
 } finally {
+  finishBackground.resolve();
   await app?.close();
   await provider.close();
   await rm(profile, { recursive: true, force: true });

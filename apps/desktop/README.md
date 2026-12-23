@@ -15,6 +15,10 @@ pnpm test:desktop
 
 Apple Silicon 产物位于 `apps/desktop/dist/Orbit-darwin-arm64/Orbit.app`。在 Finder 双击打开。首次使用时在「设置 → 模型配置」添加连接。空间内的 CSV 沙箱任务还需要 Docker、已有的 CSV 镜像以及 `ORBIT_AGENT_SPACE_IMAGE_ID` 和 `ORBIT_AGENT_SPACE_OCI_RUNTIME`。通过 Finder 启动时，可将这些可选运行参数放在桌面工作目录的 `.env` 中。应用包使用 ad hoc 签名，适用于本机试用。Apple Developer ID 签名和公证留待分发阶段。
 
+## 关闭窗口和退出
+
+点红色关闭按钮或按 `⌘W` 会关闭窗口。本机服务及已提交的后台任务继续运行，点击 Dock 中的 Orbit 图标可重新打开工作台。使用 `⌘Q` 或从 Orbit 菜单选择退出，应用会等待正在进行的工作区备份或恢复，再停止本机服务。
+
 ## GitHub 验证
 
 [Workbench checks](../../.github/workflows/workbench-checks.yml) 会在工作台相关代码推送或提交拉取请求时，用同一次提交验证 Web 和 macOS。Web 在 Linux 上构建并运行单元测试，桌面端在 Apple Silicon runner 上打包并运行应用 smoke。自用的 `.app` 通过上面的本机构建命令生成。
@@ -54,7 +58,7 @@ flowchart LR
 
 在同一面板点击「恢复工作区」，选择含 `orbit-backup.json` 的备份目录。Orbit 校验备份副本并显示备份信息，确认后才重启本机服务并切换。完成时会重新加载工作台，并显示原工作区的保留路径 `workspace-before-restore-*`。若备份中的服务数据无法启动，Orbit 会切回原工作区。也可以在隔离配置中使用备份：将校验通过的 `workspace/` 复制到空配置目录，再用 `--user-data-dir=/绝对路径` 启动。
 
-桌面 smoke 在临时配置目录打开实际打包的 `.app`。它覆盖首次添加模型、连接测试、模型拒绝与取消后的恢复、主助手工具、Agent 版本发布试跑、Workflow 发布运行和画布导入导出、技能同步下载和安装、后台访问边界、系统诊断、备份、应用内恢复与隔离恢复、单实例、崩溃提示及重开恢复历史。模型响应来自本地协议测试服务。
+桌面 smoke 在临时配置目录打开实际打包的 `.app`。它覆盖首次添加模型、连接测试、模型拒绝与取消后的恢复、主助手工具、Agent 版本发布试跑、Workflow 发布运行和画布导入导出、技能同步下载和安装、后台访问边界、系统诊断、备份、应用内恢复与隔离恢复、单实例、关闭窗口后的后台执行和 Dock 重开、崩溃提示及重开恢复历史。模型响应来自本地协议测试服务。
 
 已有 CSV 容器镜像时，可在同一轮验证实际 Docker 执行和下载的 CSV 结果。
 

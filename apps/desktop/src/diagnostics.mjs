@@ -32,7 +32,7 @@ export function registerDesktopDiagnostics(window, origin, { workspace, logPath,
         title, buttonLabel,
         properties: create ? ["openDirectory", "createDirectory"] : ["openDirectory"],
       });
-      if (selected.canceled || !selected.filePaths[0] || signal.aborted) return { status: "canceled" };
+      if (selected.canceled || !selected.filePaths[0] || window.isDestroyed() || signal.aborted) return { status: "canceled" };
       const path = selected.filePaths[0];
       if (action === "restore-backup") {
         const result = await restore(path, async ({ appVersion, createdAt, fileCount }) => {

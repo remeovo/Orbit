@@ -182,6 +182,15 @@ try {
   }, { ...draft, id: "clipboard-source" });
   await reopened.waitForFunction(() => document.querySelectorAll(".react-flow__node").length === 2);
   assert.equal(calls, 2);
+  // 即使最后一个窗口已关闭，明确退出仍要关闭本机监听。
+  const lastWindowClosed = reopened.waitForEvent("close");
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
+  await lastWindowClosed;
+  const appExited = app.waitForEvent("close");
+  await app.evaluate(({ app: desktop }) => { setImmediate(() => desktop.quit()); });
+  await appExited;
+  app = undefined;
+  await assert.rejects(fetch(`${origin}/api/healthz`));
   console.log("Orbit 桌面 smoke 通过。覆盖本机服务、系统诊断、工作台工具、流式回复、最小窗口保存与版本入口、文件导入导出、应用退出及历史恢复。");
 } catch (error) {
   const log = await readFile(join(profile, "services.log"), "utf8").catch(() => "");
