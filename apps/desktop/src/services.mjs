@@ -14,26 +14,43 @@ const registryToken = randomBytes(32).toString("hex");
 const servers = [];
 const startup = new AbortController();
 let closing = false;
+let bffShutdown;
 
-function stop() {
+async function stop() {
   if (closing) return;
   closing = true;
   startup.abort();
-  for (const server of servers.reverse()) {
-    server.close();
-    // Electron 已断开订阅，清理剩余的长连接以触发服务关闭。
-    server.closeAllConnections();
+  const deadline = setTimeout(() => process.exit(1), 8_000).unref();
+  await booted;
+  try {
+    // BFF 先停止接入并收敛产品写入，此时 Runtime 和 Registry 仍可用。
+    for (const server of servers.reverse()) {
+      const closed = new Promise((resolve, reject) => server.close(error => {
+        if (error && error.code !== "ERR_SERVER_NOT_RUNNING") reject(error);
+        else resolve();
+      }));
+      server.closeAllConnections();
+      await closed;
+      if (bffShutdown?.server === server) {
+        const error = await bffShutdown.completed;
+        if (error) throw error;
+      }
+    }
+    clearTimeout(deadline);
+  } catch (error) {
+    console.error("Orbit desktop shutdown failed", error);
+    process.exitCode = 1;
+  } finally {
+    if (process.connected) process.disconnect();
   }
-  if (process.connected) process.disconnect();
-  setTimeout(() => process.exit(1), 8_000).unref();
 }
 
-process.once("disconnect", stop);
-process.once("SIGTERM", stop);
-process.once("SIGINT", stop);
+process.once("disconnect", () => void stop());
+process.once("SIGTERM", () => void stop());
+process.once("SIGINT", () => void stop());
 
 async function listen(server, port = 0) {
-  servers.push(server);
+  if (!servers.includes(server)) servers.push(server);
   startup.signal.throwIfAborted();
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -70,13 +87,16 @@ async function start() {
   }));
   const runtime = await runServer({ mode: "local", port: 0, bindAddress: desktopHost, agentServiceToken: serviceToken, enableShutdownHooks: false });
   servers.push(runtime);
-  if (closing) { runtime.close(); startup.signal.throwIfAborted(); }
+  startup.signal.throwIfAborted();
+  const bffClosed = Promise.withResolvers();
   const bff = await createBffHttpServer({
     identity: { mode: "local" }, agentServiceToken: serviceToken, agentBaseUrl: `http://${desktopHost}:${runtime.address().port}`,
     skillsRoot: builtin, skillDataRoot, registryServiceUrl: registryUrl, registryAdminToken: registryToken, registryRequireAuth: true,
     workflowDataRoot: join(dataRoot, ".data", "workflows"), filePath: join(dataRoot, ".data", "store.json"),
-    configureLocalHttp: http => configureLocalHttp(http, { webRoot, windowToken, serviceToken }),
+    configureLocalHttp: http => configureLocalHttp(http, { webRoot, windowToken, serviceToken }), onShutdown: bffClosed.resolve,
   });
+  servers.push(bff);
+  bffShutdown = { server: bff, completed: bffClosed.promise };
   const savedPort = await readFile(portFile, "utf8").catch(error => {
     if (error.code === "ENOENT") return "0";
     throw error;
@@ -95,13 +115,13 @@ async function start() {
   process.send?.({ origin });
 }
 
-start().catch(error => {
+const booted = start().catch(error => {
   if (closing) return;
   console.error(error);
   const message = error.code === "EADDRINUSE"
     ? "Orbit 工作台使用的本机端口已被占用，请关闭占用该端口的程序后重开 Orbit。"
     : error.message;
   process.exitCode = 1;
-  if (process.connected) process.send({ error: message }, () => stop());
-  else stop();
+  if (process.connected) process.send({ error: message }, () => void stop());
+  else void stop();
 });

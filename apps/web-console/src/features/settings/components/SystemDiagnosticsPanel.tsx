@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { WorkspaceBackupPanel } from "./WorkspaceBackupPanel";
 import { Button } from "../../../components/beui/components/motion/button/base";
 import { checkSystemConnections, type DesktopDiagnostics, type SystemConnections, type SystemConnectionStatus } from "../lib/system-diagnostics";
 
@@ -79,5 +80,6 @@ export function SystemDiagnosticsPanel({ streamState, sessionCount }: {
       </dl> : !locationError ? <p role="status">正在读取文件位置…</p> : null}
       {openError || locationError ? <p role="alert" className="text-sm text-destructive">{openError || locationError}</p> : null}
     </div> : null}
+    {desktop ? <WorkspaceBackupPanel desktop={desktop} /> : null}
   </section>;
 }
