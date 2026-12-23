@@ -1,3 +1,6 @@
+import { FileUp, Plus } from "lucide-react";
+import { Alert, AlertContent, AlertIcon } from "../components/beui/components/motion/alert";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/beui/components/motion/card";
 import { ApiRequestError } from "../api/client";
 import { SkillPackageEditor } from "../features/skills/components/SkillPackageEditor";
 import { WorkspaceDisclosure } from "../components/controls/WorkspaceDisclosure";
@@ -11,6 +14,7 @@ import { parseSkillPreview } from "../features/tenant-skills/skill-preview";
 import { TenantSkillDetail } from "../features/tenant-skills/TenantSkillDetail";
 import { TenantSkillDirectory } from "../features/tenant-skills/TenantSkillDirectory";
 import { useTenantTask } from "../features/tenant-skills/use-tenant-task";
+import "../features/tenant-skills/tenant-skills.css";
 
 /** SaaS 说明型技能控制台，不读取本机 Skill Hub 或安装目录。 */
 export function TenantSkillsPage({ session, onSessionInvalid, onUse }: {
@@ -83,35 +87,50 @@ export function TenantSkillsPage({ session, onSessionInvalid, onUse }: {
   };
   if (!canRead) return <main className="tenant-entry"><h1>尚无技能访问权限</h1><p>请由组织管理员分配技能角色。</p></main>;
   const value = items.find(item => item.reference === selected);
-  return <main className="tenant-layout">
-    <aside aria-label="技能版本列表"><h1>技能管理</h1>
-      <label>技能来源<WorkspaceSelect aria-label="技能来源" disabled={busy} value={scope} onValueChange={selectedValue => { files.current++; setPreview(undefined); setFileName(""); setEditorMode(undefined); uploaded.current = undefined; setScope(selectedValue as typeof scope); }}><option value="organization">组织私有</option><option value="public">平台公共</option></WorkspaceSelect></label>
-      <TenantSkillDirectory items={items} selected={selected} filters={filters} loading={loading} hasMore={Boolean(cursor)} disabled={busy}
-        onFilter={next => { if (next.query === filters.query && next.status === filters.status) return; uploaded.current = undefined; setFilters(next); }}
-        onSelect={setSelected} onReload={reload} />
+  return <main className="tenant-layout tenant-skills">
+    <h1 className="col-span-full text-2xl font-semibold tracking-tight">技能管理</h1>
+    <aside aria-label="技能版本列表">
+      <Card size="compact">
+        <CardHeader><CardTitle as="h2">技能目录</CardTitle></CardHeader>
+        <CardContent className="grid gap-4">
+          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">技能来源<WorkspaceSelect aria-label="技能来源" disabled={busy} value={scope} onValueChange={selectedValue => {
+            files.current++; setPreview(undefined); setFileName(""); setEditorMode(undefined); uploaded.current = undefined; setScope(selectedValue as typeof scope);
+          }}><option value="organization">组织私有</option><option value="public">平台公共</option></WorkspaceSelect></label>
+          <TenantSkillDirectory items={items} selected={selected} filters={filters} loading={loading} hasMore={Boolean(cursor)} disabled={busy}
+            onFilter={next => { if (next.query === filters.query && next.status === filters.status) return; uploaded.current = undefined; setFilters(next); }}
+            onSelect={setSelected} onReload={reload} />
+        </CardContent>
+      </Card>
     </aside>
-    <div>{error ? <p className="tenant-error" role="alert">{error}</p> : null}
-      {scope === "organization" && session.permissions.includes("skill.edit") ? <section className="tenant-card" aria-label="添加技能版本"><h2>添加技能版本</h2>
-        <p className="tenant-caption">新建或导入说明型技能。保存后由有发布权限的成员发布。</p>
-        {editorMode ? <SkillPackageEditor mode={editorMode} submitLabel={editorMode === "create" ? "保存组织草稿" : "保存到组织"}
-          organization onSave={savePackage} onClose={() => setEditorMode(undefined)} /> : <>
-          <div className="tenant-actions">
-            <Button type="button" variant="primary" size="sm" className="tenant-primary" disabled={busy} onClick={() => openEditor("create")}>新建 Skill</Button>
-            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => openEditor("import")}>导入技能 ZIP</Button>
-          </div>
-          <WorkspaceJsonUpload
-            label="选择技能包 JSON"
-            sizeLabel="最多 64 KiB"
-            maxSize={65_536}
-            disabled={busy}
-            onFile={file => void chooseFile(file)}
-            onTooLarge={() => { files.current++; setPreview(undefined); setFileName(""); setError("技能包 JSON 不能超过 64 KiB。"); }}
-          />
-          {preview ? <><p>{fileName} · {preview.files.length} 个文件</p>{preview.files.map((file, index) => <WorkspaceDisclosure label={<>{file.path}</>} key={index}><pre>{file.content}</pre></WorkspaceDisclosure>)}
-            <Button variant="primary" size="sm" className="tenant-primary" disabled={busy} onClick={() => void run(signal => upload(preview, signal), true)}>上传已预览的版本</Button></> : null}
-        </>}
-      </section> : null}
-      {value ? <TenantSkillDetail key={value.reference} value={value} session={session} onSessionInvalid={onSessionInvalid} onChanged={changed} onUse={onUse} onDerive={value.scope === "organization" && session.permissions.includes("skill.edit") ? savePackage : undefined} /> : <section className="tenant-card"><h2>选择一个技能版本</h2><p>查看正文、比较版本并管理生命周期。</p></section>}
+    <div className="grid min-w-0 gap-4">
+      {error ? <Alert variant="destructive"><AlertIcon /><AlertContent>{error}</AlertContent></Alert> : null}
+      {scope === "organization" && session.permissions.includes("skill.edit") ? <Card size="compact" role="region" aria-label="添加技能版本">
+        {!editorMode ? <CardHeader><CardTitle as="h2">添加技能版本</CardTitle><CardDescription>组织草稿由有发布权限的成员发布。</CardDescription></CardHeader> : null}
+        <CardContent className="grid gap-4">
+          {editorMode ? <SkillPackageEditor mode={editorMode} submitLabel={editorMode === "create" ? "保存组织草稿" : "保存到组织"}
+            organization onSave={savePackage} onClose={() => setEditorMode(undefined)} /> : <>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={busy} onClick={() => openEditor("create")}><Plus aria-hidden className="size-4" />新建 Skill</Button>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => openEditor("import")}><FileUp aria-hidden className="size-4" />导入技能 ZIP</Button>
+            </div>
+            <WorkspaceJsonUpload
+              label="选择技能包 JSON"
+              sizeLabel="拖放或选择文件 · 最多 64 KiB"
+              maxSize={65_536}
+              disabled={busy}
+              compact
+              onFile={file => void chooseFile(file)}
+              onTooLarge={() => { files.current++; setPreview(undefined); setFileName(""); setError("技能包 JSON 不能超过 64 KiB。"); }}
+            />
+            {preview ? <div className="grid justify-items-start gap-2"><p className="text-sm text-muted-foreground">{fileName} · {preview.files.length} 个文件</p>
+              {preview.files.map((file, index) => <WorkspaceDisclosure label={file.path} key={index}><pre className="rounded-xl bg-muted p-3 text-xs">{file.content}</pre></WorkspaceDisclosure>)}
+              <Button size="sm" disabled={busy} onClick={() => void run(signal => upload(preview, signal), true)}>上传已预览的版本</Button>
+            </div> : null}
+          </>}
+        </CardContent>
+      </Card> : null}
+      {value ? <TenantSkillDetail key={value.reference} value={value} session={session} onSessionInvalid={onSessionInvalid} onChanged={changed} onUse={onUse} onDerive={value.scope === "organization" && session.permissions.includes("skill.edit") ? savePackage : undefined} />
+        : <Card size="compact"><CardHeader><CardTitle as="h2">选择一个技能版本</CardTitle><CardDescription>从技能目录打开版本，查看正文和发布状态。</CardDescription></CardHeader></Card>}
     </div>
   </main>;
 }

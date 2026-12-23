@@ -3,17 +3,19 @@ import { AttachmentUpload, type AttachmentUploadItem } from "../beui/components/
 const NO_ATTACHMENTS: AttachmentUploadItem[] = [];
 
 /** Single-file JSON picker. The caller owns the parsed preview and its errors. */
-export function WorkspaceJsonUpload({ label, sizeLabel, maxSize, disabled, onFile, onTooLarge }: {
+export function WorkspaceJsonUpload({ label, sizeLabel, maxSize, disabled, compact, onFile, onTooLarge }: {
   label: string;
   sizeLabel?: string;
   maxSize?: number;
   disabled?: boolean;
+  compact?: boolean;
   onFile: (file: File) => void;
   onTooLarge?: () => void;
 }) {
   return (
     <AttachmentUpload
       value={NO_ATTACHMENTS}
+      classNames={compact ? { dropzone: "min-h-32" } : undefined}
       title={label}
       labels={{ input: label }}
       description={sizeLabel}

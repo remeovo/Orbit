@@ -37,7 +37,7 @@ export function TenantSaasWorkspace({ config, session, onSessionInvalid }: { con
       {spaceRuns ? <Button variant="ghost" size="sm" aria-current={page === "conversations" ? "page" : undefined} onClick={() => {
         if (page !== "conversations") { setInitialSpace(undefined); setPage("conversations"); }
       }}>空间对话</Button> : null}
-      {skills ? <Button variant="ghost" size="sm" aria-current={page === "skills" ? "page" : undefined} onClick={() => setPage("skills")}>技能管理</Button> : null}
+      {skills ? <Button variant={page === "skills" ? "secondary" : "ghost"} size="sm" aria-current={page === "skills" ? "page" : undefined} onClick={() => setPage("skills")}>技能管理</Button> : null}
       {agents ? <Button variant="ghost" size="sm" aria-current={page === "agents" ? "page" : undefined} onClick={() => setPage("agents")}>Agent 配置</Button> : null}
     </nav> : null}
     {spaceRuns && page === "conversations" ? <PersonalWorkbenchView {...props} initialSpace={initialSpace} csvEnabled={csv} workflowEnabled={workflow} />

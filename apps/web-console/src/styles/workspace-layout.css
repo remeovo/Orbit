@@ -9,9 +9,10 @@
     U+2215, U+FEFF, U+FFFD;
 }
 
-/* Palette from the BeUI AI Sidebar preview, including the portalled mobile sheet. */
+/* BeUI workspace palette, shared by local and organization Skill pages. */
 .compact-console,
-.orbit-sidebar[data-mobile] {
+.orbit-sidebar[data-mobile],
+.tenant-studio:has(.tenant-skills) {
   --ff: "Inter Variable", "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --ff-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --workspace-surround: oklch(99% 0 0);
@@ -49,7 +50,7 @@
   color: var(--text-main);
 }
 
-:root[data-theme="dark"] :is(.compact-console, .orbit-sidebar[data-mobile]) {
+:root[data-theme="dark"] :is(.compact-console, .orbit-sidebar[data-mobile], .tenant-studio:has(.tenant-skills)) {
   --workspace-surround: #151515;
   --app-bg: #151515;
   --chat-bg: #191816;

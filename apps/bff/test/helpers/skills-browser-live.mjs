@@ -32,6 +32,23 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
       await page.getByRole("button", { name: label, exact: true }).click();
       await page.getByRole("option", { name: option, exact: true }).click();
     };
+    const expectCenteredButton = async button => {
+      const { display, horizontal, vertical, offsetX, offsetY } = await button.evaluate(element => {
+        const style = getComputedStyle(element);
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const text = range.getBoundingClientRect();
+        const bounds = element.getBoundingClientRect();
+        return { display: style.display, horizontal: style.justifyContent, vertical: style.alignItems,
+          offsetX: Math.abs(text.left + text.width / 2 - bounds.left - bounds.width / 2),
+          offsetY: Math.abs(text.top + text.height / 2 - bounds.top - bounds.height / 2) };
+      });
+      expect(["flex", "inline-flex"]).toContain(display);
+      expect(horizontal).toBe("center");
+      expect(vertical).toBe("center");
+      expect(offsetX).toBeLessThanOrEqual(2);
+      expect(offsetY).toBeLessThanOrEqual(2);
+    };
     const expectNoHorizontalScroll = async page => {
       for (const scope of ["html", ".tenant-studio"]) {
         const { clientWidth, scrollWidth, scrollLeft } = await page.locator(scope).evaluate(root => ({
@@ -84,6 +101,7 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     const zip = await readFile(await zipDownload.path());
     expect(await uploadZip(alice.page, zip)).toMatchObject({ reference: one.reference, packageSha256: one.packageSha256 });
     const newSkill = alice.page.getByRole("button", { name: "新建 Skill", exact: true });
+    await expectCenteredButton(newSkill);
     await newSkill.click();
     const create = alice.page.getByRole("form", { name: "新建 Skill", exact: true });
     await create.getByLabel("技能 ID").fill("support-checklist");
@@ -92,6 +110,7 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     await create.getByLabel("何时使用").fill("Answer support questions.");
     await create.getByLabel("Skill 说明").fill("Ask one question before suggesting a solution.");
     await create.getByLabel("参考文本（可选）").fill("Use the support handbook.");
+    await expectCenteredButton(create.getByRole("button", { name: "保存组织草稿" }));
     const [createdSkillResponse] = await Promise.all([
       alice.page.waitForResponse(response => new URL(response.url()).pathname === "/api/organization-skills" && response.request().method() === "POST"),
       create.getByRole("button", { name: "保存组织草稿" }).click(),
@@ -274,6 +293,7 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     await alice.page.getByText(/Agent 草稿 0 个 · 历史发布版本 1 个/).waitFor();
     if (process.env.ORBIT_SKILL_BROWSER_SCREENSHOT) await alice.page.screenshot({ path: process.env.ORBIT_SKILL_BROWSER_SCREENSHOT.replace(/\.png$/, "-desktop.png"), fullPage: true });
     await alice.page.setViewportSize({ width: 390, height: 844 });
+    await expectCenteredButton(newSkill);
     await expectNoHorizontalScroll(alice.page);
     if (process.env.ORBIT_SKILL_BROWSER_SCREENSHOT) await alice.page.screenshot({ path: process.env.ORBIT_SKILL_BROWSER_SCREENSHOT, fullPage: true });
     await alice.page.getByRole("region", { name: "技能详情" }).scrollIntoViewIfNeeded();

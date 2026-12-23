@@ -71,8 +71,12 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH || !process.env.ORBIT_B
       await page.getByLabel("当前组织").waitFor();
       return { context, page };
     };
+    const selectOrganization = async (page, organization) => {
+      await page.getByRole("button", { name: "当前组织", exact: true }).click();
+      await page.getByRole("option", { name: organization, exact: true }).click();
+    };
     const alice = await newUser("alice");
-    await alice.page.getByLabel("当前组织").selectOption(keycloak.orgs.alpha);
+    await selectOrganization(alice.page, "alpha");
     await alice.page.getByRole("heading", { name: "新建审批工作流" }).waitFor();
     const title = "M1 浏览器验收";
     await alice.page.getByLabel("工作流名称", { exact: true }).fill(title);
@@ -100,10 +104,15 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH || !process.env.ORBIT_B
     const bob = await newUser("bob");
     await bob.page.getByRole("heading", { name: title, exact: true }).waitFor();
     expect(await bob.page.getByRole("button", { name: "保存草稿", exact: true }).count()).toBe(0);
-    await bob.page.getByRole("button", { name: "发布当前草稿", exact: true }).click();
-    await expect.poll(() => bob.page.getByLabel("发布版本", { exact: true }).inputValue()).not.toBe("");
+    const [published] = await Promise.all([
+      bob.page.waitForResponse(response => response.request().method() === "POST" && /^\/api\/workflows\/[^/]+\/publish$/.test(new URL(response.url()).pathname)),
+      bob.page.getByRole("button", { name: "发布当前草稿", exact: true }).click(),
+    ]);
+    expect(published.status()).toBe(201);
+    const { id: publishedId } = (await published.json()).data;
+    await bob.page.getByRole("button", { name: "发布版本", exact: true }).getByText(publishedId, { exact: true }).waitFor();
     await alice.page.getByRole("button", { name: "刷新版本与运行" }).click();
-    await expect.poll(() => alice.page.getByLabel("发布版本", { exact: true }).inputValue()).not.toBe("");
+    await alice.page.getByRole("button", { name: "发布版本", exact: true }).getByText(publishedId, { exact: true }).waitFor();
     const start = async () => {
       const responsePromise = alice.page.waitForResponse((response) => response.url() === `${baseURL}/api/workflow-runs` && response.request().method() === "POST");
       await alice.page.getByRole("button", { name: "运行所选版本" }).click();
@@ -173,7 +182,7 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH || !process.env.ORBIT_B
     expect((await mallory.context.request.get(nextPageResponse.url())).status()).toBe(404);
     const otherTab = await alice.context.newPage(); await otherTab.goto(`${baseURL}/studio`);
     await otherTab.getByRole("heading", { name: title, exact: true }).waitFor();
-    await alice.page.getByLabel("当前组织").selectOption(keycloak.orgs.beta);
+    await selectOrganization(alice.page, "beta");
     for (const page of [alice.page, otherTab]) {
       await page.getByText("当前组织暂无工作流。", { exact: true }).waitFor();
       expect(await page.getByRole("heading", { name: title, exact: true }).count()).toBe(0);
@@ -181,7 +190,7 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH || !process.env.ORBIT_B
       expect(await page.getByRole("heading", { name: "新建审批工作流" }).count()).toBe(0);
       expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => /workflow|workflow|tenant|session/i.test(key)))).toEqual([]);
     }
-    await alice.page.getByLabel("当前组织").selectOption(keycloak.orgs.alpha);
+    await selectOrganization(alice.page, "alpha");
     await alice.page.getByRole("heading", { name: title, exact: true }).waitFor();
     await moreRuns.waitFor();
     expect(await olderRun.count()).toBe(0);
@@ -190,12 +199,12 @@ describe.skipIf(!process.env.ORBIT_KEYCLOAK_FIXTURE_PATH || !process.env.ORBIT_B
     await alice.page.setViewportSize({ width: 1360, height: 1000 });
     if (process.env.ORBIT_BROWSER_SCREENSHOT) await alice.page.screenshot({ path: process.env.ORBIT_BROWSER_SCREENSHOT, fullPage: true });
     await alice.page.getByRole("button", { name: "退出登录", exact: true }).click();
-    await alice.page.getByRole("heading", { name: "登录组织工作区" }).waitFor();
-    await otherTab.getByRole("heading", { name: "登录组织工作区" }).waitFor();
+    await alice.page.getByRole("heading", { name: "登录 Orbit", exact: true }).waitFor();
+    await otherTab.getByRole("heading", { name: "登录 Orbit", exact: true }).waitFor();
     // 会话到期须卸载业务内容；用真实 IdP 签名注销模拟已建立会话失效。
     await keycloak.logout("bob"); await bob.page.bringToFront();
     await bob.page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await bob.page.getByRole("heading", { name: "登录组织工作区" }).waitFor();
+    await bob.page.getByRole("heading", { name: "登录 Orbit", exact: true }).waitFor();
     expect(requests.every((path) => /^\/api\/(auth|workflows|workflow-runs)(\/|$)/.test(path))).toBe(true);
     // 模式查询失败时必须停在错误页，不能误装配本地全功能工作台。
     const unavailable = await mallory.context.newPage(); pages.push(unavailable);
