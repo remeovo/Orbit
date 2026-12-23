@@ -26,6 +26,8 @@ import { mountServiceProbes } from "./runtime-connection/service-probes-http.js"
 export type BffServerOptions = AppModuleOptions & IdentityOptions & {
   /** 嵌入本机宿主时，在产品路由前安装宿主自己的访问边界和静态界面。 */
   configureLocalHttp?: (http: Express) => void;
+  /** 桌面宿主等待后台写入与 Nest 存储关闭完成。 */
+  onShutdown?: (error?: unknown) => void;
 };
 
 /** Create the Web BFF HTTP server backed by the Nest application. */
@@ -116,7 +118,10 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
         if (!saas) { await app.get(WorkbenchExecution).onModuleDestroy(); await app.get(WorkbenchOperations).drain(); }
         if (organizationWorkbenchEnabled || identityConfig.mode === "saas" && identityConfig.personalAccess === "restricted") await app.get(PersonalWorkbench).shutdown();
         await app.close();
-      })().catch((error: unknown) => console.error("BFF shutdown failed", error)).finally(() => { saas?.store.close(); traffic?.close(); });
+      })().finally(() => { saas?.store.close(); traffic?.close(); }).then(
+        () => options.onShutdown?.(),
+        error => { console.error("BFF shutdown failed", error); options.onShutdown?.(error); },
+      );
     });
     return server;
   } catch (error) {

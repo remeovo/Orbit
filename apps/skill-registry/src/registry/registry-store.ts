@@ -2,7 +2,7 @@ import { rcompare } from "semver";
 import { storePackage } from "./package-writer.js";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, normalize } from "node:path";
+import { dirname, isAbsolute, join, normalize } from "node:path";
 import { packageDirectory, packageStoragePath, sha256Hex } from "../packages/package-utils.js";
 import { validateSkillPackage } from "../packages/package-validator.js";
 import type {
@@ -248,7 +248,12 @@ export class RegistryStore {
     const row = this.db.prepare("SELECT package_path, package_sha256 FROM skill_versions WHERE skill_id = ? AND version = ?")
       .get(skillId, resolvedVersion) as { package_path: string; package_sha256: string } | undefined;
     if (!row) return null;
-    const raw = readFileSync(row.package_path, "utf8");
+    const packagePath = isAbsolute(row.package_path) ? row.package_path : join(this.packageRoot, row.package_path);
+    const expectedDirectory = packageDirectory(this.packageRoot, skillId, resolvedVersion);
+    if (!isAbsolute(row.package_path) && ![`${row.package_sha256}.json`, "package.json"].some(file => join(expectedDirectory, file) === packagePath)) {
+      throw new Error("invalid portable skill package path");
+    }
+    const raw = readFileSync(packagePath, "utf8");
     if (sha256Hex(raw) !== row.package_sha256) throw new Error("stored skill package checksum mismatch");
     const now = Date.now();
     this.db.exec("BEGIN IMMEDIATE");

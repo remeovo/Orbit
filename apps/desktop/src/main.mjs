@@ -1,21 +1,22 @@
 import { app, BrowserWindow, dialog } from "electron";
-import { fork } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, mkdirSync, openSync } from "node:fs";
-import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { startDesktopWorker } from "./desktop-worker.mjs";
 import { openWorkbench, showStartupWindow } from "./window.mjs";
-import { desktopHost } from "./endpoint.mjs";
 import { registerDesktopDiagnostics } from "./diagnostics.mjs";
+import { createWorkspaceBackup } from "./workspace-backup.mjs";
 
 const dataRoot = app.commandLine.getSwitchValue("user-data-dir") || join(app.getPath("appData"), "Orbit Workbench");
 mkdirSync(dataRoot, { recursive: true, mode: 0o700 });
 app.setPath("userData", dataRoot);
 const logPath = join(dataRoot, "services.log");
+const workspace = join(dataRoot, "workspace");
 let worker;
 let quitting = false;
 let waitingForWorker = false;
 let showingFailure = false;
+let backingUp;
 
 async function start() {
   const window = await showStartupWindow();
@@ -23,45 +24,32 @@ async function start() {
   window.webContents.on("render-process-gone", (_event, details) => {
     void showFailure(new Error(`Orbit 窗口已停止响应（${details.reason}）。`));
   });
-  const resources = join(process.resourcesPath, "orbit");
-  const workspace = join(dataRoot, "workspace");
   mkdirSync(workspace, { recursive: true, mode: 0o700 });
   const token = randomBytes(32).toString("hex");
-  // Finder 启动的应用通常只继承系统 PATH，补充常见的用户命令和 Docker Desktop 目录。
-  const path = [process.env.PATH, join(homedir(), ".docker", "bin"), "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"].filter(Boolean).join(delimiter);
-  const log = openSync(logPath, "a", 0o600);
-  try {
-    worker = fork(join(resources, "runtime", "src", "services.mjs"), [], {
-      execPath: join(resources, "node"), execArgv: [], cwd: workspace,
-      env: { ...process.env, PATH: path, ORBIT_DESKTOP_WINDOW_TOKEN: token }, stdio: ["ignore", log, log, "ipc"],
-    });
-  } finally { closeSync(log); }
-  let ready = false;
-  const origin = await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error("等待本机 Orbit 服务启动超时。")), 45_000);
-    worker.once("error", error => { clearTimeout(timeout); reject(error); });
-    worker.once("exit", code => {
-      clearTimeout(timeout);
-      const error = new Error(`本机 Orbit 服务已停止（${code ?? "已终止"}）。`);
-      if (ready) void showFailure(error);
-      reject(error);
-    });
-    worker.once("message", message => {
-      clearTimeout(timeout);
-      if (message?.error) { reject(new Error(message.error)); return; }
-      const url = URL.parse(message?.origin ?? "");
-      if (!url || url.protocol !== "http:" || url.hostname !== desktopHost || !url.port || url.origin !== message.origin) {
-        reject(new Error("Orbit 服务返回的本机地址无效。"));
-        return;
-      }
-      ready = true;
-      resolve(message.origin);
-    });
+  const startWorker = () => startDesktopWorker({ resources: join(process.resourcesPath, "orbit"), workspace, logPath, token,
+    onFailure: error => void showFailure(error),
   });
-  if (!quitting && !showingFailure) {
-    registerDesktopDiagnostics(window, origin, { workspace, logPath });
-    await openWorkbench(window, origin, token);
-  }
+  worker = startWorker();
+  const origin = await worker.origin;
+  if (quitting || showingFailure) return;
+  const backup = reference => {
+    backingUp = (async () => {
+      try {
+        if (!await worker.stop()) throw new Error("本机服务未能正常停止，未创建备份。");
+        return await createWorkspaceBackup(workspace, reference, app.getVersion());
+      } finally {
+        if (!quitting) {
+          try {
+            worker = startWorker();
+            if (await worker.origin !== origin) throw new Error("工作台服务地址已变化，请重启 Orbit。");
+          } catch (error) { void showFailure(error); }
+        }
+      }
+    })();
+    return backingUp.finally(() => { backingUp = undefined; });
+  };
+  registerDesktopDiagnostics(window, origin, { workspace, logPath, backup });
+  await openWorkbench(window, origin, token);
 }
 
 async function showFailure(error) {
@@ -87,13 +75,17 @@ else {
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", event => {
     quitting = true;
-    if (!worker || worker.exitCode !== null || worker.signalCode !== null || !worker.pid) return;
+    if (!worker) return;
     event.preventDefault();
     if (waitingForWorker) return;
     waitingForWorker = true;
-    const deadline = setTimeout(() => worker.kill("SIGKILL"), 10_000);
-    worker.once("exit", () => { clearTimeout(deadline); app.quit(); });
-    if (worker.connected) worker.disconnect();
+    const exit = async () => {
+      await worker?.stop();
+      worker = undefined;
+      setImmediate(() => app.quit());
+    };
+    if (backingUp) void backingUp.then(exit, exit);
+    else void exit();
   });
   app.whenReady().then(start).catch(showFailure);
 }

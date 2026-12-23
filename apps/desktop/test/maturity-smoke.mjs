@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
 import { startModelProvider } from "../../agent-cli/test/fixtures/model-provider.ts";
 import { verifyProductActions } from "./product-actions.mjs";
+import { verifyDesktopBackup } from "./backup-smoke.mjs";
 
 const executablePath = fileURLToPath(new URL(`../dist/Orbit-darwin-${process.arch}/Orbit.app/Contents/MacOS/Orbit`, import.meta.url));
 const profile = await mkdtemp(join(tmpdir(), "orbit-desktop-release-"));
@@ -117,6 +118,8 @@ try {
   await reopened.getByRole("list", { name: "最近对话" }).getByText("模型连接失败检查", { exact: true }).click();
   await reopened.getByText("本机模型验收完成", { exact: true }).waitFor();
   assert.equal(provider.requests.length, beforeReopen);
+  await verifyDesktopBackup({ app, page: reopened, profile, executablePath, env, modelReference: reference });
+  app = undefined;
   console.log("桌面验收通过。覆盖首次配置、模型测试、失败与取消恢复、单实例及后台崩溃提示。");
 } catch (error) {
   const log = await readFile(join(profile, "services.log"), "utf8").catch(() => "");

@@ -5,6 +5,8 @@ if (process.isMainFrame && location.protocol === "http:" && location.hostname ==
   contextBridge.exposeInMainWorld("orbitDesktopDiagnostics", {
     locations: () => ipcRenderer.invoke("orbit:diagnostics", "locations"),
     openWorkspace: () => ipcRenderer.invoke("orbit:diagnostics", "open-workspace"),
+    createBackup: () => ipcRenderer.invoke("orbit:diagnostics", "create-backup"),
+    verifyBackup: () => ipcRenderer.invoke("orbit:diagnostics", "verify-backup"),
     openLog: () => ipcRenderer.invoke("orbit:diagnostics", "open-log"),
   });
 }

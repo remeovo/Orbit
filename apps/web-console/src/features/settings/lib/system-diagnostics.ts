@@ -1,10 +1,18 @@
 import { ApiRequestError, requestJson } from "../../../api/client";
 
+/** 桌面备份操作的 UI 回执。 */
+export type DesktopBackupResult =
+  | { status: "complete"; path: string; appVersion: string; createdAt: string; fileCount: number }
+  | { status: "failed"; message: string }
+  | { status: "canceled" };
+
 /** 桌面宿主提供固定操作，普通 Web 工作台没有该接口。 */
 export type DesktopDiagnostics = {
   locations(): Promise<{ workspace: string; logPath: string }>;
   openWorkspace(): Promise<boolean>;
   openLog(): Promise<boolean>;
+  createBackup(): Promise<DesktopBackupResult>;
+  verifyBackup(): Promise<DesktopBackupResult>;
 };
 
 declare global {
