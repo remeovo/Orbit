@@ -57,7 +57,7 @@ flowchart LR
 
 ## 本机数据
 
-默认目录是 `~/Library/Application Support/Orbit Workbench/`。`workspace/` 存工作台数据库、对话、技能和模型连接，`services.log` 存后台日志。升级可替换 `.app`。桌面版使用单独的数据目录，首次启动会创建新的工作台数据。需要迁移旧工作台时，先停止源服务，再确认要迁移的配置、数据库和模型凭据文件。
+默认目录是 `~/Library/Application Support/Orbit Workbench/`。`workspace/` 存工作台数据库、对话、技能和模型连接，`services.log` 存最新后台日志，达到 5 MiB 后滚动到 `services.log.1`，保留上一份。旧版较大的日志会在首次轮换时完整归档一次。升级可替换 `.app`。桌面版使用单独的数据目录，首次启动会创建新的工作台数据。需要迁移旧工作台时，先停止源服务，再确认要迁移的配置、数据库和模型凭据文件。
 
 在「设置 → 系统」可以分别检查 BFF、Agent Runtime 与 SSE 状态，也可以查看并打开应用当前使用的数据目录和服务日志。应用以当前配置目录为准。
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,6 +48,8 @@ const env = {
 };
 let app;
 try {
+  const legacyLog = Buffer.alloc(5 * 1024 * 1024 + 1, "a");
+  await writeFile(join(profile, "services.log"), legacyLog);
   const started = performance.now();
   app = await electron.launch({ executablePath, args: [`--user-data-dir=${profile}`], env, timeout: 30_000 });
   const page = await app.firstWindow({ timeout: 30_000 });
@@ -57,6 +59,7 @@ try {
   const origin = new URL(page.url()).origin;
   assert.equal(new URL(page.url()).pathname, "/studio");
   assert.equal((await fetch(`${origin}/api/healthz`)).status, 403);
+  assert.ok((await readFile(join(profile, "services.log.1"))).equals(legacyLog), "旧日志应完整归档");
   const profileUsed = await app.evaluate(({ app: desktop }) => desktop.getPath("userData"));
   assert.equal(profileUsed, profile);
   await verifyDesktopDiagnostics(app, page, profile);
@@ -205,7 +208,7 @@ try {
   console.log("Orbit 桌面 smoke 通过。覆盖本机服务、系统诊断、工作台工具、流式回复、最小窗口保存与版本入口、文件导入导出、窗口位置与大小恢复、应用退出及历史恢复。");
 } catch (error) {
   const log = await readFile(join(profile, "services.log"), "utf8").catch(() => "");
-  if (log) console.error(log);
+  if (log) console.error(log.slice(-32_768));
   throw error;
 } finally {
   await app?.close();
