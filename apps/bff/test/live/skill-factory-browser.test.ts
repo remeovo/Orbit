@@ -51,6 +51,25 @@ it.skipIf(!enabled)("Chrome：创建、安装、试跑和重新导入本机 Skil
     await page.getByRole("button", { name: "Skills", exact: true }).click();
     await page.getByRole("button", { name: "新建 Skill", exact: true }).click();
     const create = page.getByRole("form", { name: "新建 Skill", exact: true });
+    const checkCreateLayout = async (columns: number) => {
+      const [id, name, version, description, body, reference, save, close] = await Promise.all([
+        create.getByLabel("技能 ID"), create.getByLabel("显示名称"), create.getByLabel("版本", { exact: true }),
+        create.getByLabel("何时使用"), create.getByLabel("Skill 说明"), create.getByLabel("参考文本（可选）"),
+        create.getByRole("button", { name: "保存到本机" }), create.getByRole("button", { name: "关闭" }),
+      ].map(async field => (await field.boundingBox())!));
+      expect(new Set([id.y, name.y, version.y]).size).toBe(columns === 3 ? 1 : 3);
+      expect(description.y).toBeGreaterThan(version.y);
+      expect(body.y).toBeGreaterThan(description.y);
+      expect(reference.y).toBeGreaterThan(body.y);
+      expect(save.y).toBeGreaterThan(reference.y);
+      expect([description.x, body.x, reference.x, save.x]).toEqual([id.x, id.x, id.x, id.x]);
+      expect([body.width, reference.width]).toEqual([description.width, description.width]);
+      expect(close.y).toBe(save.y);
+    };
+    await checkCreateLayout(3);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await checkCreateLayout(1);
+    await page.setViewportSize({ width: 1280, height: 820 });
     await create.getByLabel("技能 ID").fill("shipment-guide");
     await create.getByLabel("显示名称").fill("出货术语");
     await create.getByLabel("何时使用").fill("翻译销售文档时使用");
@@ -105,10 +124,18 @@ it.skipIf(!enabled)("Chrome：创建、安装、试跑和重新导入本机 Skil
     await drawer.getByRole("button", { name: "关闭技能详情", exact: true }).first().click();
     await page.getByRole("button", { name: "导入技能 ZIP", exact: true }).click();
     const form = page.getByRole("form", { name: "导入技能 ZIP", exact: true });
-    await form.getByLabel("选择技能 ZIP").setInputFiles({ name: "invalid.zip", mimeType: "application/zip", buffer: Buffer.from("invalid ZIP") });
+    await form.getByText("未选择文件", { exact: true }).waitFor();
+    const [fileChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      form.getByText("选择技能 ZIP", { exact: true }).click(),
+    ]);
+    await fileChooser.setFiles({ name: "invalid.zip", mimeType: "application/zip", buffer: Buffer.from("invalid ZIP") });
     await form.getByRole("alert").getByText(/无法读取技能 ZIP/).waitFor();
+    await form.getByText("invalid.zip", { exact: true }).waitFor();
     expect(await form.getByRole("button", { name: "保存到本机", exact: true }).isDisabled()).toBe(true);
     await form.getByLabel("选择技能 ZIP").setInputFiles({ name: download.suggestedFilename(), mimeType: "application/zip", buffer: zip });
+    await form.getByText(download.suggestedFilename(), { exact: true }).waitFor();
+    expect(await form.getByText("invalid.zip", { exact: true }).count()).toBe(0);
     await form.getByText("references/notes.txt", { exact: true }).click();
     await form.getByText("订单：order", { exact: true }).waitFor();
     await form.getByRole("button", { name: "保存到本机", exact: true }).click();

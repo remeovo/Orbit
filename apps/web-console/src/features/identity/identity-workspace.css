@@ -14,8 +14,9 @@
 .tenant-card { padding:24px; background:var(--surface, white); border:1px solid #dde1e8; border-radius:12px; margin-bottom:18px; }
 .tenant-card h1, .tenant-card h2 { margin:0 0 16px; }
 .tenant-card label { display:block; margin:14px 0; }
-.tenant-studio input, .tenant-studio textarea, .tenant-studio select { max-width:100%; min-width:0; box-sizing:border-box; background:var(--surface, white); color:inherit; border:1px solid #cbd2dc; border-radius:6px; padding:9px; font:inherit; }
-.tenant-card input, .tenant-card textarea { display:block; width:100%; box-sizing:border-box; margin-top:8px; }
+/* 隐藏的文件输入框须保留 sr-only 的尺寸，避免撑宽整页。 */
+.tenant-studio input:not(.sr-only), .tenant-studio textarea, .tenant-studio select { max-width:100%; min-width:0; box-sizing:border-box; background:var(--surface, white); color:inherit; border:1px solid #cbd2dc; border-radius:6px; padding:9px; font:inherit; }
+.tenant-card input:not(.sr-only), .tenant-card textarea { display:block; width:100%; box-sizing:border-box; margin-top:8px; }
 .tenant-actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
 .tenant-caption { color:#667383; font-size:13px; }
 .tenant-error { background:#fff0ee; border:1px solid #ebc5be; color:#822c23; border-radius:8px; padding:14px; margin-bottom:16px; }

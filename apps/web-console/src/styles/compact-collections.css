@@ -65,7 +65,7 @@
 .compact-console .skill-foot .sp { display: none; }
 .compact-console .skill-pop { display: block; position: static; grid-column: 1 / -1; background: var(--panel-bg-strong); border: 1px solid var(--border-subtle); border-radius: 4px; box-shadow: none; margin-top: 4px; padding: 18px; width: auto; }
 .compact-console .skill-empty { padding: 50px 20px; font-size: 12px; color: var(--text-muted); }
-.compact-console .hub-upload-panel { border-radius: 5px; background: var(--panel-bg-strong); }
+.compact-console :is(.hub-upload-panel, .skill-package-editor) { border-radius: 5px; background: var(--panel-bg-strong); }
 @media (max-width: 1200px) { .compact-console .collection-layout { grid-template-columns: minmax(0, 1fr); } .compact-console .collection-aside { display: none; } .compact-console .skill { grid-template-columns: minmax(200px, 1fr) auto; } .compact-console .skill-meta { grid-column: 1; } .compact-console .skill-foot { grid-column: 2; grid-row: 1 / 4; max-width: 260px; } .compact-console .skill-desc { grid-column: 1; grid-row: 3; } }
 @media (max-width: 760px) {
   .compact-console .compact-agent-table th, .compact-console .compact-agent-table td { padding-inline: 9px; }

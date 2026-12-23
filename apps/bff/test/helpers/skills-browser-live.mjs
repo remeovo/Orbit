@@ -32,6 +32,15 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
       await page.getByRole("button", { name: label, exact: true }).click();
       await page.getByRole("option", { name: option, exact: true }).click();
     };
+    const expectNoHorizontalScroll = async page => {
+      for (const scope of ["html", ".tenant-studio"]) {
+        const { clientWidth, scrollWidth, scrollLeft } = await page.locator(scope).evaluate(root => ({
+          clientWidth: root.clientWidth, scrollWidth: root.scrollWidth, scrollLeft: root.scrollLeft,
+        }));
+        expect(scrollWidth, scope).toBeLessThanOrEqual(clientWidth + 1);
+        expect(scrollLeft, scope).toBe(0);
+      }
+    };
     const enterSkills = async page => { await page.getByRole("navigation", { name: "组织工作台" }).getByRole("button", { name: "技能管理", exact: true }).click(); await page.getByRole("heading", { name: "技能管理", exact: true }).waitFor(); };
     alice = await login("alice"); await enterSkills(alice.page);
     const makePackage = (version, marker) => {
@@ -57,6 +66,7 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
       const editor = page.getByRole("form", { name: "导入技能 ZIP" });
       await editor.getByLabel("选择技能 ZIP").setInputFiles({ name: "browser-guide.zip", mimeType: "application/zip", buffer });
       await editor.getByText("Organization writing guide", { exact: true }).waitFor();
+      await editor.getByText("browser-guide.zip", { exact: true }).waitFor();
       await editor.getByText("references/notes.txt", { exact: true }).click();
       await editor.getByText("Use concise explanations.", { exact: true }).waitFor();
       const [response] = await Promise.all([
@@ -153,6 +163,7 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     const family = alice.page.getByRole("region", { name: "技能 browser-guide" });
     await family.getByRole("button", { name: /Browser guide.*3.0.0/ }).click();
     expect(await family.getByRole("button", { name: /Browser guide.*4.0.0/ }).count()).toBe(0);
+    await expectNoHorizontalScroll(alice.page);
     await alice.page.getByRole("button", { name: "派生新版本", exact: true }).click();
     const derive = alice.page.getByRole("form", { name: "派生新版本" });
     await derive.getByLabel("版本", { exact: true }).fill("3.0.0");
@@ -171,7 +182,10 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     expect(three.packageSha256).not.toBe(one.packageSha256);
     await alice.page.getByRole("heading", { name: "Browser guide 5.0.0", exact: true }).waitFor();
     await select(alice.page, "对比基准", "3.0.0 · 可用");
-    await alice.page.getByLabel("修改 · SKILL.md", { exact: true }).getByRole("heading", { name: "基准", exact: true }).waitFor();
+    const markdownDiff = alice.page.getByLabel("修改 · SKILL.md", { exact: true });
+    await markdownDiff.getByRole("heading", { name: "基准", exact: true }).waitFor();
+    await markdownDiff.evaluate(element => element.scrollIntoView({ block: "nearest", inline: "nearest" }));
+    await expectNoHorizontalScroll(alice.page);
     await enterSkills(bob.page);
     await bob.page.getByRole("button", { name: /Browser guide.*5.0.0/ }).click();
     await bob.page.getByRole("button", { name: "发布此版本" }).click();
@@ -225,10 +239,10 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     await alice.page.getByText(/Agent 草稿 0 个 · 历史发布版本 1 个/).waitFor();
     if (process.env.ORBIT_SKILL_BROWSER_SCREENSHOT) await alice.page.screenshot({ path: process.env.ORBIT_SKILL_BROWSER_SCREENSHOT.replace(/\.png$/, "-desktop.png"), fullPage: true });
     await alice.page.setViewportSize({ width: 390, height: 844 });
-    expect(await alice.page.locator(".tenant-studio").evaluate(root => root.scrollWidth <= root.clientWidth + 1)).toBe(true);
+    await expectNoHorizontalScroll(alice.page);
     if (process.env.ORBIT_SKILL_BROWSER_SCREENSHOT) await alice.page.screenshot({ path: process.env.ORBIT_SKILL_BROWSER_SCREENSHOT, fullPage: true });
     await alice.page.getByRole("region", { name: "技能详情" }).scrollIntoViewIfNeeded();
-    expect(await alice.page.locator(".tenant-studio").evaluate(root => root.scrollWidth <= root.clientWidth + 1)).toBe(true);
+    await expectNoHorizontalScroll(alice.page);
     if (process.env.ORBIT_SKILL_BROWSER_SCREENSHOT) await alice.page.screenshot({ path: process.env.ORBIT_SKILL_BROWSER_SCREENSHOT.replace(/\.png$/, "-detail.png"), fullPage: true });
     const other = await alice.context.newPage(); await other.goto(`${baseURL}/studio`);
     await other.getByRole("button", { name: "Agent 配置", exact: true }).click(); await other.getByRole("button", { name: /Browser fixed agent/ }).waitFor();

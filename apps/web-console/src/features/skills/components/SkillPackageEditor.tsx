@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../../components/beui/components/motion/button/base";
 import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
 import { getErrorMessage, UserInputError } from "../../../lib/errors/error-factory";
@@ -18,6 +18,8 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, so
   const [description, setDescription] = useState("");
   const [body, setBody] = useState("");
   const [reference, setReference] = useState("");
+  const [zipName, setZipName] = useState("");
+  const zipNameId = useId();
   const [imported, setImported] = useState<Awaited<ReturnType<typeof readSkillZip>>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -28,6 +30,7 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, so
   const hasMetadata = imported?.files.some(file => file.path === "skill.json");
   async function preview(file: File) {
     const request = ++generation.current;
+    setZipName(file.name);
     setBusy(true); setError(""); setImported(undefined);
     try {
       const pack = await (await import("../skill-zip")).readSkillZip(file);
@@ -88,13 +91,22 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, so
     } catch (cause) { if (request === generation.current) setError(getErrorMessage(cause)); }
     finally { submission.current = undefined; if (request === generation.current) setBusy(false); }
   }
-  return <form className="hub-upload-panel grid gap-3" aria-label={title} aria-busy={busy}
+  return <form className="skill-package-editor grid min-w-0 grid-cols-1 gap-3" aria-label={title} aria-busy={busy}
     onSubmit={event => { event.preventDefault(); void save(); }}>
     <h2>{title}</h2>
     {source ? <p>来源 {source.version.name} · {source.version.version}。保存后生成待发布的新版本。</p> : null}
-    {mode === "import" ? <label className="grid gap-1">选择技能 ZIP<input type="file" accept=".zip,application/zip" disabled={Boolean(submission.current)} onChange={event => {
-      const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void preview(file);
-    }} /></label> : null}
+    {mode === "import" ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <label className="relative cursor-pointer rounded-md border border-border px-3 py-2 text-sm font-medium focus-within:outline-2 focus-within:outline-offset-2 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
+        选择技能 ZIP
+        <input className="sr-only" type="file" accept=".zip,application/zip" aria-describedby={zipNameId} disabled={Boolean(submission.current)} onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          // 解析状态独立于文件输入，清空输入后仍可重新选择同一个 ZIP。
+          event.currentTarget.value = "";
+          if (file) void preview(file);
+        }} />
+      </label>
+      <span id={zipNameId} className="max-w-full min-w-0 break-all text-sm" aria-live="polite">{zipName || "未选择文件"}</span>
+    </div> : null}
     {mode !== "import" || imported ? <>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <label className="grid gap-1">技能 ID<input className="input" required maxLength={64} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={id}
@@ -113,7 +125,7 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, so
           <label className="grid gap-1">参考文本（可选）<textarea className="input" rows={3} value={reference} disabled={busy} onChange={event => setReference(event.target.value)} /></label></>}
     </> : null}
     {error ? <p role="alert" className="agent-field-error">{error}</p> : null}
-    <div className="ag-actions"><Button type="submit" variant="primary" size="sm" disabled={busy || (mode === "import" && !imported)}>{submitLabel}</Button>
+    <div className="ag-actions flex flex-wrap gap-2"><Button type="submit" variant="primary" size="sm" disabled={busy || (mode === "import" && !imported)}>{submitLabel}</Button>
       <Button type="button" variant="ghost" size="sm" onClick={onClose}>关闭</Button></div>
   </form>;
 }
