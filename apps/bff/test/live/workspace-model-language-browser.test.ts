@@ -63,9 +63,17 @@ it.skipIf(!browserEnabled)("Chromium：设置语言后以英文管理模型，�
     const editButton = page.getByRole("button", { name: `Edit model ${modelName}`, exact: true });
     await editButton.waitFor();
     expect(provider.requests).toHaveLength(0);
-    await page.getByRole("button", { name: "Test connection", exact: true }).click();
-    await page.getByRole("status").filter({ hasText: `${modelName} generated text` }).waitFor();
+    const testConnection = page.getByRole("button", { name: "Test connection", exact: true });
+    const modelError = page.locator(".model-connections-panel").getByRole("alert");
+    provider.state.statusCode = 401;
+    await testConnection.click();
+    await modelError.filter({ hasText: "Connection test failed. Check the API URL, model ID, credentials, and quota." }).waitFor();
     expect(provider.requests).toHaveLength(1);
+    provider.state.statusCode = 200;
+    await testConnection.click();
+    await page.getByRole("status").filter({ hasText: `${modelName} generated text` }).waitFor();
+    await modelError.waitFor({ state: "hidden" });
+    expect(provider.requests).toHaveLength(2);
     await page.reload();
     await editButton.click();
     expect(await page.locator("html").getAttribute("lang")).toBe("en-US");
@@ -86,7 +94,7 @@ it.skipIf(!browserEnabled)("Chromium：设置语言后以英文管理模型，�
     await edit.getByRole("button", { name: "Save changes", exact: true }).click();
     const editedButton = page.getByRole("button", { name: `Edit model ${editedName}`, exact: true });
     await editedButton.waitFor();
-    expect(provider.requests).toHaveLength(1);
+    expect(provider.requests).toHaveLength(2);
     await page.getByRole("button", { name: `Delete model ${editedName}`, exact: true }).click();
     await page.getByRole("group", { name: `Confirm deletion of ${editedName}` }).getByRole("button", { name: "Confirm deletion", exact: true }).click();
     await page.getByRole("button", { name: "Deleted connections (1)", exact: true }).click();

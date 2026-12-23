@@ -35,9 +35,16 @@ export function ModelConnectionsPanel({ onOpenAgent }: { onOpenAgent?: (id: stri
       const result = await testModelConnection(connection);
       setTestNotice({ name: connection.name, seconds: (result.durationMs / 1000).toFixed(2) });
     } catch (cause) {
-      setError(cause instanceof ApiRequestError && cause.status === 404
-        ? { key: "testUnavailable" }
-        : cause instanceof Error ? cause.message : { key: "testFailed" });
+      if (cause instanceof ApiRequestError) {
+        switch (cause.code) {
+          case "MODEL_CONNECTION_TEST_FAILED": setError({ key: "testProviderFailed" }); return;
+          case "MODEL_CONNECTION_TEST_TIMEOUT": setError({ key: "testTimeout" }); return;
+          case "MODEL_CONNECTION_CONFLICT": setError({ key: "testConflict" }); return;
+          case "MODEL_CONNECTION_BUSY": setError({ key: "testBusy" }); return;
+        }
+        if (cause.status === 404) { setError({ key: "testUnavailable" }); return; }
+      }
+      setError(cause instanceof Error ? cause.message : { key: "testFailed" });
     } finally {
       setTesting(null);
     }
