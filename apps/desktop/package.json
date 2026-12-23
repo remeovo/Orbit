@@ -7,8 +7,10 @@
   "files": ["src"],
   "scripts": {
     "package": "node scripts/package-mac.mjs",
+    "package:dmg": "node scripts/package-dmg.mjs",
     "test": "node --test test/*.test.mjs",
-    "test:app": "node test/app-smoke.mjs && node --experimental-strip-types test/maturity-smoke.mjs"
+    "test:app": "node test/app-smoke.mjs && node --experimental-strip-types test/maturity-smoke.mjs",
+    "test:dmg": "node test/dmg-smoke.mjs"
   },
   "dependencies": {
     "@orbit/service-auth": "workspace:*",
