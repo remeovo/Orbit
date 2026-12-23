@@ -77,13 +77,13 @@ export function TenantSkillsPage({ session, onSessionInvalid, onUse }: {
       throw reason;
     }
   };
-  const changed = (value?: OrganizationSkillVersion) => {
-    if (filters.status) { reload(); return; }
-    if (value) setItems(current => current.map(item => item.reference === value.reference ? value : item));
-    else void run(async signal => {
-      const latest = await skillApi(session, signal).get(selected);
-      if (!signal.aborted) setItems(current => current.map(item => item.reference === latest.reference ? latest : item));
-    });
+  const changed = (value: OrganizationSkillVersion) => {
+    setItems(current => current.map(item => item.reference === value.reference ? value : item));
+    if (filters.query || filters.status) reload();
+  };
+  const discarded = (reference: string) => {
+    setItems(current => current.filter(item => item.reference !== reference));
+    reload();
   };
   if (!canRead) return <main className="tenant-entry"><h1>尚无技能访问权限</h1><p>请由组织管理员分配技能角色。</p></main>;
   const value = items.find(item => item.reference === selected);
@@ -129,7 +129,7 @@ export function TenantSkillsPage({ session, onSessionInvalid, onUse }: {
           </>}
         </CardContent>
       </Card> : null}
-      {value ? <TenantSkillDetail key={value.reference} value={value} session={session} onSessionInvalid={onSessionInvalid} onChanged={changed} onUse={onUse} onDerive={value.scope === "organization" && session.permissions.includes("skill.edit") ? savePackage : undefined} />
+      {value ? <TenantSkillDetail key={value.reference} value={value} session={session} onSessionInvalid={onSessionInvalid} onChanged={changed} onDiscarded={discarded} onUse={onUse} onDerive={value.scope === "organization" && session.permissions.includes("skill.edit") ? savePackage : undefined} />
         : <Card size="compact"><CardHeader><CardTitle as="h2">选择一个技能版本</CardTitle><CardDescription>从技能目录打开版本，查看正文和发布状态。</CardDescription></CardHeader></Card>}
     </div>
   </main>;

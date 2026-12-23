@@ -25,7 +25,7 @@ describe("WorkflowDatabase", () => {
   it("启用 WAL 并创建显式迁移表、Workflow 运行表和 AgentVersion，但不创建审批产品表", async () => {
     const database = new WorkflowDatabase({ workflowDataRoot: await root() });
     try {
-      expect(database.health()).toMatchObject({ ok: true, journalMode: "wal", migrationVersion: 27 });
+      expect(database.health()).toMatchObject({ ok: true, journalMode: "wal", migrationVersion: 28 });
       const tables = database.database.prepare("select name from sqlite_master where type = 'table' order by name").all() as Array<{ name: string }>;
       expect(tables.map((item) => item.name)).toEqual(expect.arrayContaining([
         "schema_migrations",
@@ -74,7 +74,7 @@ describe("WorkflowDatabase", () => {
       const upgraded = new WorkflowDatabase({ workflowDataRoot });
       try {
         const db = upgraded.database;
-        expect(upgraded.health().migrationVersion).toBe(27);
+        expect(upgraded.health().migrationVersion).toBe(28);
         expect(new SqliteWorkflowsRepository(upgraded).getDraft(draft.id)?.name).toBe(draft.name);
         expect(db.pragma("foreign_key_check")).toEqual([]);
         if (branch === "agent-space") {
@@ -110,7 +110,7 @@ describe("WorkflowDatabase", () => {
 
     const database = new WorkflowDatabase({ workflowDataRoot, requireTenantContext: true });
     try {
-      expect(database.health().migrationVersion).toBe(27);
+      expect(database.health().migrationVersion).toBe(28);
       const write = database.database.prepare("insert into agent_space_workflows values (?,?,?,?)");
       expect(() => write.run(issuer, "alpha", "space", foreign.id)).toThrow(/FOREIGN KEY/);
       expect(() => write.run(issuer, "beta", "space", foreign.id)).toThrow(/FOREIGN KEY/);
@@ -153,7 +153,7 @@ describe("WorkflowDatabase", () => {
     try {
       legacy.exec(`drop table agent_space_workflow_data;
         alter table agent_space_files drop column workflow_run_id;
-        delete from schema_migrations where version=27;`);
+        delete from schema_migrations where version>=27;`);
       expect(legacy.prepare("select max(version) from schema_migrations").pluck().get()).toBe(26);
     } finally { legacy.close(); }
 
@@ -161,7 +161,7 @@ describe("WorkflowDatabase", () => {
     const restored = new WorkflowDatabase(options);
     try {
       const db = restored.database;
-      expect(restored.health().migrationVersion).toBe(27);
+      expect(restored.health().migrationVersion).toBe(28);
       expect(db.prepare("select tenant_id,space_id,version_id from agent_space_workflows").get())
         .toEqual({ tenant_id: actor.tenantId, space_id: "space", version_id: versionId });
       expect(db.prepare("select subject,role from agent_space_members").get()).toEqual({ subject: "runner", role: "runner" });
@@ -332,9 +332,9 @@ describe("WorkflowDatabase", () => {
     const upgraded = new WorkflowDatabase({ workflowDataRoot });
     try {
       const db = upgraded.database;
-      expect(upgraded.health().migrationVersion).toBe(27);
+      expect(upgraded.health().migrationVersion).toBe(28);
       expect(db.prepare("select version from schema_migrations where version >= 15 order by version").pluck().all())
-        .toEqual([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]);
+        .toEqual([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]);
       expect(db.prepare("select count(*) from workbench_sessions").pluck().get()).toBe(0);
       expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
       expect(db.prepare("select state,revision,package_json from organization_skill_versions where reference='skill-ref'").get())
@@ -389,7 +389,7 @@ describe("WorkflowDatabase", () => {
     } finally { legacy.close(); }
     const database = new WorkflowDatabase({ workflowDataRoot: dataRoot, requireTenantContext: true });
     try {
-      expect(database.health().migrationVersion).toBe(27);
+      expect(database.health().migrationVersion).toBe(28);
       for (const table of ["workflow_drafts", "workflow_versions", "workflow_templates", "agent_versions"]) {
         const row = database.database.prepare(`select issuer, tenant_id from ${table}`).get() as { issuer: string; tenant_id: string };
         expect(row).toEqual({ issuer: "", tenant_id: "" });

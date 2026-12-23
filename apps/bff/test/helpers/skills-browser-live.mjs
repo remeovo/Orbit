@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect } from "vitest";
 import { browserOrganizationContext } from "@orbit/runtime-contracts";
 import { writeSkillZip } from "../../../web-console/src/features/skills/skill-zip.ts";
+import { verifyOrganizationSkillDraftBrowser } from "./skill-drafts-browser-live.mjs";
 import { organizationSkillFixture } from "./organization-skills-live.ts";
 
 /** 真浏览器连接同一 BFF、Keycloak、OpenBao、Agent 与隔离供应商；不拦截业务请求。 */
@@ -129,6 +130,7 @@ export async function verifySkillManagementBrowser({ baseURL, identity, modelRef
     await createdDetail.getByText(/此版本单独绑定也会超过/).waitFor();
     expect(await createdDetail.getByRole("button", { name: "发布此版本", exact: true }).count()).toBe(0);
 
+    await verifyOrganizationSkillDraftBrowser({ baseURL, alice, enterSkills, upload, expectCenteredButton, expectNoHorizontalScroll });
     await alice.page.getByRole("button", { name: /Browser guide.*3.0.0/ }).click();
     const exportSkill = async (page, filename) => {
       const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "下载技能包 JSON", exact: true }).click()]);

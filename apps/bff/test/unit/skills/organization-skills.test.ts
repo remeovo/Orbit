@@ -11,8 +11,8 @@ import { OrganizationSkillsService } from "../../../src/skills/organization-skil
 
 const databases: WorkflowDatabase[] = [];
 afterEach(() => databases.splice(0).forEach((db) => db.onModuleDestroy()));
-const as = <T>(roles: string[], operation: () => T, tenant = "alpha", issuer = "https://id.example") => runWithOrganizationAuthorization(verifiedIdentityFromClaims({
-  iss: issuer, sub: "alice", organization: { org: { id: tenant } }, orbit_org_roles: { [tenant]: roles },
+const as = <T>(roles: string[], operation: () => T, tenant = "alpha", issuer = "https://id.example", sub = "alice") => runWithOrganizationAuthorization(verifiedIdentityFromClaims({
+  iss: issuer, sub, organization: { org: { id: tenant } }, orbit_org_roles: { [tenant]: roles },
 }), operation);
 function textPackage(version = "1.0.0", text = "Only explain the provided material.") {
   return { files: [
@@ -28,6 +28,63 @@ function fixture(scoped = true) {
   return { db, repository, service };
 }
 describe("组织说明型技能", () => {
+  it("组织成员更新同一草稿，旧编辑和发布需要重新读取，发布后固定绑定不漂移", () => {
+    const { service, db } = fixture();
+    const draft = as(["editor"], () => service.upload(textPackage()));
+    const pack = textPackage(draft.version, "Revised instructions.");
+    const update = { expectedRevision: draft.revision, package: pack };
+    const revised = as(["editor"], () => service.saveDraft(draft.reference, update), "alpha", "https://id.example", "bob");
+    expect(revised).toMatchObject({ reference: draft.reference, version: draft.version, revision: 1, published: false });
+    expect(revised.packageSha256).not.toBe(draft.packageSha256);
+    expect(db.database.prepare("select subject from organization_audit_events where resource_id=? and phase='succeeded'").get(draft.reference)).toEqual({ subject: "bob" });
+    expect(as(["viewer"], () => service.download(draft.reference)).files).toContainEqual(pack.files[0]);
+    for (const operation of [() => service.saveDraft(draft.reference, update), () => service.discardDraft(draft.reference, { expectedRevision: 0 })]) {
+      expect(() => as(["editor"], operation)).toThrowError(expect.objectContaining({ code: "SKILL_REVISION_CONFLICT" }));
+    }
+    expect(() => as(["publisher"], () => service.publish(draft.reference, { packageSha256: draft.packageSha256, expectedRevision: 0 }))).toThrowError(expect.objectContaining({ statusCode: 409 }));
+    const published = as(["publisher"], () => service.publish(revised.reference, { packageSha256: revised.packageSha256, expectedRevision: revised.revision }));
+    as(["admin"], () => {
+      const bindings = service.bind([draft.reference]);
+      expect(bindings[0]?.packageSha256).toBe(revised.packageSha256);
+      expect(() => service.saveDraft(draft.reference, { ...update, expectedRevision: published.revision })).toThrowError(expect.objectContaining({ code: "SKILL_STATE_CONFLICT" }));
+      expect(() => service.discardDraft(draft.reference, { expectedRevision: published.revision })).toThrowError(expect.objectContaining({ code: "SKILL_STATE_CONFLICT" }));
+      expect(() => db.database.prepare("update organization_skill_versions set name='changed', revision=revision+1 where reference=?").run(draft.reference)).toThrow();
+      expect(() => db.database.prepare("delete from organization_skill_versions where reference=?").run(draft.reference)).toThrow();
+      expect(service.instructions(bindings).join("\n")).toContain("Revised instructions.");
+    });
+  });
+  it("放弃草稿释放版本号，保留审计和旧引用隔离", () => {
+    const { service, db } = fixture();
+    const draft = as(["editor"], () => service.upload(textPackage()));
+    const discard = () => service.discardDraft(draft.reference, { expectedRevision: draft.revision });
+    const update = { expectedRevision: draft.revision, package: textPackage() };
+    for (const roles of [["viewer"], ["publisher"]]) {
+      expect(() => as(roles, discard)).toThrowError(expect.objectContaining({ code: "PERMISSION_DENIED" }));
+      expect(() => as(roles, () => service.saveDraft(draft.reference, update))).toThrowError(expect.objectContaining({ code: "PERMISSION_DENIED" }));
+    }
+    expect(() => as(["editor"], discard, "beta")).toThrowError(expect.objectContaining({ code: "SKILL_NOT_FOUND" }));
+    expect(() => as(["editor"], () => service.saveDraft(draft.reference, update), "beta")).toThrowError(expect.objectContaining({ code: "SKILL_NOT_FOUND" }));
+    as(["editor"], () => {
+      expect(() => service.saveDraft(draft.reference, { ...update, package: textPackage("2.0.0") })).toThrowError(expect.objectContaining({ code: "SKILL_DRAFT_IDENTITY_CONFLICT" }));
+      db.database.exec("create trigger fail_draft_audit before insert on organization_audit_events when new.phase='succeeded' begin select raise(abort,'audit unavailable'); end;");
+      expect(() => service.saveDraft(draft.reference, { ...update, package: textPackage(draft.version, "new text") })).toThrow();
+      expect(() => discard()).toThrow();
+      expect(service.get(draft.reference).packageSha256).toBe(draft.packageSha256);
+      db.database.exec("drop trigger fail_draft_audit");
+      db.database.prepare("insert into agent_profiles values(?,?,?,?,?,?,?)").run("https://id.example", "alpha", "legacy-agent", 0, JSON.stringify({ skills: [{ skillId: draft.reference }] }), 1, 1);
+      expect(() => discard()).toThrowError(expect.objectContaining({ code: "SKILL_REFERENCED" }));
+      db.database.prepare("delete from agent_profiles where id='legacy-agent'").run();
+      discard();
+      expect(() => service.download(draft.reference)).toThrowError(expect.objectContaining({ code: "SKILL_NOT_FOUND" }));
+      expect(() => discard()).toThrowError(expect.objectContaining({ code: "SKILL_NOT_FOUND" }));
+      const replacement = service.upload(textPackage());
+      expect(replacement.version).toBe(draft.version);
+      expect(replacement.reference).not.toBe(draft.reference);
+    });
+    expect(db.database.prepare("select resource_id, detail_json from organization_audit_events where phase='succeeded' and resource_id=?").all(draft.reference)).toEqual([
+      { resource_id: draft.reference, detail_json: JSON.stringify({ mutation: "skill.draft.discard" }) },
+    ]);
+  });
   it("上传/发布/使用权限分离，未发布不可绑定，跨组织与 issuer 不可读下载或绑定", () => {
     const { service } = fixture();
     const draft = as(["editor"], () => service.upload(textPackage()));

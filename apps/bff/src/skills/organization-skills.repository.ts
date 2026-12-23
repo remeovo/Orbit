@@ -5,6 +5,9 @@ import { formatOrganizationSkillInstruction, type OrganizationSkillDetails, type
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { OrganizationSkillError, validateOrganizationSkillPackage } from "./organization-skill-package.js";
 
+const maxStorageBytes = 8_388_608;
+const skillReference = /^(?:org|public)-skill:[a-f0-9-]{36}$/;
+
 type DirectoryQuery = Partial<Record<"scope" | "limit" | "cursor" | "query" | "skillId" | "status", unknown>>;
 const skillStatusConditions = {
   draft: "state='active' and published_at is null",
@@ -36,7 +39,7 @@ export class OrganizationSkillsRepository {
       || typeof query !== "string" || query.length > 80 || /[\u0000-\u001f\u007f]/.test(query)
       || typeof skillId !== "string" || skillId.length > 80 || skillId && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skillId)
       || typeof status !== "string" || status && !Object.hasOwn(skillStatusConditions, status)
-      || cursor.length > 60 || cursor && !/^(?:org|public)-skill:[a-f0-9-]{36}$/.test(cursor)) throw new OrganizationSkillError(400, "SKILL_PAGE_INVALID");
+      || cursor.length > 60 || cursor && !skillReference.test(cursor)) throw new OrganizationSkillError(400, "SKILL_PAGE_INVALID");
     const tenant = requireServiceTenant();
     const conditions = ["issuer=?", "tenant_id=?", "reference>?"];
     const parameters = [scope === "public" ? "" : tenant.issuer, scope === "public" ? "" : tenant.tenantId, cursor];
@@ -52,8 +55,11 @@ export class OrganizationSkillsRepository {
       .all(...parameters, limit + 1) as Row[];
     return { items: rows.slice(0, limit).map(summary), ...(rows.length > limit ? { nextCursor: rows[limit - 1]!.reference } : {}) };
   }
+  private assertReference(reference: string) {
+    if (!skillReference.test(reference)) throw new OrganizationSkillError(404, "SKILL_NOT_FOUND", "技能不存在。");
+  }
   private row(reference: string) {
-    if (!/^(?:org|public)-skill:[a-f0-9-]{36}$/.test(reference)) throw new OrganizationSkillError(404, "SKILL_NOT_FOUND", "技能不存在。");
+    this.assertReference(reference);
     const tenant = requireServiceTenant(); const publicSkill = reference.startsWith("public-");
     const row = this.storage.database.prepare(`select * from organization_skill_versions where issuer=? and tenant_id=? and reference=?
       ${publicSkill ? "and published_at is not null" : ""}`).get(publicSkill ? "" : tenant.issuer, publicSkill ? "" : tenant.tenantId, reference) as Row | undefined;
@@ -95,16 +101,68 @@ export class OrganizationSkillsRepository {
     const tenant = requireServiceTenant();
     return this.insert(input, tenant.issuer, tenant.tenantId, tenant.subject, false);
   }
-  publish(reference: string, hash: string) {
+  private requireCurrentDraft(reference: string, revision: number) {
     const current = this.get(reference);
-    if (current.state !== "active") throw new OrganizationSkillError(409, "SKILL_UNAVAILABLE_FOR_USE", "技能已停用或撤回。");
     if (current.scope !== "organization") throw new OrganizationSkillError(403, "SKILL_PLATFORM_ONLY", "公共技能仅由平台维护。");
-    if (current.packageSha256 !== hash) throw new OrganizationSkillError(409, "SKILL_HASH_CONFLICT");
-    if (current.published) return current;
+    if (current.revision !== revision) throw new OrganizationSkillError(409, "SKILL_REVISION_CONFLICT", "技能草稿已更新，请刷新详情后再试。");
+    if (current.published || current.state !== "active") throw new OrganizationSkillError(409, "SKILL_STATE_CONFLICT", "只有未发布且可用的草稿可以编辑或放弃。");
+    return current;
+  }
+  /** 用单条条件写入同时校验组织、身份、修订和额度，避免读取后再覆盖。 */
+  saveDraft(reference: string, revision: number, input: unknown) {
+    this.assertReference(reference);
     const { issuer, tenantId } = requireServiceTenant();
-    this.storage.database.prepare("update organization_skill_versions set published_at=coalesce(published_at,?),revision=revision+1 where issuer=? and tenant_id=? and reference=?")
-      .run(Date.now(), issuer, tenantId, reference);
-    return this.get(reference);
+    const { manifest, hash, canonical, bytes } = validateOrganizationSkillPackage(input);
+    return this.storage.database.transaction(() => {
+      const updated = this.storage.database.prepare(`update organization_skill_versions as draft
+        set name=?,package_sha256=?,package_json=?,bytes=?,revision=revision+1
+        where issuer=? and tenant_id=? and reference=? and state='active' and published_at is null
+          and revision=? and skill_id=? and version=? and package_sha256<>?
+          and (select sum(bytes) from organization_skill_versions where issuer=draft.issuer and tenant_id=draft.tenant_id)-draft.bytes+?<=?
+        returning *`).get(manifest.name, hash, canonical, bytes, issuer, tenantId, reference, revision, manifest.id, manifest.version, hash, bytes, maxStorageBytes) as Row | undefined;
+      if (updated) return summary(updated);
+      const current = this.requireCurrentDraft(reference, revision);
+      if (current.skillId !== manifest.id || current.version !== manifest.version) throw new OrganizationSkillError(409, "SKILL_DRAFT_IDENTITY_CONFLICT", "草稿的技能 ID 和版本号不可修改。");
+      if (current.packageSha256 === hash) return current;
+      throw new OrganizationSkillError(429, "SKILL_STORAGE_LIMIT", "组织技能正文已达到存储上限。");
+    }).immediate();
+  }
+  /** 只删除匹配修订的组织草稿，数据库同时检查 Agent 引用。 */
+  discardDraft(reference: string, revision: number) {
+    this.assertReference(reference);
+    const { issuer, tenantId } = requireServiceTenant();
+    return this.storage.database.transaction(() => {
+      try {
+        const result = this.storage.database.prepare(`delete from organization_skill_versions
+          where issuer=? and tenant_id=? and reference=? and state='active' and published_at is null and revision=?`)
+          .run(issuer, tenantId, reference, revision);
+        if (result.changes) return { reference };
+      } catch (error) {
+        if (error instanceof Error && error.message === "skill draft is referenced") {
+          throw new OrganizationSkillError(409, "SKILL_REFERENCED", "技能仍被 Agent 引用，不能放弃。");
+        }
+        throw error;
+      }
+      this.requireCurrentDraft(reference, revision);
+      throw new OrganizationSkillError(409, "SKILL_STATE_CONFLICT");
+    }).immediate();
+  }
+  publish(reference: string, hash: string, revision?: number) {
+    this.assertReference(reference);
+    const { issuer, tenantId } = requireServiceTenant();
+    return this.storage.database.transaction(() => {
+      const updated = this.storage.database.prepare(`update organization_skill_versions set published_at=max(?,created_at),revision=revision+1
+        where issuer=? and tenant_id=? and reference=? and state='active' and published_at is null
+          and package_sha256=? and (? is null or revision=?) returning *`)
+        .get(Date.now(), issuer, tenantId, reference, hash, revision ?? null, revision ?? null) as Row | undefined;
+      if (updated) return summary(updated);
+      const current = this.get(reference);
+      if (current.state !== "active") throw new OrganizationSkillError(409, "SKILL_UNAVAILABLE_FOR_USE", "技能已停用或撤回。");
+      if (current.scope !== "organization") throw new OrganizationSkillError(403, "SKILL_PLATFORM_ONLY", "公共技能仅由平台维护。");
+      if (current.packageSha256 !== hash) throw new OrganizationSkillError(409, "SKILL_HASH_CONFLICT");
+      if (current.published) return current;
+      throw new OrganizationSkillError(409, "SKILL_REVISION_CONFLICT", "技能草稿已更新，请刷新详情后再发布。");
+    }).immediate();
   }
   /** 平台维护 CLI 专用，无 HTTP 调用路径；租户管理员及受信租户回调均不得调用。 */
   importPublic(input: unknown) {
@@ -121,7 +179,7 @@ export class OrganizationSkillsRepository {
         return summary(existing);
       }
       const count = this.storage.database.prepare("select coalesce(sum(state<>'reclaimed'),0) as count,count(*) as identities,coalesce(sum(bytes),0) as bytes from organization_skill_versions where issuer=? and tenant_id=?").get(issuer, tenantId) as { count: number; identities: number; bytes: number };
-      if (count.count >= 1000 || count.identities >= 10_000 || count.bytes + validated.bytes > 8_388_608) throw new OrganizationSkillError(429, "SKILL_STORAGE_LIMIT");
+      if (count.count >= 1000 || count.identities >= 10_000 || count.bytes + validated.bytes > maxStorageBytes) throw new OrganizationSkillError(429, "SKILL_STORAGE_LIMIT");
       const reference = `${issuer ? "org" : "public"}-skill:${randomUUID()}`; const now = Date.now();
       this.storage.database.prepare(`insert into organization_skill_versions
         (issuer,tenant_id,reference,skill_id,version,name,package_sha256,package_json,bytes,created_by,created_at,published_at)

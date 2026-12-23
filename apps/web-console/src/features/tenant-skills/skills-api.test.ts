@@ -19,6 +19,21 @@ describe("组织技能管理请求边界", () => {
     expect(JSON.parse(init.body)).toEqual({ expectedRevision: 7 });
     controller.abort(); expect(init.signal.aborted).toBe(true);
   });
+  it("草稿编辑、放弃与发布都提交打开时的修订", async () => {
+    const fetcher = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ ok: true, data: {} }))));
+    vi.stubGlobal("fetch", fetcher);
+    const api = skillApi(session, new AbortController().signal);
+    const value = { reference: "org-skill:abc", revision: 7, packageSha256: "a".repeat(64) } as OrganizationSkillVersion;
+    const pack = { files: [{ path: "SKILL.md", content: "revised" }] };
+    await api.saveDraft(value, pack);
+    await api.discardDraft(value);
+    await api.publish(value);
+    expect(fetcher.mock.calls.map(([path, init]) => [init.method, path, JSON.parse(init.body)])).toEqual([
+      ["PUT", "/api/organization-skills/org-skill%3Aabc/draft", { expectedRevision: 7, package: pack }],
+      ["DELETE", "/api/organization-skills/org-skill%3Aabc/draft", { expectedRevision: 7 }],
+      ["POST", "/api/organization-skills/org-skill%3Aabc/publish", { expectedRevision: 7, packageSha256: value.packageSha256 }],
+    ]);
+  });
   it("模型目录第一页不传空游标，后续页才传有效游标", async () => {
     const fetcher = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ ok: true, data: { connections: [] } }))));
     vi.stubGlobal("fetch", fetcher);
