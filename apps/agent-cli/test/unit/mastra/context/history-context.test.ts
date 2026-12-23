@@ -1,7 +1,7 @@
 import type { AgentBuilderMessage } from "@orbit/runtime-contracts";
 import { expect, it, vi } from "vitest";
 import { builderTokens, prepareHistoryContext } from "../../../../src/mastra/context/history-context.js";
-import { BuilderSummaryReferenceError } from "../../../../src/mastra/builder/builder-runtime-error.js";
+import { BuilderSummaryFormatError, BuilderSummaryReferenceError } from "../../../../src/mastra/builder/builder-runtime-error.js";
 
 const history = Array.from({ length: 12 }, (_, index): AgentBuilderMessage => ({
   id: `message-${index}`,
@@ -75,6 +75,22 @@ it("归纳是必需的时只重试一次来源错误，并用验证后的原文�
   const alwaysInvalid = vi.fn().mockRejectedValue(bad);
   await expect(prepareHistoryContext(contextInput, alwaysInvalid, new AbortController().signal)).rejects.toBe(bad);
   expect(alwaysInvalid).toHaveBeenCalledTimes(2);
+});
+
+it("归纳 JSON 无效时用同批原文限次重试，只有有效摘要推进覆盖位置", async () => {
+  const rounds = history.map((message, index) => index < 2 ? { ...message, content: message.content + "核对".repeat(100) } : message);
+  const rawTokens = builderTokens(input.compose(rounds)) + input.toolTokens;
+  const contextWindow = rawTokens + input.outputReserveTokens + input.toolReserveTokens - 30;
+  const malformed = new BuilderSummaryFormatError();
+  const summary = { summary: "已确认该导入流程", confirmedConstraints: [], openQuestions: [] };
+  const summarize = vi.fn().mockRejectedValueOnce(malformed).mockResolvedValueOnce(summary);
+  const result = await prepareHistoryContext({ ...input, history: rounds, contextWindow }, summarize, new AbortController().signal);
+  expect(summarize.mock.calls[0]?.[1]).toEqual(summarize.mock.calls[1]?.[1]);
+  expect(summarize.mock.calls[1]?.[3]).toMatchObject({ retryTruncated: true });
+  expect(result.memory).toMatchObject({ ...summary, revision: 1 });
+  const invalid = vi.fn().mockRejectedValue(malformed);
+  await expect(prepareHistoryContext({ ...input, history: rounds, contextWindow }, invalid, new AbortController().signal)).rejects.toBe(malformed);
+  expect(invalid).toHaveBeenCalledTimes(2);
 });
 
 it("首份摘要比原文短但仍超出可用窗口时，用同批完整原文生成更短的摘要", async () => {

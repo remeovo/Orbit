@@ -107,3 +107,38 @@ it("主助手取消实际活动流程，传播到 Mastra 并保留原草稿和�
     expect(qa.workflows.getDraft(draft.id)).toEqual(draft); expect(qa.versions.list()).toHaveLength(2);
   } finally { await qa.close(); }
 }, 15000);
+
+it("导入草稿仅绑定当前会话已试跑的精确版本，保留节点配置、连线和最新修订", async () => {
+  const qa = await createWorkbenchProduct();
+  try {
+    const source = builderWorkflowFixture("qa").draft;
+    const agent = await qa.agents.createAgent({ name: "替换译者", systemPrompt: "翻译出货通知", configuration: { modelId: "qa" } });
+    const version = await qa.versions.publish(agent.id, {});
+    const uploaded = { ...source, nodes: source.nodes.map(node => node.kind === "builtin" && node.type === "agent"
+      ? { ...node, config: { ...node.config, agentVersionId: "missing", outputSchema: version.outputSchema } } : node) };
+    const attachment = await qa.attachments.upload(qa.session.id, { kind: "workflow", name: "import.json", package: uploaded });
+    const scope = qa.begin("导入并试跑替换译者");
+    const imported = await qa.call(scope.token, "import_workflow_attachment", { attachmentId: attachment.id });
+    const workflowId = imported.resources[0]!.id;
+    const test = await qa.call(scope.token, "test_agent", { agentId: agent.id, revision: agent.revision, inputs: { text: "Orbit shipped 120 items." } });
+    const runId = test.resources[0]!.id;
+    await vi.waitFor(async () => expect((await qa.runs.get(runId)).status).toBe("succeeded"));
+    const args = { workflowId, revision: 0, nodeId: "translate", versionId: version.id, runId };
+    const call = (override: Partial<typeof args> = {}) => qa.call(scope.token, "bind_workflow_draft_agent", { ...args, ...override });
+    expect(await call({ runId: "unrelated" })).toMatchObject({ status: "failed", error: { code: "WORKBENCH_FORBIDDEN" } });
+    expect(await call({ nodeId: "start" })).toMatchObject({ status: "failed", error: { code: "WORKBENCH_NOT_FOUND" } });
+    await qa.agents.updateAgent(agent.id, { revision: agent.revision, systemPrompt: "已改变职责" });
+    const untested = await qa.versions.publish(agent.id, {});
+    expect(await call({ versionId: untested.id })).toMatchObject({ status: "failed", error: { code: "WORKBENCH_DESIGN_PENDING" } });
+    const draft = qa.workflows.getDraft(workflowId);
+    const manual = qa.workflows.saveDraft(workflowId, { expectedRevision: draft.revision, draft: { ...draft, summary: "人工变更" } });
+    expect(await call()).toMatchObject({ status: "failed", error: { code: "WORKBENCH_CONFLICT" } });
+    expect(qa.workflows.getDraft(workflowId)).toEqual(manual);
+    expect(await call({ revision: manual.revision })).toMatchObject({ status: "succeeded", resources: [{ id: workflowId, revision: 2 }] });
+    const saved = qa.workflows.getDraft(workflowId);
+    expect(saved.nodes).toEqual(manual.nodes.map(node => node.id === "translate" && node.kind === "builtin" && node.type === "agent"
+      ? { ...node, config: { ...node.config, agentProfileId: agent.id, agentVersionId: version.id } } : node));
+    expect(saved).toMatchObject({ summary: manual.summary, edges: manual.edges });
+    expect(await call({ revision: saved.revision })).toMatchObject({ status: "succeeded", resources: [{ id: workflowId, revision: 2 }] });
+  } finally { await qa.close(); }
+}, 15_000);

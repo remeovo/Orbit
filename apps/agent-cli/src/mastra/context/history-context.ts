@@ -1,7 +1,7 @@
 import { BUILDER_RUN_LIMITS, parseBuilderMemory, type AgentBuilderMessage, type BuilderDesignMemory, type BuilderContextSnapshot, type AgentInputMessage } from "@orbit/runtime-contracts";
 import { summarySources } from "./summary-sources.js";
 import { estimateTokenCount } from "tokenx";
-import { BuilderRuntimeError, BuilderSummaryReferenceError, BuilderSummaryTruncatedError } from "../builder/builder-runtime-error.js";
+import { BuilderRuntimeError, BuilderSummaryFormatError, BuilderSummaryReferenceError, BuilderSummaryTruncatedError } from "../builder/builder-runtime-error.js";
 
 /** 使用 tokenx 与20%余量估算，不能作为供应商精确计费。 */
 export function builderTokens(value: unknown) {
@@ -69,17 +69,17 @@ export async function prepareHistoryContext(input: {
       compact = await summarize(memory, batch, signal, summaryOptions);
     } catch (error) {
       signal.throwIfAborted();
-      if (error instanceof BuilderSummaryTruncatedError) {
+      if (!(error instanceof BuilderSummaryTruncatedError || error instanceof BuilderSummaryFormatError || error instanceof BuilderSummaryReferenceError)) throw error;
+      // 完整原文能装入窗口时，不采用无法校验的摘要。
+      if (cost([...batchRounds, ...pending, ...selected].flat()) <= inputBudgetTokens) {
+        selected.unshift(...batchRounds, ...pending.splice(0));
+        break;
+      }
+      if (error instanceof BuilderSummaryTruncatedError || error instanceof BuilderSummaryFormatError) {
         if (summaryOptions?.retryTruncated || summaryCalls >= BUILDER_RUN_LIMITS.maxSummaryCalls) throw error;
         summaryOptions = { ...summaryOptions, retryTruncated: true };
         pending.unshift(...batchRounds);
         continue;
-      }
-      if (!(error instanceof BuilderSummaryReferenceError)) throw error;
-      // 未验证的候选不进入记忆。完整原文可用时直接继续，否则只重试同一批一次。
-      if (cost([...batchRounds, ...pending, ...selected].flat()) <= inputBudgetTokens) {
-        selected.unshift(...batchRounds, ...pending.splice(0));
-        break;
       }
       if (retriedInvalidReference || summaryCalls >= BUILDER_RUN_LIMITS.maxSummaryCalls) throw error;
       retriedInvalidReference = true;

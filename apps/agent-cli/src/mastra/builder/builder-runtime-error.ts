@@ -14,3 +14,8 @@ export class BuilderSummaryReferenceError extends BuilderRuntimeError {
 export class BuilderSummaryTruncatedError extends BuilderRuntimeError {
   constructor() { super("BUILDER_CONTEXT_FAILED", "设计记忆归纳失败或被截断，原始历史仍保留。"); }
 }
+
+/** 摘要不符合 JSON 约定，无法持久化。 */
+export class BuilderSummaryFormatError extends BuilderRuntimeError {
+  constructor() { super("BUILDER_CONTEXT_FAILED", "设计记忆不是有效 JSON，原始历史仍保留。"); }
+}

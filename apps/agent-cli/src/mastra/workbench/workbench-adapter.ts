@@ -56,8 +56,9 @@ export class MastraWorkbenchAdapter {
           const retryNote = retries && Number.isSafeInteger(retries) && retries > 0 && retries <= WORKBENCH_TOOL_MAX_RETRIES ? `（已重试 ${retries} 次）` : "";
           failedReads.set(tool, `${retryNote}。${message}`);
         }
-        if (receipt.status === "failed" && (tool === "run_workflow" && receipt.error?.code === "WORKBENCH_WORKFLOW_INPUT_INVALID"
-          || tool === "save_workflow_design" && receipt.error?.code === "WORKBENCH_DESIGN_PENDING")) {
+        if (receipt.status === "failed" && receipt.error && (tool === "run_workflow" && receipt.error.code === "WORKBENCH_WORKFLOW_INPUT_INVALID"
+          || tool === "save_workflow_design" && receipt.error.code === "WORKBENCH_DESIGN_PENDING"
+          || tool === "bind_workflow_draft_agent" && ["WORKBENCH_DESIGN_PENDING", "WORKBENCH_WORKFLOW_INPUT_INVALID", "WORKBENCH_CONFLICT"].includes(receipt.error.code))) {
           const message = String(redactMastraBoundaryValue(receipt.error.message, secrets)).slice(0, 380);
           workflowActionError = new WorkbenchRuntimeError(receipt.error.code, message);
         }
@@ -110,7 +111,7 @@ export class MastraWorkbenchAdapter {
           if (next.messages !== messages) return { messages: next.messages };
         } catch (error) { budgetError = error instanceof Error ? error : new Error("预算无效"); abort(budgetError.message); }
       } } satisfies Processor);
-      const context = await prepareWorkbenchContext(input, { contextWindow, outputReserveTokens: outputTokens, toolTokens: toolCost + imageTokens, imageCount: images.length }, (previous, messages, signal, summaryOptions) => summarizeBuilderHistory({ resolver, modelId: input.modelId, sessionId: input.sessionId, previous, messages, signal, ...summaryOptions, secrets, processors: [guard("summary")], onUsage: usage => run.complete("summary", usage) }), signal);
+      const context = await prepareWorkbenchContext(input, { contextWindow, outputReserveTokens: outputTokens, toolTokens: toolCost + imageTokens, imageCount: images.length }, (previous, messages, signal, summaryOptions) => summarizeBuilderHistory({ resolver, modelId: input.modelId, sessionId: input.sessionId, previous, messages, signal, ...summaryOptions, compactWorkbench: true, secrets, processors: [guard("summary")], onUsage: usage => run.complete("summary", usage) }), signal);
       const command: AgentExecutionContext = { agentId: `orbit-workbench-${input.turnId}`, agentVersion: "1.0.0", modelId: input.modelId,
         sessionId: input.sessionId, resourceId: `workbench:${input.sessionId}`, threadId: `workbench:${input.sessionId}:${input.turnId}`,
         skillBindings: [], requestContext: { ownerId: "local-workbench" }, policy: { allowedToolIds: Object.keys(tools), allowedSkillIds: [] }, memory: false,

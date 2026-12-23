@@ -115,7 +115,12 @@ it("原生配置委派的无效目标参数在启动专业任务之前被拒绝"
 it("Workflow 设计使用原生委派并沿用现有任务和产品操作回执", async () => {
   const taskId = "workflow-task";
   const goal = "保留固定角色，只修改汇总字段";
-  const provider = await startModelProvider({ tool: { name: "agent-workflow-designer", input: { prompt: JSON.stringify({ goal, taskId }) } }, text: () => "已更新汇总字段。" });
+  const provider = await startModelProvider({ selectTool: body => {
+    const names = body.tools?.map((tool: { function: { name: string } }) => tool.function.name) ?? [];
+    return names.includes("agent-workflow-designer")
+      ? { name: "agent-workflow-designer", input: { prompt: JSON.stringify({ goal, taskId }) } }
+      : { name: "list_models", input: {} };
+  }, text: () => "已更新汇总字段。" });
   const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }) });
   const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
     const { operationId, tool } = JSON.parse(String(init?.body));
@@ -135,6 +140,10 @@ it("Workflow 设计使用原生委派并沿用现有任务和产品操作回执"
     expect(tools).toEqual(expect.arrayContaining(["agent-builder", "agent-workflow-designer"]));
     expect(tools).not.toContain("design_workflow");
     expect(JSON.stringify(provider.requests.at(-1)?.body.messages)).toContain("canSaveDraft");
+    const lastRequest = provider.requests.length;
+    await adapter.turn({ ...input, toolIds: ["list_models"] }, () => {}, new AbortController().signal);
+    expect(provider.requests[lastRequest]?.body.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(["list_models"]);
+    expect(JSON.parse(String(fetchImpl.mock.calls.at(-1)?.[1]?.body))).toMatchObject({ tool: "list_models" });
   } finally { await mastra.shutdown(); await provider.close(); }
 });
 

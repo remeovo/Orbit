@@ -27,8 +27,8 @@ export async function createWorkbenchProduct() {
   const qa = await createBuilderProductRuntime();
   const repository = new WorkbenchRepository(qa.database), state = new WorkbenchStateService(repository), grants = new WorkbenchGrants("workbench-product-service-token-0123456789");
   const runner = new WorkbenchDesignRunner(qa.builder, state), tasks = new WorkbenchTaskTools(qa.builder, state, qa.agents, runner);
-  const workflowTools = new WorkbenchWorkflowTools(qa.builder, qa.workflow, state, runner, qa.workflows, qa.runs, qa.versions);
-  const attachments = new WorkbenchAttachments(qa.store, state, new SkillValidatorService());
+  const attachments = new WorkbenchAttachments(qa.store, state, new SkillValidatorService(), qa.workflows);
+  const workflowTools = new WorkbenchWorkflowTools(qa.builder, qa.workflow, state, runner, qa.workflows, qa.runs, qa.versions, attachments, qa.workbench);
   const skillTools = new WorkbenchSkillTools(qa.skills, attachments, qa.agents, state);
   const models = new WorkbenchModelTools(qa.proxy), tools = new WorkbenchAgentTools(qa.agents, qa.versions, qa.workbench, qa.runs, models);
   const access = new AgentSpaceAccess(qa.database);

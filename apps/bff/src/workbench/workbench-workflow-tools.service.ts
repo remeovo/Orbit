@@ -1,9 +1,10 @@
-import { createContentHash } from "@orbit/workflow-core";
+import { createContentHash, stableSerialize } from "@orbit/workflow-core";
 import { Inject, Injectable } from "@nestjs/common";
 import { parseBuilderWorkflowDesign, previewBuilderWorkflowDesign, type AgentBuilderSession, type WorkbenchResource, type WorkbenchTask, type WorkbenchToolCall } from "@orbit/runtime-contracts";
 import { AgentBuilderService, AgentBuilderError } from "../agent-builder/agent-builder.service.js";
 import { BuilderWorkflowService } from "../agent-builder/builder-workflow.service.js";
-import { AgentVersionService } from "../agents/agent-version.service.js";
+import { AgentVersionNotFoundError, AgentVersionService } from "../agents/agent-version.service.js";
+import { AgentWorkbenchService } from "../agents/agent-workbench.service.js";
 import { WorkflowsService } from "../workflows/workflows.service.js";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
 import { WorkflowRunsService } from "../workflow-runs/workflow-runs.service.js";
@@ -23,7 +24,8 @@ export class WorkbenchWorkflowTools {
     @Inject(WorkflowsService) private readonly workflows: WorkflowsService,
     @Inject(WorkflowRunsService) private readonly runs: WorkflowRunsService,
     @Inject(AgentVersionService) private readonly versions: AgentVersionService,
-    @Inject(WorkbenchAttachments) private readonly attachments: WorkbenchAttachments) {}
+    @Inject(WorkbenchAttachments) private readonly attachments: WorkbenchAttachments,
+    @Inject(AgentWorkbenchService) private readonly agentTests: AgentWorkbenchService) {}
   async execute(call: WorkbenchToolCall, reservedId: string, scope: WorkbenchGrant) {
     const args = call.arguments, sessionId = scope.sessionId, turnId = scope.turnId;
     const empty: WorkbenchResource[] = [];
@@ -49,6 +51,7 @@ export class WorkbenchWorkflowTools {
       const query = String(args.search ?? "").toLowerCase(), rows = this.workflows.listDrafts().filter(draft => `${draft.name} ${draft.summary}`.toLowerCase().includes(query));
       return { data: { workflows: rows.slice(0, 20).map(({ id, revision, name, summary }) => ({ id, revision, name, summary })), total: rows.length }, resources: empty };
     }
+    if (call.tool === "bind_workflow_draft_agent") return this.bindDraftAgent(call.arguments, linked, scope.controller.signal);
     if (call.tool === "update_workflow_draft") {
       const id = String(args.workflowId);
       if (!linked.some(resource => resource.type === "workflow" && resource.id === id)) throw new WorkbenchError("WORKBENCH_FORBIDDEN", "工作流草稿不属于当前会话。", 403);
@@ -144,6 +147,39 @@ export class WorkbenchWorkflowTools {
       if (error instanceof AgentBuilderError) throw new WorkbenchError(error.code === "BUILDER_CONFLICT" ? "WORKBENCH_CONFLICT" : "WORKBENCH_DESIGN_FAILED", error.message, error.status);
       throw error;
     } finally { scope.activeDesign = false; }
+  }
+  private async bindDraftAgent(args: WorkbenchToolCall["arguments"], linked: WorkbenchResource[], signal: AbortSignal) {
+    const workflowId = String(args.workflowId), runId = String(args.runId), versionId = String(args.versionId);
+    if (!linked.some(resource => resource.type === "workflow" && resource.id === workflowId)
+      || !linked.some(resource => resource.type === "run" && resource.id === runId)) {
+      throw new WorkbenchError("WORKBENCH_FORBIDDEN", "需要当前会话关联的草稿与独立试跑。", 403);
+    }
+    const draft = this.workflows.getDraft(workflowId);
+    if (draft.revision !== args.revision) throw new WorkbenchError("WORKBENCH_CONFLICT", "草稿已有更新，请读取最新修订。", 409);
+    const node = draft.nodes.find(item => item.id === args.nodeId);
+    if (node?.kind !== "builtin" || node.type !== "agent") throw new WorkbenchError("WORKBENCH_NOT_FOUND", "主流程中找不到指定的 Agent 节点。", 404);
+    let version;
+    try { version = this.versions.get(versionId); }
+    catch (error) {
+      if (error instanceof AgentVersionNotFoundError) throw new WorkbenchError("WORKBENCH_NOT_FOUND", "指定的 Agent 发布版本不存在。", 404);
+      throw error;
+    }
+    const run = await this.runs.get(runId);
+    const test = this.agentTests.history(version.agentProfileId).find(item => item.run.id === runId);
+    if (run.status !== "succeeded" || test?.configuration.contentHash !== version.contentHash) {
+      throw new WorkbenchError("WORKBENCH_DESIGN_PENDING", "独立试跑须成功，且试跑配置必须与指定发布版本一致。");
+    }
+    // 保留已导入图的下游映射，输出契约变化须在画布核对。
+    if (stableSerialize(node.config.outputSchema) !== stableSerialize(version.outputSchema)) {
+      throw new WorkbenchError("WORKBENCH_WORKFLOW_INPUT_INVALID", "发布版本的输出契约与原节点不同，请在画布核对输出和下游映射。");
+    }
+    signal.throwIfAborted();
+    if (this.workflows.getDraft(workflowId).revision !== draft.revision) throw new WorkbenchError("WORKBENCH_CONFLICT", "核对试跑期间草稿已有更新，请读取最新修订。", 409);
+    const saved = node.config.agentVersionId === version.id && node.config.agentProfileId === version.agentProfileId ? draft
+      : this.workflows.saveDraft(workflowId, { expectedRevision: draft.revision, draft: { ...draft, nodes: draft.nodes.map(item => item === node
+        ? { ...node, config: { ...node.config, agentVersionId: version.id, agentProfileId: version.agentProfileId } } : item) } });
+    return { data: { workflowId, revision: saved.revision, nodeId: node.id, versionId, runId },
+      resources: [{ type: "workflow", id: workflowId, revision: saved.revision }] as WorkbenchResource[] };
   }
   private checkCanvas(task: WorkbenchTask) {
     const resource = task.resources.find(resource => resource.type === "workflow") ?? task.source;

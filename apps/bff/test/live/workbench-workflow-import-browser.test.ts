@@ -135,9 +135,24 @@ it.skipIf(!process.env.ORBIT_BROWSER_EXECUTABLE && process.env.ORBIT_WORKBENCH_I
     ]);
     await panel.getByRole("button", { name: "打开画布", exact: true }).click();
     await page.locator(".react-flow__edge-path").waitFor({ state: "attached" });
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
-    await page.getByRole("button", { name: "预览 Workflow · shipping-review.json", exact: true }).click();
-    await preview.getByRole("button", { name: "编辑已导入草稿", exact: true }).waitFor();
+    const reopenPreview = page.getByRole("button", { name: "预览 Workflow · shipping-review.json", exact: true });
+    await reopenPreview.click();
+    await preview.getByRole("button", { name: "编辑已导入草稿", exact: true }).click();
+    await panel.getByText("修订 2", { exact: true }).waitFor();
+    expect(await draftName.inputValue()).toBe("出货复核 · 人工微调");
+    const chatBounds = await page.locator(".workbench-chat").boundingBox();
+    const panelBounds = await panel.boundingBox();
+    expect(chatBounds).not.toBeNull();
+    expect(panelBounds).not.toBeNull();
+    expect(panelBounds!.x).toBeGreaterThanOrEqual(chatBounds!.x + chatBounds!.width - 1);
+    expect(panelBounds!.x + panelBounds!.width).toBeLessThanOrEqual(391);
+    await draftName.fill("出货复核 · 窄屏校对");
+    await panel.getByRole("button", { name: "保存草稿修改", exact: true }).click();
+    await panel.getByText("修订 3", { exact: true }).waitFor();
+    expect(await flows()).toMatchObject([{ id, name: "出货复核 · 窄屏校对", revision: 3 }]);
+    await page.setViewportSize({ width: 1320, height: 900 });
 
     const definition = builtinNodeRegistry.get("agent")!;
     const config = { ...definition.createDefaultConfig(), agentProfileId: "removed-profile", agentVersionId: "removed-version" };

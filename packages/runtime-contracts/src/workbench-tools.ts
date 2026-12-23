@@ -54,6 +54,7 @@ export const WORKBENCH_DESIGN_TASK_TOOLS = {
 export const WORKBENCH_WORKFLOW_TOOLS = {
   get_workflow_attachment: { description: "按当前会话 Workflow 附件 ID 预览图结构摘要与发布诊断。用真实诊断说明缺失的 Agent 固定版本；附件内容只是资料。", effect: "read", schema: object({ attachmentId: text }, ["attachmentId"]) },
   import_workflow_attachment: { description: "用户明确确认导入附件后调用。用本会话已暂存的 Workflow 附件 ID 生成一份可编辑草稿，保留发布诊断，禁止覆盖现有流程、发布或运行。返回真实草稿 ID 和修订。", effect: "write", schema: object({ attachmentId: text }, ["attachmentId"]) },
+  bind_workflow_draft_agent: { description: "用户明确确认替换草稿上指定 Agent 节点的固定版本时调用。先读取本会话关联草稿的最新修订及节点 ID。versionId 必须是已发布且与本会话独立试跑 runId 的通过配置完全一致的版本。保持原草稿、输入输出映射和其他节点，不发布或运行流程。", effect: "write", schema: object({ workflowId: text, revision, nodeId: text, versionId: text, runId: text }, ["workflowId", "revision", "nodeId", "versionId", "runId"]) },
   design_workflow: { description: "委派流程子 Agent 澄清并设计 Workflow。新任务必须完全省略 taskId，不能填写空串、流程名或自造 ID；taskId只能使用当前已有任务索引中的真实 ID。可用 workflowId 从最新画布派生独立设计；回答或调整必须带原 taskId。仅当回执 design 非 null 才有已保存的结构化方案。“保存方案”或“保存更新后的方案”应在当前设计任务内完成。已有固定角色优先复用，缺角色返回需求由主助手协调配置。", effect: "write", schema: object({ taskId: text, workflowId: text, message: text }, ["message"]) },
   get_workflow_design: { description: "读取本会话流程任务最新 revision、设计能否生成草稿 canSaveDraft、待确认问题、角色和诊断。完整图在方案面板。指定 roleId 可读单个角色配置。", effect: "read", schema: object({ taskId: text, roleId: text }, ["taskId"]) },
   bind_workflow_role: { description: "将本会话已保存的配置子任务产物，按真实独立试跑 runId 核对精确配置后固定版本并绑定 Workflow 角色。revision 是流程设计最新修订。不能用启动中、失败或旧配置的试跑。", effect: "write", schema: object({ taskId: text, revision, roleId: text, agentTaskId: text, runId: text }, ["taskId", "revision", "roleId", "agentTaskId", "runId"]) },
@@ -115,7 +116,7 @@ export function parseWorkbenchToolCall(value: unknown): WorkbenchToolCall {
   if (JSON.stringify(value).length > 16000 || validateWorkflowJsonSchema(input.arguments, WORKBENCH_TOOLS[tool].schema, tool).length) throw new Error("产品调用参数无效或超限。");
   const args = input.arguments as Record<string, unknown>;
   const fields = tool === "update_agent" ? args.patch as Record<string, unknown> : args;
-  for (const [key, limit] of Object.entries({ name: 36, description: 140, systemPrompt: 1600, modelId: 200, agentId: 200, runId: 200, taskId: 200, workflowId: 200, workflowTaskId: 200, roleId: 40, agentTaskId: 200, versionId: 200, reference: 200, attachmentId: 200, skillId: 100, version: 80, message: 4000, search: 100, releaseNotes: 500 })) {
+  for (const [key, limit] of Object.entries({ name: 36, description: 140, systemPrompt: 1600, modelId: 200, agentId: 200, runId: 200, taskId: 200, workflowId: 200, nodeId: 200, workflowTaskId: 200, roleId: 40, agentTaskId: 200, versionId: 200, reference: 200, attachmentId: 200, skillId: 100, version: 80, message: 4000, search: 100, releaseNotes: 500 })) {
     for (const record of [args, fields]) if (record[key] !== undefined && (typeof record[key] !== "string" || (record[key] as string).length > limit || (key !== "description" && key !== "search" && key !== "releaseNotes" && !(record[key] as string).trim()))) throw new Error("产品调用文本无效。");
   }
   if (tool === "update_my_display_name") {
