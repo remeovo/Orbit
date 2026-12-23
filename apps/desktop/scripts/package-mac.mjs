@@ -26,7 +26,7 @@ try {
     cp(join(repo, "skills"), join(resources, "skills"), { recursive: true }),
     cp(join(repo, "registries"), join(resources, "registries"), { recursive: true }),
     copyFile(process.execPath, join(resources, "node")),
-    ...["main.mjs", "endpoint.mjs", "window.mjs", "diagnostics.mjs", "diagnostics-preload.cjs", "desktop-worker.mjs", "workspace-backup.mjs", "workspace-restore.mjs", "workspace-operations.mjs"].map(file => copyFile(join(desktop, "src", file), join(shell, "src", file))),
+    ...["main.mjs", "endpoint.mjs", "window.mjs", "window-placement.mjs", "diagnostics.mjs", "diagnostics-preload.cjs", "desktop-worker.mjs", "workspace-backup.mjs", "workspace-restore.mjs", "workspace-operations.mjs"].map(file => copyFile(join(desktop, "src", file), join(shell, "src", file))),
     writeFile(join(shell, "package.json"), JSON.stringify({ name: "orbit", productName: "Orbit", version: manifest.version, type: "module", main: manifest.main })),
   ]);
   await chmod(join(resources, "node"), 0o755);

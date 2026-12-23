@@ -156,6 +156,16 @@ try {
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await page.locator(".workflow-document-save").getByText("已保存", { exact: true }).waitFor();
 
+  const savedBounds = await app.evaluate(({ BrowserWindow, screen }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const { x, y, width, height } = screen.getDisplayMatching(window.getBounds()).workArea;
+    const [minWidth, minHeight] = window.getMinimumSize();
+    const windowWidth = Math.max(minWidth, Math.min(width - 40, 900));
+    const windowHeight = Math.max(minHeight, Math.min(height - 40, 660));
+    window.setBounds({ x: x + Math.max(0, Math.min(20, width - windowWidth)), y: y + Math.max(0, Math.min(20, height - windowHeight)),
+      width: windowWidth, height: windowHeight });
+    return window.getNormalBounds();
+  });
   await app.close();
   app = undefined;
   await assert.rejects(fetch(`${origin}/api/healthz`));
@@ -164,6 +174,7 @@ try {
   await reopened.waitForURL(`${origin}/studio`);
   const history = reopened.getByRole("region", { name: "会话消息" });
   await reopened.getByRole("textbox", { name: "消息", exact: true }).waitFor({ timeout: 20_000 });
+  assert.deepEqual(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getNormalBounds()), savedBounds);
   if (!await history.getByText(reply, { exact: true }).count()) {
     await reopened.getByRole("list", { name: "最近对话" }).getByText(prompt, { exact: true }).click();
   }
@@ -191,7 +202,7 @@ try {
   await appExited;
   app = undefined;
   await assert.rejects(fetch(`${origin}/api/healthz`));
-  console.log("Orbit 桌面 smoke 通过。覆盖本机服务、系统诊断、工作台工具、流式回复、最小窗口保存与版本入口、文件导入导出、应用退出及历史恢复。");
+  console.log("Orbit 桌面 smoke 通过。覆盖本机服务、系统诊断、工作台工具、流式回复、最小窗口保存与版本入口、文件导入导出、窗口位置与大小恢复、应用退出及历史恢复。");
 } catch (error) {
   const log = await readFile(join(profile, "services.log"), "utf8").catch(() => "");
   if (log) console.error(log);

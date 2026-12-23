@@ -1,17 +1,28 @@
-import { BrowserWindow, nativeTheme, shell } from "electron";
+import { BrowserWindow, nativeTheme, screen, shell } from "electron";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { desktopAuthorization, studioPath } from "./endpoint.mjs";
+import { loadWindowBounds, saveWindowBounds } from "./window-placement.mjs";
+
+const minimumSize = { width: 820, height: 580 };
 
 /** 创建独立隔离的工作台窗口，以便应用后台可用时重新打开。 */
-export function createWorkbenchWindow() {
-  return new BrowserWindow({
-    title: "Orbit", width: 1440, height: 940, minWidth: 820, minHeight: 580,
+export function createWorkbenchWindow(dataRoot) {
+  const boundsPath = join(dataRoot, "window-bounds.json");
+  const primary = screen.getPrimaryDisplay();
+  const workAreas = [primary.workArea, ...screen.getAllDisplays().filter(display => display.id !== primary.id).map(display => display.workArea)];
+  const bounds = loadWindowBounds(boundsPath, workAreas, minimumSize);
+  const window = new BrowserWindow({
+    title: "Orbit", width: 1440, height: 940, ...bounds, minWidth: minimumSize.width, minHeight: minimumSize.height,
     show: false, backgroundColor: nativeTheme.shouldUseDarkColors ? "#171717" : "#f6f5f4",
     webPreferences: {
       partition: "persist:orbit-workbench", sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: fileURLToPath(new URL("diagnostics-preload.cjs", import.meta.url)),
     },
   });
+  // 有些启动被取消时窗口尚未显示，保留上次实际使用的布局。
+  window.once("show", () => window.on("close", () => saveWindowBounds(boundsPath, window.getNormalBounds())));
+  return window;
 }
 
 /** 本机服务尚未就绪时显示随应用打包的状态页。 */
