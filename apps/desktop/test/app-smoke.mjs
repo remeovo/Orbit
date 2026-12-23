@@ -58,6 +58,8 @@ try {
   assert.equal((await fetch(`${origin}/api/healthz`)).status, 403);
   const profileUsed = await app.evaluate(({ app: desktop }) => desktop.getPath("userData"));
   assert.equal(profileUsed, profile);
+  const clipboardRead = await page.evaluate(async () => (await navigator.permissions.query({ name: "clipboard-read" })).state);
+  assert.equal(clipboardRead, "denied");
   const processes = execFileSync("ps", ["-axo", "pid=,ppid=,rss="], { encoding: "utf8" }).trim().split("\n")
     .map(row => row.trim().split(/\s+/).map(Number));
   const appTree = new Set([app.process().pid]);
@@ -124,7 +126,11 @@ try {
   await page.getByRole("button", { name: "查看 / 导出 JSON", exact: true }).click();
   await page.getByRole("button", { name: "关闭配置面板", exact: true }).click();
   await page.getByRole("button", { name: "更多流程操作", exact: true }).click();
-  await page.getByLabel("导入工作流 JSON").setInputFiles({
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "导入 JSON", exact: true }).click();
+  // 模拟用户在操作菜单收起后才完成原生文件选择。
+  await page.getByRole("button", { name: "导入 JSON", exact: true }).waitFor({ state: "hidden" });
+  await (await chooser).setFiles({
     name: "desktop-smoke.json", mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify({ ...exportedDraft, name: "已导入的桌面流程" })),
   });
@@ -148,7 +154,17 @@ try {
   await history.getByText(prompt, { exact: true }).waitFor();
   await history.getByText(reply, { exact: true }).waitFor();
   await reopened.getByRole("button", { name: "Workflow", exact: true }).click();
-  await reopened.getByRole("button", { name: importedName, exact: true }).waitFor();
+  await reopened.getByRole("button", { name: importedName, exact: true }).click();
+  const reopenedCanvas = reopened.locator(".react-flow");
+  // 传入另一个画布的子图，验证粘贴事件而不改动用户的系统剪贴板。
+  await reopenedCanvas.evaluate((canvas, workflow) => {
+    const [node] = workflow.nodes;
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", JSON.stringify({ kind: "orbit-workflow-selection-v1", sourceWorkflowId: workflow.id,
+      nodes: [{ id: node.id, position: node.position, type: "workflow", data: { node } }], edges: [] }));
+    canvas.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, { ...draft, id: "clipboard-source" });
+  await reopened.waitForFunction(() => document.querySelectorAll(".react-flow__node").length === 2);
   assert.equal(calls, 2);
   console.log("Orbit 桌面 smoke 通过。覆盖本机服务、工作台工具、流式回复、画布保存、文件导入导出、应用退出及历史恢复。");
 } catch (error) {

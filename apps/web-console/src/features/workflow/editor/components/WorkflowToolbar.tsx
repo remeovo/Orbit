@@ -156,21 +156,22 @@ export function WorkflowToolbar(props: {
           <Button variant="ghost" size="sm" className="workflow-menu-upload" onClick={() => importInput.current?.click()}>
             <Upload size={14} aria-hidden="true" /> 导入 JSON
           </Button>
-          <input
-            ref={importInput}
-            hidden
-            aria-label="导入工作流 JSON"
-            type="file"
-            accept=".json,application/json"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) void file.text().then(props.onImportText);
-              event.target.value = "";
-            }}
-          />
           </div>
         </MorphPopoverContent>
       </MorphPopover>
+      {/* 文件选择器返回时，操作菜单可能已经卸载。 */}
+      <input
+        ref={importInput}
+        hidden
+        aria-label="导入工作流 JSON"
+        type="file"
+        accept=".json,application/json"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void file.text().then(props.onImportText);
+          event.target.value = "";
+        }}
+      />
       <Button
         className="btn btn-ghost btn-sm workflow-document-save-button" variant="outline" size="sm"
         disabled={

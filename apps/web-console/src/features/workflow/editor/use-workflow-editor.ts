@@ -94,7 +94,6 @@ export function useWorkflowEditor(initial: WorkflowDraft, readOnly = false) {
   const [debugState, setDebugState] = useState<DebugState>({ status: "idle" });
   const [connectionHint, setConnectionHint] = useState<string | null>(null);
   const [history, setHistory] = useState<EditorHistory<EditorDocumentSnapshot>>({ past: [], future: [] });
-  const [clipboardText, setClipboardText] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const scopeKey = getWorkflowScopeKey(scopePath);
 
@@ -277,19 +276,24 @@ export function useWorkflowEditor(initial: WorkflowDraft, readOnly = false) {
   const copySelected = useCallback(async () => {
     if (selectedNodeIds.size === 0) return;
     const text = serializeSelection(draftState.id, nodes, edges, selectedNodeIds);
-    setClipboardText(text);
-    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    await navigator.clipboard?.writeText(text);
   }, [draftState.id, edges, nodes, selectedNodeIds]);
-  const pasteSelected = useCallback(async () => {
-    const text = navigator.clipboard?.readText ? await navigator.clipboard.readText().catch(() => clipboardText) : clipboardText;
+  const pasteSelected = useCallback((event: ClipboardEvent) => {
+    // 使用系统粘贴事件提供的文本，切换画布后同样可以粘贴。
+    const target = event.target as HTMLElement | null;
+    if (event.defaultPrevented || target?.closest("input, textarea, select, [contenteditable='true']")) return;
+    const text = event.clipboardData?.getData("text/plain");
     if (!text) return;
-    const pasted = pasteSelection(text, uid);
+    let pasted;
+    try { pasted = pasteSelection(text, uid); } catch { return; }
+    if (pasted.nodes.length === 0) return;
+    event.preventDefault();
     recordHistory();
     setNodes((current) => [...current.map((node) => ({ ...node, selected: false })), ...pasted.nodes]);
     setEdges((current) => [...current, ...pasted.edges]);
     setSelectedNodeIds(new Set(pasted.nodes.map((node) => node.id)));
     markDirty();
-  }, [clipboardText, markDirty, recordHistory, setSelectedNodeIds]);
+  }, [markDirty, recordHistory, setSelectedNodeIds]);
   const undo = useCallback(() => {
     const result = undoHistory(history, captureSnapshot());
     if (!result) return;
@@ -418,13 +422,16 @@ export function useWorkflowEditor(initial: WorkflowDraft, readOnly = false) {
       if (command && event.key.toLowerCase() === "z") { event.preventDefault(); event.shiftKey ? redo() : undo(); }
       else if (command && event.key.toLowerCase() === "y") { event.preventDefault(); redo(); }
       else if (command && event.key.toLowerCase() === "c") { event.preventDefault(); void copySelected(); }
-      else if (command && event.key.toLowerCase() === "v") { event.preventDefault(); void pasteSelected(); }
       else if (command && event.key.toLowerCase() === "a") { event.preventDefault(); setSelectedNodeIds(new Set(nodes.map((node) => node.id))); setNodes((current) => current.map((node) => ({ ...node, selected: true }))); }
       else if (event.key === "Delete" || event.key === "Backspace") { event.preventDefault(); deleteSelected(); }
       else if (event.key === "Escape") { setSelectedNodeIds(new Set()); setSelectedEdgeIds(new Set()); }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("paste", pasteSelected);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("paste", pasteSelected);
+    };
   }, [readOnly, copySelected, deleteSelected, nodes, pasteSelected, redo, setSelectedEdgeIds, setSelectedNodeIds, undo]);
 
   return {
@@ -433,7 +440,7 @@ export function useWorkflowEditor(initial: WorkflowDraft, readOnly = false) {
     canUndo: history.past.length > 0, canRedo: history.future.length > 0,
     setName, setSummary, setSelectedNodeIds, setSelectedEdgeIds, setShowJsonPanel, setJsonText, setJsonError, setConnectionHint, setSearchQuery,
     onNodesChange, onEdgesChange, onConnect, onReconnect, checkConnection, addNodeOfType, onDragOver, onDrop, onNodeDragStart, onNodeDragStop,
-    updateSelectedNode, updateSelectedEdgeLabel, deleteSelected, duplicateSelected, copySelected, pasteSelected, undo, redo, autoLayout,
+    updateSelectedNode, updateSelectedEdgeLabel, deleteSelected, duplicateSelected, undo, redo, autoLayout,
     toggleSelectedPinned, toggleSelectedCollapsed, enterContainer, exitContainer, navigateToScope, focusNode, fitSelection, resizeViewport, runValidation, currentDraft, openJsonExport, importJson, clearValidation,
     clearRunState, applyRunEvent,
   };

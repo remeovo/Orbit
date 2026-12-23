@@ -19,8 +19,14 @@ export async function openWorkbench(window, origin, token) {
   const contents = window.webContents;
   const contentsId = contents.id;
   const partition = contents.session;
-  partition.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  partition.setPermissionCheckHandler(() => false);
+  // 回复和画布复制只需要净化后的剪贴板写入权限。
+  const canWriteClipboard = (requester, permission, requestingOrigin, details) =>
+    permission === "clipboard-sanitized-write" && requester?.id === contentsId
+    && requestingOrigin === origin && details.isMainFrame;
+  partition.setPermissionCheckHandler(canWriteClipboard);
+  partition.setPermissionRequestHandler((requester, permission, callback, details) => {
+    callback(canWriteClipboard(requester, permission, URL.parse(details.requestingUrl ?? "")?.origin, details));
+  });
   partition.webRequest.onBeforeSendHeaders({ urls: [`${origin}/*`] }, (details, callback) => {
     if (details.webContentsId === contentsId && new URL(details.url).origin === origin) {
       details.requestHeaders[desktopAuthorization] = `Bearer ${token}`;
