@@ -57,6 +57,7 @@ jobs:
           node-version: 24.16.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build:desktop
+      - run: pnpm build:desktop:dmg
       - run: pnpm --filter orbit-desktop test
       - run: pnpm test:desktop
+      - run: pnpm test:desktop:dmg

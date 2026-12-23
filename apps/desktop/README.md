@@ -15,6 +15,15 @@ pnpm test:desktop
 
 Apple Silicon 产物位于 `apps/desktop/dist/Orbit-darwin-arm64/Orbit.app`。在 Finder 双击打开。首次使用时在「设置 → 模型配置」添加连接。空间内的 CSV 沙箱任务还需要 Docker、已有的 CSV 镜像以及 `ORBIT_AGENT_SPACE_IMAGE_ID` 和 `ORBIT_AGENT_SPACE_OCI_RUNTIME`。通过 Finder 启动时，可将这些可选运行参数放在桌面工作目录的 `.env` 中。应用包使用 ad hoc 签名，适用于本机试用。Apple Developer ID 签名和公证留待分发阶段。
 
+## DMG 安装
+
+```bash
+pnpm build:desktop:dmg
+pnpm test:desktop:dmg
+```
+
+Apple Silicon 镜像生成在 `apps/desktop/dist/Orbit-<版本>-macos-arm64.dmg`。双击打开 DMG，将 `Orbit.app` 拖到同窗口中的 `Applications`，再弹出镜像并从「应用程序」打开 Orbit。更新本机试用版时先按 `⌘Q` 退出 Orbit，再替换旧应用。现有工作区保存在应用包之外。镜像内的应用使用本机试用版的 ad hoc 签名，公开分发需要 Developer ID 签名和公证。
+
 ## 窗口布局和退出
 
 点红色关闭按钮或按 `⌘W` 会关闭窗口。本机服务及已提交的后台任务继续运行，点击 Dock 中的 Orbit 图标可重新打开工作台。使用 `⌘Q` 或从 Orbit 菜单选择退出，应用会等待正在进行的工作区备份或恢复，再停止本机服务。
@@ -23,7 +32,7 @@ Orbit 在关闭窗口或正常退出时保存普通窗口的位置和大小，�
 
 ## GitHub 验证
 
-[Workbench checks](../../.github/workflows/workbench-checks.yml) 会在工作台相关代码推送或提交拉取请求时，用同一次提交验证 Web 和 macOS。Web 在 Linux 上构建并运行单元测试，桌面端在 Apple Silicon runner 上打包并运行应用 smoke。自用的 `.app` 通过上面的本机构建命令生成。
+[Workbench checks](../../.github/workflows/workbench-checks.yml) 会在工作台相关代码推送或提交拉取请求时，用同一次提交验证 Web 和 macOS。Web 在 Linux 上构建并运行单元测试，桌面端在 Apple Silicon runner 上打包并运行应用 smoke。安装验收以只读方式挂载 DMG，将应用复制到测试专用目录，弹出镜像后验证签名并启动工作台。
 
 ## 架构
 
