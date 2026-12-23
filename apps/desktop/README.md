@@ -15,6 +15,10 @@ pnpm test:desktop
 
 Apple Silicon 产物位于 `apps/desktop/dist/Orbit-darwin-arm64/Orbit.app`。在 Finder 双击打开。首次使用时在「设置 → 模型配置」添加连接。空间内的 CSV 沙箱任务还需要 Docker、已有的 CSV 镜像以及 `ORBIT_AGENT_SPACE_IMAGE_ID` 和 `ORBIT_AGENT_SPACE_OCI_RUNTIME`。通过 Finder 启动时，可将这些可选运行参数放在桌面工作目录的 `.env` 中。应用包使用 ad hoc 签名，适用于本机试用。Apple Developer ID 签名和公证留待分发阶段。
 
+## GitHub 验证
+
+[Workbench checks](../../.github/workflows/workbench-checks.yml) 会在工作台相关代码推送或提交拉取请求时，用同一次提交验证 Web 和 macOS。Web 在 Linux 上构建并运行单元测试，桌面端在 Apple Silicon runner 上打包并运行应用 smoke。自用的 `.app` 通过上面的本机构建命令生成。
+
 ## 架构
 
 ```mermaid
