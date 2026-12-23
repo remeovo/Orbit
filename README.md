@@ -15,6 +15,7 @@
 | 目录 | 职责 |
 | --- | --- |
 | `apps/web-console` | React + Vite 界面：Agent、聊天、Skill Hub、Workflow、设置 |
+| `apps/desktop` | macOS 桌面宿主，随应用启动 Orbit 工作台后台 |
 | `apps/orbit-cli` | 独立的 `orbit` 命令，使用产品 API 管理 Agent、会话和 Workflow |
 | `apps/bff` | NestJS 产品 API，管理配置与版本，代理运行请求 |
 | `apps/agent-cli` | `agent-runtime` 服务包，提供 Agent HTTP、Mastra Runtime 和 MCP 服务 |
@@ -97,6 +98,10 @@ pnpm dev:web
 | Skill Registry | http://127.0.0.1:3190 |
 
 技能仓库也可用 `pnpm docker:skill-registry` 启动。
+
+### macOS 桌面版
+
+运行 `pnpm build:desktop` 后可在 Finder 双击 `Orbit.app`。构建步骤、服务边界和数据位置见 [Orbit for macOS](apps/desktop/README.md)。
 
 ### Orbit 产品 CLI
 

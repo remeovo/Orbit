@@ -1,0 +1,54 @@
+# Orbit for macOS
+
+桌面版运行现有 Orbit 工作台。macOS 应用包包含 Electron、工作台静态资源、独立 Node 可执行文件，以及 BFF、Agent Runtime、Skill Registry 和内置技能。首版按构建机架构打包，本机产物为 Apple Silicon 版本。
+
+## 构建和验证
+
+在 Mac 上安装 Node.js 22.13 或更高版本、pnpm 10.18.3。项目根目录执行以下命令。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm build:desktop
+pnpm --filter orbit-desktop test
+pnpm test:desktop
+```
+
+Apple Silicon 产物位于 `apps/desktop/dist/Orbit-darwin-arm64/Orbit.app`。在 Finder 双击打开。首次使用时在「设置 → 模型配置」添加连接。空间内的 CSV 沙箱任务还需要 Docker、已有的 CSV 镜像以及 `ORBIT_AGENT_SPACE_IMAGE_ID` 和 `ORBIT_AGENT_SPACE_OCI_RUNTIME`。通过 Finder 启动时，可将这些可选运行参数放在桌面工作目录的 `.env` 中。应用包使用 ad hoc 签名，适用于本机试用。Apple Developer ID 签名和公证留待分发阶段。
+
+## GitHub 验证
+
+[Workbench checks](../../.github/workflows/workbench-checks.yml) 会在工作台相关代码推送或提交拉取请求时，用同一次提交验证 Web 和 macOS。Web 在 Linux 上构建并运行单元测试，桌面端在 Apple Silicon runner 上打包并运行应用 smoke。自用的 `.app` 通过上面的本机构建命令生成。
+
+## 架构
+
+```mermaid
+flowchart LR
+    Mac[Finder / Dock] --> Shell[Electron 主进程]
+    Shell --> Window[隔离的 Chromium 窗口]
+    Shell -->|子进程和 IPC| Node[随包 Node 进程]
+    Window -->|同源 HTTP / SSE| BFF[BFF 与静态工作台]
+    Node --> BFF
+    Node --> Registry[Skill Registry]
+    Node --> Runtime[Agent Runtime / Mastra]
+    BFF --> Registry
+    BFF --> Runtime
+```
+
+- `src/main.mjs` 管理单实例、启动握手、故障提示及退出。启动时先显示进度状态，子进程就绪后进入工作台。后台或窗口进程异常退出时，可从系统提示重启应用，并查看服务日志位置。
+- `src/window.mjs` 配置独立窗口和隔离会话。渲染器使用普通 Web API。同源请求由主进程附加本次启动的访问凭据。外部 HTTP(S) 链接交给默认浏览器。
+- `src/services.mjs` 按 Registry、Runtime、BFF 的顺序装配现有服务。各服务只监听 `127.0.0.1`，Registry 和 Runtime 使用各自的服务凭据。BFF 用同一个端口提供静态资源、产品 API 和 SSE，端口保存在桌面数据目录。退出时主进程断开 IPC，后台关闭监听、释放连接和存储。超时后主进程回收子进程。
+- `src/local-http.mjs` 在 BFF 路由之前校验桌面窗口访问。Runtime 只有固定的主助手回调入口，继续使用现有服务身份和回合授权。SaaS 与开发 Web 的入口沿用各自现有配置。
+- `scripts/package-mac.mjs` 通过 pnpm 部署生产依赖，用同一个 Node 版本构建和运行 SQLite、LibSQL 原生模块。Electron 只加载窗口宿主代码。
+
+## 本机数据
+
+默认目录是 `~/Library/Application Support/Orbit Workbench/`。`workspace/` 存工作台数据库、对话、技能和模型连接，`services.log` 存后台日志。升级可替换 `.app`。桌面版使用单独的数据目录，首次启动会创建新的工作台数据。需要迁移旧工作台时，先停止源服务，再确认要迁移的配置、数据库和模型凭据文件。
+
+桌面 smoke 在临时配置目录打开实际打包的 `.app`。它覆盖首次添加模型、连接测试、模型拒绝与取消后的恢复、主助手工具、Agent 版本发布试跑、Workflow 发布运行和画布导入导出、技能同步下载和安装、后台访问边界、单实例、崩溃提示及重开恢复历史。模型响应来自本地协议测试服务。
+
+已有 CSV 容器镜像时，可在同一轮验证实际 Docker 执行和下载的 CSV 结果。
+
+```bash
+ORBIT_AGENT_SPACE_IMAGE_ID=$(docker image inspect orbit-agent-space-csv:dev --format '{{.Id}}') \
+ORBIT_AGENT_SPACE_OCI_RUNTIME=runc pnpm test:desktop
+```

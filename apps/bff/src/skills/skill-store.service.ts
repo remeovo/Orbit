@@ -22,6 +22,8 @@ export type SkillStoreOptions = {
   remoteRegistryUrl?: string;
   registryServiceUrl?: string;
   registryAdminToken?: string;
+  /** 私有内嵌目录的读取与下载也使用服务凭据。 */
+  registryRequireAuth?: boolean;
   /** Registry HTTP 请求与响应体的总时限，默认 30 秒。 */
   registryRequestTimeoutMs?: number;
 };
@@ -102,6 +104,7 @@ export class SkillStoreService {
   private readonly remoteRegistryUrl: string;
   private readonly registryServiceUrl?: string;
   private readonly registryAdminToken?: string;
+  private readonly registryReadOrigin?: string;
   private readonly registryRequestTimeoutMs: number;
 
   constructor(
@@ -112,6 +115,10 @@ export class SkillStoreService {
     this.skillDataRoot = options.skillDataRoot ?? defaultSkillDataRoot();
     this.registryServiceUrl = options.registryServiceUrl?.replace(/\/+$/, "");
     this.registryAdminToken = options.registryAdminToken?.trim();
+    if (options.registryRequireAuth) {
+      if (!this.registryServiceUrl || !this.registryAdminToken) throw new Error("private skill registry requires a URL and credentials");
+      this.registryReadOrigin = new URL(this.registryServiceUrl).origin;
+    }
     this.registryRequestTimeoutMs = options.registryRequestTimeoutMs ?? 30_000;
     if (!Number.isSafeInteger(this.registryRequestTimeoutMs) || this.registryRequestTimeoutMs < 1) throw new Error("invalid registry request timeout");
     this.remoteRegistryUrl = options.remoteRegistryUrl ?? (this.registryServiceUrl ? `${this.registryServiceUrl}/skills` : defaultRemoteRegistryUrl());
@@ -276,7 +283,11 @@ export class SkillStoreService {
 
   private async readText(location: string, method = "GET"): Promise<string> {
     if (isHttpUrl(location)) {
-      const response = await fetch(location, { method, signal: AbortSignal.timeout(this.registryRequestTimeoutMs) });
+      const privateRegistry = this.registryReadOrigin === new URL(location).origin;
+      const response = await fetch(location, {
+        method, signal: AbortSignal.timeout(this.registryRequestTimeoutMs),
+        ...(privateRegistry ? { headers: { Authorization: `Bearer ${this.registryAdminToken}` }, redirect: "error" as const } : {}),
+      });
       if (!response.ok) {
         throw new Error(`failed to fetch ${location}: ${response.status}`);
       }

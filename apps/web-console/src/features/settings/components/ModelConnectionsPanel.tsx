@@ -15,7 +15,7 @@ import { ModelConnectionDialog } from "./ModelConnectionDialog";
 import { modelFormatLabel } from "../lib/model-formats";
 
 /** 管理可复用模型配置，删除隐藏目录项并允许恢复。 */
-export function ModelConnectionsPanel({ onOpenAgent }: { onOpenAgent?: (id: string) => void } = {}) {
+export function ModelConnectionsPanel({ onOpenAgent, onCatalogChanged }: { onOpenAgent?: (id: string) => void; onCatalogChanged?: () => void } = {}) {
   const [agents, setAgents] = useState<AgentProfile[]>([]);
   const [testing, setTesting] = useState<string | null>(null);
   const [testNotice, setTestNotice] = useState("");
@@ -58,6 +58,7 @@ export function ModelConnectionsPanel({ onOpenAgent }: { onOpenAgent?: (id: stri
       const action = restore ? restoreModelConnection : deleteModelConnection;
       await action(connection.id, { reference: connection.reference });
       setDeleting(null);
+      onCatalogChanged?.();
       await refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "模型配置操作失败，请重试。");
@@ -97,6 +98,7 @@ export function ModelConnectionsPanel({ onOpenAgent }: { onOpenAgent?: (id: stri
           onSaved={() => {
             setAdding(false);
             setEditing(null);
+            onCatalogChanged?.();
             void refresh();
           }}
         />

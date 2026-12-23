@@ -28,6 +28,8 @@
     "build:skill-registry": "pnpm --filter skill-registry build",
     "test:skill-registry": "pnpm --filter skill-registry test",
     "docker:skill-registry": "docker compose -f compose.skill-registry.yaml up --build",
+    "build:desktop": "pnpm build && pnpm --filter orbit-desktop package",
+    "test:desktop": "pnpm --filter orbit-desktop test:app",
     "dev:web": "pnpm --filter agent-web-console dev",
     "build:web": "pnpm --filter agent-web-console build",
     "check:workflow-boundaries": "node scripts/check-workflow-boundaries.mjs",

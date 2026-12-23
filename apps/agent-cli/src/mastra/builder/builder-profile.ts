@@ -7,7 +7,7 @@ import { loadSkill, toPromptSkillBlocks } from "../../skills/loader.js";
 import { BUILDER_IDENTITY, BUILDER_IDENTITY_VERSION } from "./builder-identity.js";
 
 /** 加载固定产品 Skill；只做文本注入，不展开 shell/目录变量或读取用户同名技能。 */
-export function loadBuilderProfile(root = fileURLToPath(new URL("../../../../../skills", import.meta.url))) {
+export function loadBuilderProfile(root = process.env.ORBIT_BUILTIN_SKILLS_ROOT ?? fileURLToPath(new URL("../../../../../skills", import.meta.url))) {
   const directory = join(root, "agent-authoring");
   const manifest: unknown = JSON.parse(readFileSync(join(directory, "skill.json"), "utf8"));
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) || !("id" in manifest) || manifest.id !== "agent-authoring"

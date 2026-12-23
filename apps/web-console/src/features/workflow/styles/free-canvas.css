@@ -9,8 +9,7 @@
     gap: 5px;
   }
   .workflow-document-brand,
-  .workflow-document-save,
-  .workflow-document-publish,
+  .workflow-document-spacer,
   .workflow-run-draft-label {
     display: none;
   }
@@ -48,6 +47,16 @@
   }
   .compact-console .workflow-free-canvas .react-flow__minimap {
     display: none;
+  }
+}
+
+@container (max-width: 400px) {
+  .compact-console .workflow-free-canvas .workflow-document-bar {
+    flex-wrap: wrap;
+  }
+  .workflow-document-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
   }
 }
 

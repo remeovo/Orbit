@@ -29,8 +29,10 @@ export function SettingsView({
   onToggleProfileEdit,
   onThemeToggle,
   onOpenAgent,
+  onModelCatalogChanged,
 }: {
   onOpenAgent?: (id: string) => void;
+  onModelCatalogChanged?: () => void;
   active: boolean;
   activeSection: SettingsSection;
   health: HealthStatus | null;
@@ -177,7 +179,7 @@ export function SettingsView({
             </div>
           ) : null}
 
-          {activeSection === "models" ? <ModelConnectionsPanel onOpenAgent={onOpenAgent} /> : null}
+          {activeSection === "models" ? <ModelConnectionsPanel onOpenAgent={onOpenAgent} onCatalogChanged={onModelCatalogChanged} /> : null}
           {activeSection === "system" ? (
             <div className="set-card">
               <div className="kv">

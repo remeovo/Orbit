@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import express from "express";
+import { configureLocalHttp } from "../src/local-http.mjs";
+import { desktopAuthorization, desktopHost } from "../src/endpoint.mjs";
+
+test("桌面窗口可以加载工作台和产品 API，普通浏览器只能收到拒绝", async t => {
+  const webRoot = await mkdtemp(join(tmpdir(), "orbit-desktop-http-"));
+  t.after(() => rm(webRoot, { recursive: true, force: true }));
+  await writeFile(join(webRoot, "index.html"), "<!DOCTYPE html><title>Orbit</title>");
+  const http = express();
+  const windowToken = "w".repeat(64);
+  const serviceToken = "s".repeat(64);
+  configureLocalHttp(http, { webRoot, windowToken, serviceToken });
+  http.get("/api/workbench/sessions", (_req, res) => res.json({ sessions: [] }));
+  http.post("/api/workbench/internal/tools", (_req, res) => res.sendStatus(204));
+  const server = http.listen(0, desktopHost);
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  await once(server, "listening");
+  const origin = `http://${desktopHost}:${server.address().port}`;
+  const windowHeaders = { [desktopAuthorization]: `Bearer ${windowToken}` };
+  const serviceHeaders = { Authorization: `Bearer ${serviceToken}` };
+  const request = (path, headers, method) => fetch(`${origin}${path}`, { headers, method });
+
+  const html = await request("/studio", windowHeaders);
+  assert.equal(html.status, 200);
+  assert.match(html.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  assert.match(await html.text(), /<title>Orbit/);
+  assert.deepEqual(await (await request("/api/workbench/sessions", windowHeaders)).json(), { sessions: [] });
+  assert.equal((await request("/missing.js", windowHeaders)).status, 404);
+  assert.equal((await request("/studio")).status, 403);
+  assert.equal((await request("/api/workbench/sessions", serviceHeaders)).status, 403);
+  assert.equal((await request("/studio", { ...windowHeaders, Origin: "https://example.test" })).status, 403);
+  assert.equal((await request("/studio", { ...windowHeaders, "Sec-Fetch-Site": "cross-site" })).status, 403);
+  assert.equal((await request("/api/workbench/internal/tools", serviceHeaders, "POST")).status, 204);
+  assert.equal((await request("/api/workbench/internal/tools", { ...serviceHeaders, Origin: origin }, "POST")).status, 403);
+});

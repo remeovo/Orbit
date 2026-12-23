@@ -63,6 +63,9 @@
   font-weight: 500;
   color: var(--text-main);
 }
+.compact-console .workflow-free-canvas .workflow-insp-h:has(.workflow-json-close) {
+  padding-inline-end: 26px;
+}
 .compact-console .workflow-free-canvas .workflow-pal-hint {
   font-size: 12px;
   margin-bottom: 0;

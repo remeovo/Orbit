@@ -481,6 +481,7 @@ export function App() {
             />
             <WorkflowBuilderView requestedWorkflowId={requestedWorkflowId} onConsumeWorkflow={() => setRequestedWorkflowId(undefined)} onAgentsChanged={refreshAgentsSafely} chatRequest={workflowRequest} onConsumeChatRequest={() => setWorkflowRequest(undefined)} active={view === "builder"} query={topQuery} theme={theme} onThemeToggle={handleThemeToggle} />
             <SettingsView
+              onModelCatalogChanged={() => void workbench.refreshCatalog()}
               onOpenAgent={id => {
                 const agent = agents.find(item => item.id === id);
                 if (!agent) return;
