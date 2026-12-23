@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { openWorkbench, showStartupWindow } from "./window.mjs";
 import { desktopHost } from "./endpoint.mjs";
+import { registerDesktopDiagnostics } from "./diagnostics.mjs";
 
 const dataRoot = app.commandLine.getSwitchValue("user-data-dir") || join(app.getPath("appData"), "Orbit Workbench");
 mkdirSync(dataRoot, { recursive: true, mode: 0o700 });
@@ -57,7 +58,10 @@ async function start() {
       resolve(message.origin);
     });
   });
-  if (!quitting && !showingFailure) await openWorkbench(window, origin, token);
+  if (!quitting && !showingFailure) {
+    registerDesktopDiagnostics(window, origin, { workspace, logPath });
+    await openWorkbench(window, origin, token);
+  }
 }
 
 async function showFailure(error) {
