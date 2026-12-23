@@ -5,6 +5,18 @@ import { OrganizationSkillsRepository } from "./organization-skills.repository.j
 import { OrganizationOperationsService } from "../identity/organization-operations.service.js";
 import { OrganizationSkillError, validateOrganizationSkillPackage } from "./organization-skill-package.js";
 
+function mutationFields(input: unknown, allowed: string[]) {
+  if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(key => !allowed.includes(key))) {
+    throw new OrganizationSkillError(400, "SKILL_INPUT_INVALID");
+  }
+  return input as Record<string, unknown>;
+}
+
+function readRevision(value: unknown) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new OrganizationSkillError(400, "SKILL_INPUT_INVALID");
+  return value;
+}
+
 /** 产品权限与固定技能绑定；模型只接收已核验的纯文本，不装配任何工具。 */
 export class OrganizationSkillsService {
   constructor(private readonly repository: OrganizationSkillsRepository, private readonly operations: OrganizationOperationsService, private readonly enabled = false, private readonly lifecycle?: OrganizationSkillLifecycleRepository) {}
@@ -17,12 +29,25 @@ export class OrganizationSkillsService {
     const { manifest } = validateOrganizationSkillPackage(input);
     return this.operations.mutate({ type: "skill", id: `${manifest.id}@${manifest.version}` }, "skill.upload", () => this.repository.upload(input), "skill.edit");
   }
+  /** 保存同一组织草稿的新正文，版本号与引用保持固定。 */
+  saveDraft(reference: string, input: unknown) {
+    this.requireEnabled(); this.operations.require("skill.edit");
+    const fields = mutationFields(input, ["expectedRevision", "package"]);
+    const revision = readRevision(fields.expectedRevision);
+    return this.operations.mutate({ type: "skill", id: reference }, "skill.draft.save", () => this.repository.saveDraft(reference, revision, fields.package), "skill.edit");
+  }
+  /** 放弃未发布草稿，释放语义版本号并在同一事务中记录操作。 */
+  discardDraft(reference: string, input: unknown) {
+    this.requireEnabled(); this.operations.require("skill.edit");
+    const revision = readRevision(mutationFields(input, ["expectedRevision"]).expectedRevision);
+    return this.operations.mutate({ type: "skill", id: reference }, "skill.draft.discard", () => this.repository.discardDraft(reference, revision), "skill.edit");
+  }
   publish(reference: string, input: unknown) {
     this.requireEnabled(); this.operations.require("skill.publish");
-    if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => key !== "packageSha256")
-      || typeof (input as { packageSha256?: unknown }).packageSha256 !== "string"
-      || !/^[a-f0-9]{64}$/.test((input as { packageSha256: string }).packageSha256)) throw new OrganizationSkillError(400, "SKILL_INPUT_INVALID");
-    return this.operations.mutate({ type: "skill", id: reference }, "skill.publish", () => this.repository.publish(reference, (input as { packageSha256: string }).packageSha256), "skill.publish");
+    const { packageSha256, expectedRevision } = mutationFields(input, ["packageSha256", "expectedRevision"]);
+    if (typeof packageSha256 !== "string" || !/^[a-f0-9]{64}$/.test(packageSha256)) throw new OrganizationSkillError(400, "SKILL_INPUT_INVALID");
+    const revision = expectedRevision === undefined ? undefined : readRevision(expectedRevision);
+    return this.operations.mutate({ type: "skill", id: reference }, "skill.publish", () => this.repository.publish(reference, packageSha256, revision), "skill.publish");
   }
   references(reference: string) {
     this.requireEnabled(); this.operations.require("skill.read");
@@ -32,10 +57,9 @@ export class OrganizationSkillsService {
   transition(reference: string, action: OrganizationSkillTransition, input: unknown) {
     this.requireEnabled(); this.operations.require("skill.publish");
     if (!this.lifecycle) throw new OrganizationSkillError(503, "SKILL_LIFECYCLE_UNAVAILABLE");
-    if (!["disable", "restore", "withdraw", "reclaim"].includes(action) || !input || typeof input !== "object" || Array.isArray(input)
-      || Object.keys(input).some((key) => key !== "expectedRevision") || !Number.isSafeInteger((input as { expectedRevision?: unknown }).expectedRevision)
-      || Number((input as { expectedRevision?: unknown }).expectedRevision) < 0) throw new OrganizationSkillError(400, "SKILL_INPUT_INVALID");
-    return this.operations.mutate({ type: "skill", id: reference }, `skill.${action}`, () => this.lifecycle!.transition(reference, action, (input as { expectedRevision: number }).expectedRevision), "skill.publish");
+    if (!["disable", "restore", "withdraw", "reclaim"].includes(action)) throw new OrganizationSkillError(400, "SKILL_INPUT_INVALID");
+    const revision = readRevision(mutationFields(input, ["expectedRevision"]).expectedRevision);
+    return this.operations.mutate({ type: "skill", id: reference }, `skill.${action}`, () => this.lifecycle!.transition(reference, action, revision), "skill.publish");
   }
   /** 用户编辑 Agent 时只提交引用，版本/哈希/来源由服务端解析并固定。 */
   bind(value: unknown): AgentVersionSkillBinding[] {

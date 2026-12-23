@@ -6,6 +6,7 @@ import { migrateModelInvocations } from "./migrations/model-invocations.js";
 import { migrateOrganizationSessions } from "./migrations/organization-sessions.js";
 import { migratePlatformSkillAudit } from "./migrations/platform-skill-audit.js";
 import { migrateSkillLifecycle } from "./migrations/skill-lifecycle.js";
+import { migrateOrganizationSkillDrafts } from "./migrations/organization-skill-drafts.js";
 import { migrateOrganizationSkills } from "./migrations/organization-skills.js";
 import { migrateSessionRetention } from "./migrations/session-retention.js";
 import { migrateOrganizationAuthorization } from "./migrations/organization-authorization.js";
@@ -26,7 +27,7 @@ export type WorkflowDatabaseOptions = {
   requireTenantContext?: boolean;
 };
 
-const latestMigrationVersion = 27;
+const latestMigrationVersion = 28;
 
 function readPragmaValue(row: unknown, key: string): string {
   if (!row || typeof row !== "object") return "";
@@ -559,6 +560,7 @@ export class WorkflowDatabase implements OnModuleDestroy {
       database.prepare("insert into schema_migrations values (?,?)").run(26, Date.now());
     }).immediate();
     if (current.version < 27) migrateSpaceWorkflowData(database);
+    if (current.version < 28) migrateOrganizationSkillDrafts(database);
     const after = database.prepare("select coalesce(max(version), 0) as version from schema_migrations").get() as { version: number };
     if (after.version !== latestMigrationVersion) throw new WorkflowStorageError(`不支持的 Workflow 数据库迁移版本：${after.version}。`);
   }

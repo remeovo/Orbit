@@ -9,14 +9,14 @@ import { organizationSkillPackageLimits as limits, type OrganizationSkillVersion
 import type { SkillPackageInput } from "../../../api/types";
 import type { readSkillZip } from "../skill-zip";
 
-/** 新建个人或组织技能、预览可移植包，或基于组织版本编辑新草稿。 */
-export function SkillPackageEditor({ mode, submitLabel, organization = false, source, onSave, onClose }: {
-  mode: "create" | "import" | "derive"; submitLabel: string; organization?: boolean;
+/** 新建个人或组织技能、预览可移植包，或编辑组织版本与草稿。 */
+export function SkillPackageEditor({ mode, submitLabel, submitDisabled = false, organization = false, source, onSave, onClose }: {
+  mode: "create" | "import" | "derive" | "edit"; submitLabel: string; submitDisabled?: boolean; organization?: boolean;
   source?: { version: OrganizationSkillVersion; files: SkillPackageInput["files"] }; onSave: (input: SkillPackageInput, signal: AbortSignal) => Promise<void>; onClose: () => void;
 }) {
   const [id, setId] = useState(source?.version.skillId ?? "");
   const [name, setName] = useState(source?.version.name ?? "");
-  const [version, setVersion] = useState(source ? "" : "1.0.0");
+  const [version, setVersion] = useState(source ? (mode === "edit" ? source.version.version : "") : "1.0.0");
   const [draftFiles, setDraftFiles] = useState(source?.files ?? []);
   const [description, setDescription] = useState("");
   const [body, setBody] = useState("");
@@ -30,7 +30,7 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, so
   const generation = useRef(0);
   const submission = useRef<AbortController>();
   useEffect(() => () => { generation.current++; submission.current?.abort(); }, []);
-  const title = mode === "create" ? "新建 Skill" : mode === "derive" ? "派生新版本" : "导入技能 ZIP";
+  const title = { create: "新建 Skill", derive: "派生新版本", edit: "编辑组织草稿", import: "导入技能 ZIP" }[mode];
   const hasMetadata = imported?.files.some(file => file.path === "skill.json");
   const TextInput = organization ? WorkspaceInput : "input";
   const fieldClass = organization ? "grid gap-1.5 text-sm font-medium" : "grid gap-1";
@@ -57,7 +57,7 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, so
     } finally { if (request === generation.current) setBusy(false); }
   }
   async function save() {
-    if (busy || mode === "import" && !imported) return;
+    if (busy || submitDisabled || mode === "import" && !imported) return;
     setError("");
     const request = ++generation.current;
     const controller = new AbortController();
@@ -67,9 +67,11 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, so
       const { readSkillHeader, validateSkillZipText } = await import("../skill-zip");
       const files = source ? [...draftFiles] : imported ? [...imported.files] : [{ path: "SKILL.md", content: `---\nname: ${id.trim()}\ndescription: ${JSON.stringify(description.trim())}\n---\n\n${body.trim()}\n` }];
       if (source) {
-        if (version.trim() === source.version.version) throw new UserInputError("请输入与来源不同的版本号。");
+        if (mode === "derive" && version.trim() === source.version.version) throw new UserInputError("请输入与来源不同的版本号。");
         const metadata = files.findIndex(file => file.path === "skill.json");
-        files[metadata] = { path: "skill.json", content: JSON.stringify({ ...JSON.parse(files[metadata].content), id, name: name.trim(), version: version.trim() }) };
+        if (mode === "derive" || name.trim() !== source.version.name) {
+          files[metadata] = { path: "skill.json", content: JSON.stringify({ ...JSON.parse(files[metadata].content), id, name: name.trim(), version: version.trim() }) };
+        }
       } else {
         if (!hasMetadata) files.push({ path: "skill.json", content: JSON.stringify({ id: id.trim(), name: name.trim(), version: version.trim() }) });
         if (!imported && reference.trim()) files.push({ path: "references/notes.txt", content: reference.trim() });
@@ -101,7 +103,7 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, so
   return <form className="skill-package-editor grid min-w-0 grid-cols-1 gap-3" aria-label={title} aria-busy={busy}
     onSubmit={event => { event.preventDefault(); void save(); }}>
     <h2 className={organization ? "text-lg font-semibold" : undefined}>{title}</h2>
-    {source ? <p className={organization ? "text-sm text-muted-foreground" : undefined}>来源 {source.version.name} · {source.version.version}。保存后生成待发布的新版本。</p> : null}
+    {mode === "derive" && source ? <p className={organization ? "text-sm text-muted-foreground" : undefined}>来源 {source.version.name} · {source.version.version}。保存后生成待发布的新版本。</p> : null}
     {mode === "import" ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <Button variant="outline" size="sm" aria-describedby={zipNameId} disabled={Boolean(submission.current)} onClick={() => zipInput.current?.click()}>
         <FileUp aria-hidden className="size-4" />选择技能 ZIP
@@ -119,7 +121,7 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, so
         <label className={fieldClass}>技能 ID<TextInput className={organization ? undefined : "input"} required maxLength={64} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={id}
           readOnly={Boolean(imported || source)} disabled={busy} onChange={event => setId(event.target.value)} placeholder="shipment-guide" /></label>
         <label className={fieldClass}>显示名称<TextInput className={organization ? undefined : "input"} required maxLength={80} value={name} readOnly={hasMetadata} disabled={busy} onChange={event => setName(event.target.value)} /></label>
-        <label className={fieldClass}>版本<TextInput className={organization ? undefined : "input"} required maxLength={40} value={version} readOnly={hasMetadata} disabled={busy} onChange={event => setVersion(event.target.value)} /></label>
+        <label className={fieldClass}>版本<TextInput className={organization ? undefined : "input"} required maxLength={40} value={version} readOnly={hasMetadata || mode === "edit"} disabled={busy} onChange={event => setVersion(event.target.value)} /></label>
       </div>
       {source ? <div className="grid gap-2">{draftFiles.map((file, index) => file.path === "skill.json" || file.path === "permissions.json" ? null :
         <WorkspaceDisclosure key={file.path} label={file.path} defaultOpen={file.path === "SKILL.md"}>
@@ -132,7 +134,7 @@ export function SkillPackageEditor({ mode, submitLabel, organization = false, so
           <label className={fieldClass}>参考文本（可选）<textarea className={textareaClass} rows={3} value={reference} disabled={busy} onChange={event => setReference(event.target.value)} /></label></>}
     </> : null}
     {error ? <Alert variant="destructive"><AlertIcon /><AlertContent>{error}</AlertContent></Alert> : null}
-    <div className="ag-actions flex flex-wrap gap-2"><Button type="submit" variant="primary" size="sm" disabled={busy || (mode === "import" && !imported)}>{submitLabel}</Button>
-      <Button type="button" variant="ghost" size="sm" onClick={onClose}>关闭</Button></div>
+    <div className="ag-actions flex flex-wrap gap-2"><Button type="submit" variant="primary" size="sm" disabled={busy || submitDisabled || (mode === "import" && !imported)}>{submitLabel}</Button>
+      <Button type="button" variant="ghost" size="sm" disabled={Boolean(submission.current)} onClick={onClose}>关闭</Button></div>
   </form>;
 }

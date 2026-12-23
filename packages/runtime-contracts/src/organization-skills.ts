@@ -60,6 +60,10 @@ export type OrganizationSkillVersion = {
 /** 单版本详情中的模型字节数。正文已回收时省略此字段。 */
 export type OrganizationSkillDetails = OrganizationSkillVersion & { contextBytes?: number };
 
+/** 草稿写入以打开编辑器时的修订为准，避免覆盖其他成员的保存。 */
+export type OrganizationSkillDraftRevision = { expectedRevision: number };
+export type OrganizationSkillDraftUpdate = OrganizationSkillDraftRevision & { package: OrganizationTextSkillPackage };
+
 /** 显式版本生命周期命令；撤回不可恢复，回收保留身份墓碑。 */
 export type OrganizationSkillTransition = "disable" | "restore" | "withdraw" | "reclaim";
 /** 引用结果有界返回，总数用于展示并阻止错误回收。 */

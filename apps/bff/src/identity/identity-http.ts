@@ -61,6 +61,7 @@ function isAllowedSaasRoute(method: string, pathname: string, workflowAccess: bo
   if (!workflowAccess) return false;
   if (skillAccess && (/^(GET|POST) \/api\/organization-skills$/.test(route)
     || /^GET \/api\/organization-skills\/[^/]+(?:\/(?:package|references))?$/.test(route)
+    || /^(PUT|DELETE) \/api\/organization-skills\/[^/]+\/draft$/.test(route)
     || /^POST \/api\/organization-skills\/[^/]+\/(?:publish|lifecycle\/(?:disable|restore|withdraw|reclaim))$/.test(route))) return true;
   if (chatAccess && (/^(GET|POST) \/api\/organization-sessions$/.test(route)
     || /^(GET|DELETE) \/api\/organization-sessions\/[^/%]+$/.test(route)

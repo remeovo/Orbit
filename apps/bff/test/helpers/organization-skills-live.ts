@@ -40,6 +40,21 @@ export async function verifyOrganizationSkills(input: {
   expect((await api(bob, `${path}/${encodeURIComponent(reference)}/publish`, { packageSha256: one.data.packageSha256 })).status).toBe(200);
   expect((await api(alice, path, organizationSkillFixture())).data.reference).toBe(reference);
   expect((await api(alice, path, organizationSkillFixture("1.0.0", "M4_OVERWRITE_MUST_FAIL"))).status).toBe(409);
+  const spare = await api(alice, path, organizationSkillFixture("3.0.0")); expect(spare.status).toBe(201);
+  const draftPath = `${path}/${encodeURIComponent(spare.data.reference)}/draft`;
+  const update = { expectedRevision: 0, package: organizationSkillFixture("3.0.0", "Revised draft") };
+  expect((await api(mallory, draftPath, update, "PUT")).status).toBe(404);
+  expect((await api(alice, draftPath, { expectedRevision: "0" }, "DELETE")).status).toBe(400);
+  const [first, second] = await Promise.all([api(alice, draftPath, update, "PUT"),
+    api(alice, draftPath, { ...update, package: organizationSkillFixture("3.0.0", "Concurrent draft") }, "PUT")]);
+  expect([first.status, second.status].sort()).toEqual([200, 409]);
+  const currentDraft = first.status === 200 ? first.data : second.data;
+  expect(currentDraft).toMatchObject({ reference: spare.data.reference, revision: 1, published: false });
+  expect((await api(bob, draftPath, { expectedRevision: 1 }, "DELETE")).status).toBe(403);
+  expect((await api(alice, draftPath, { expectedRevision: 0 }, "DELETE")).status).toBe(409);
+  expect((await api(alice, draftPath, { expectedRevision: 1 }, "DELETE")).status).toBe(200);
+  const recreated = await api(alice, path, organizationSkillFixture("3.0.0")); expect(recreated.status).toBe(201);
+  expect(recreated.data.reference).not.toBe(spare.data.reference);
   const two = await api(alice, path, organizationSkillFixture("2.0.0", "M4_NEW_VERSION_MUST_NOT_REPLACE_V1")); expect(two.status).toBe(201);
   expect((await api(bob, `${path}/${encodeURIComponent(two.data.reference)}/publish`, { packageSha256: two.data.packageSha256 })).status).toBe(200);
   const secondPath = `${path}/${encodeURIComponent(two.data.reference)}`;

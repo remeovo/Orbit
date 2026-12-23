@@ -1,5 +1,5 @@
 import type { OrganizationSkillTransition } from "@orbit/runtime-contracts";
-import { Controller, Get, Post, Body, Param, Query, Inject, Res } from "@nestjs/common";
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, Inject, Res } from "@nestjs/common";
 import type { ServerResponse } from "node:http";
 import { OrganizationSkillsService } from "./organization-skills.service.js";
 import { OrganizationSkillError } from "./organization-skill-package.js";
@@ -16,6 +16,8 @@ export class OrganizationSkillsController {
   @Get(":reference/package") download(@Param("reference") reference: string, @Res() res: ServerResponse) { return this.respond(res, () => this.service.download(reference)); }
   @Get(":reference/references") references(@Param("reference") reference: string, @Res() res: ServerResponse) { return this.respond(res, () => this.service.references(reference)); }
   @Post(":reference/lifecycle/:action") transition(@Param("reference") reference: string, @Param("action") action: OrganizationSkillTransition, @Body() body: unknown, @Res() res: ServerResponse) { return this.respond(res, () => this.service.transition(reference, action, body)); }
+  @Put(":reference/draft") saveDraft(@Param("reference") reference: string, @Body() body: unknown, @Res() res: ServerResponse) { return this.respond(res, () => this.service.saveDraft(reference, body)); }
+  @Delete(":reference/draft") discardDraft(@Param("reference") reference: string, @Body() body: unknown, @Res() res: ServerResponse) { return this.respond(res, () => this.service.discardDraft(reference, body)); }
   @Post(":reference/publish") publish(@Param("reference") reference: string, @Body() body: unknown, @Res() res: ServerResponse) { return this.respond(res, () => this.service.publish(reference, body)); }
   private async respond(res: ServerResponse, operation: () => unknown, status = 200) {
     res.setHeader("Cache-Control", "no-store");
