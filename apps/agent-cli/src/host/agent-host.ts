@@ -9,6 +9,7 @@ import type { AgentHostEvent } from "./events.js";
 import type { AgentHostEventSubscriber } from "./events.js";
 
 const DEFAULT_EVENT_BUFFER_LIMIT = 128;
+const DEFAULT_EVENT_BUFFER_BYTES = 1024 * 1024;
 
 export type AgentHostEventWindow = {
   oldestEventId: number | null;
@@ -22,8 +23,10 @@ export class AgentHost {
   private readonly sessions = new Map<string, { record: AgentSessionRecord; saved: boolean }>();
   private readonly locked = new Set<string>();
   private readonly eventSubscribers = new Set<AgentHostEventSubscriber>();
-  private readonly eventBuffer: AgentHostEvent[] = [];
+  private readonly eventBuffer: { event: AgentHostEvent; bytes: number }[] = [];
   private readonly eventBufferLimit: number;
+  private readonly eventBufferBytes: number;
+  private bufferedBytes = 0;
   private eventCounter = 0;
 
   constructor(
@@ -31,10 +34,12 @@ export class AgentHost {
       SessionStore,
       "listSummaries" | "load" | "save" | "delete"
     > = new SessionStore(),
-    options: { eventBufferLimit?: number } = {},
+    options: { eventBufferLimit?: number; eventBufferBytes?: number } = {},
   ) {
     const configuredLimit = Math.trunc(options.eventBufferLimit ?? DEFAULT_EVENT_BUFFER_LIMIT);
-    this.eventBufferLimit = configuredLimit > 0 ? configuredLimit : DEFAULT_EVENT_BUFFER_LIMIT;
+    this.eventBufferLimit = Number.isSafeInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : DEFAULT_EVENT_BUFFER_LIMIT;
+    const bytes = options.eventBufferBytes ?? DEFAULT_EVENT_BUFFER_BYTES;
+    this.eventBufferBytes = Number.isSafeInteger(bytes) && bytes > 0 ? bytes : DEFAULT_EVENT_BUFFER_BYTES;
   }
 
   async initialize(): Promise<void> {
@@ -120,13 +125,13 @@ export class AgentHost {
   }
 
   listEventsSince(cursor: number | null = null): AgentHostEvent[] {
-    return this.eventBuffer.filter((event) => cursor === null || event.id > cursor);
+    return this.eventBuffer.filter(({ event }) => cursor === null || event.id > cursor).map(({ event }) => event);
   }
 
   eventWindow(): AgentHostEventWindow {
     return {
-      oldestEventId: this.eventBuffer[0]?.id ?? null,
-      latestEventId: this.eventBuffer.at(-1)?.id ?? null,
+      oldestEventId: this.eventBuffer[0]?.event.id ?? null,
+      latestEventId: this.eventCounter > 0 ? this.eventCounter - 1 : null,
       bufferedEventCount: this.eventBuffer.length,
     };
   }
@@ -139,9 +144,14 @@ export class AgentHost {
       payload,
     };
     this.eventCounter += 1;
-    this.eventBuffer.push(event);
-    if (this.eventBuffer.length > this.eventBufferLimit) {
-      this.eventBuffer.splice(0, this.eventBuffer.length - this.eventBufferLimit);
+    const bytes = Buffer.byteLength(JSON.stringify(event));
+    while (this.eventBuffer.length && (this.eventBuffer.length >= this.eventBufferLimit || this.bufferedBytes + bytes > this.eventBufferBytes)) {
+      this.bufferedBytes -= this.eventBuffer.shift()!.bytes;
+    }
+    // 回放只保留连续的近期事件。过大的事件实时送出，正文仍可通过会话详情查询。
+    if (bytes <= this.eventBufferBytes) {
+      this.eventBuffer.push({ event: structuredClone(event), bytes });
+      this.bufferedBytes += bytes;
     }
     for (const subscriber of this.eventSubscribers) {
       subscriber(event);

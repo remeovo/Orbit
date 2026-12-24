@@ -193,4 +193,22 @@ describe("host/agent-host", () => {
     ).toEqual([second.id, third.id]);
     expect(first.id).not.toBe(second.id);
   });
+
+  it("按字节限制回放窗口，同时给在线订阅者发送完整正文", () => {
+    const host = new AgentHost(undefined, { eventBufferLimit: 128, eventBufferBytes: 1024 });
+    const live = vi.fn();
+    host.subscribeEvents(live);
+    const first = host.emitEvent("chat.started", { message: "甲".repeat(200) });
+    const second = host.emitEvent("chat.completed", { assistant: "乙".repeat(200) });
+    expect(host.listEventsSince()).toEqual([second]);
+    expect(live.mock.calls.flat()).toEqual([first, second]);
+
+    const oversized = host.emitEvent("chat.completed", { assistant: "丙".repeat(500) });
+    expect(live).toHaveBeenLastCalledWith(oversized);
+    expect(host.listEventsSince()).toEqual([]);
+    expect(host.eventWindow()).toEqual({ oldestEventId: null, latestEventId: oversized.id, bufferedEventCount: 0 });
+    const next = host.emitEvent("session.created", { session: { id: "next" } });
+    expect(host.listEventsSince(oversized.id)).toEqual([next]);
+  });
+
 });
