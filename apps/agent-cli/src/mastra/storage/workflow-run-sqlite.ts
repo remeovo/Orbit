@@ -36,7 +36,7 @@ export class WorkflowRunSqlite {
     this.key = pathToFileURL(paths.workflowRunsDatabasePath).href;
   }
 
-  initialize(): Promise<void> {
+  private initialize(): Promise<void> {
     this.ready ??= this.serialize(async () => {
       if (!this.memory) await mkdir(this.paths.root, { recursive: true });
       await this.connect(async (db) => {

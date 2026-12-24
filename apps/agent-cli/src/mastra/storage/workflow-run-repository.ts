@@ -76,11 +76,6 @@ export class MastraWorkflowRunRepository {
     this.repository = new WorkflowRunSqlite(paths, options.persistenceEnabled ?? isLocalPersistenceEnabled());
   }
 
-  /** 在接受请求或恢复任务前导入旧版历史。 */
-  initialize(): Promise<void> {
-    return this.repository.initialize();
-  }
-
   async create(record: StoredMastraWorkflowRun): Promise<StoredMastraWorkflowRun> {
     this.assertBudget(record);
     return this.repository.write(async (db) => {
