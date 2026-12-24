@@ -62,19 +62,24 @@ test("备份保留业务数据库和资源，去除密钥，Registry 路径可�
   await assert.rejects(verifyWorkspaceBackup(result.path), /校验/);
 });
 
-test("备份归并 SQLite 已提交的 WAL，保留实际数据", async t => {
-  const { workspace, destination } = await fixture(t);
-  const path = ".data/workflows/workflows.sqlite";
-  const source = new DatabaseSync(join(workspace, path));
-  try {
-    source.exec("pragma journal_mode=wal; create table fixture(value); insert into fixture values ('committed')");
-    const result = await createWorkspaceBackup(workspace, destination, "1.2.3");
-    const restored = new DatabaseSync(join(result.path, "workspace", path), { readOnly: true });
-    try { assert.equal(restored.prepare("select value from fixture").get().value, "committed"); }
-    finally { restored.close(); }
-    assert.deepEqual(await readdir(join(result.path, "workspace/.data/workflows")), ["workflows.sqlite"]);
-  } finally { source.close(); }
-});
+for (const path of [".data/workflows/workflows.sqlite", ".runtime/mastra/v1/workflow-runs.sqlite"]) {
+  test(`备份并恢复 ${basename(path)} 中已提交的 WAL 数据`, async t => {
+    const { workspace, destination } = await fixture(t);
+    const source = new DatabaseSync(join(workspace, path));
+    try {
+      source.exec("pragma journal_mode=wal; create table fixture(value); insert into fixture values ('committed')");
+      const backup = await createWorkspaceBackup(workspace, destination, "1.2.3");
+      assert.deepEqual((await readdir(join(backup.path, "workspace", dirname(path)))).filter(file => file.startsWith(basename(path))), [basename(path)]);
+      const restored = await restoreWorkspace({ workspace, backupPath: backup.path, port: "34124",
+        confirm: async () => true, stopService: async () => true, startService: async () => {},
+      });
+      assert.equal(restored.status, "restored");
+      const database = new DatabaseSync(join(workspace, path), { readOnly: true });
+      try { assert.equal(database.prepare("select value from fixture").get().value, "committed"); }
+      finally { database.close(); }
+    } finally { source.close(); }
+  });
+}
 
 test("拒绝将备份放回工作区及复制符号链接，不留下半成品", async t => {
   const { workspace, destination, write } = await fixture(t);

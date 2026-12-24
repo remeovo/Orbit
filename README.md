@@ -202,6 +202,8 @@ MCP 客户端与服务端统一使用 `@mastra/mcp`，握手、工具 schema 转
 
 Workflow 定义与模板使用 `/api/workflows` 和 `/api/workflow-templates`。导入使用 Workflow v2 JSON。已有数据库须采用 Workflow 表结构，并通过 `WORKFLOW_DATA_ROOT` 指定目录。部署时同步更新 Web、BFF 和 Runtime。
 
+Agent Runtime 首次使用运行历史时会将 `.runtime/mastra/v1/mappings/workflow-runs.json` 的历史记录导入同一运行目录下的 `workflow-runs.sqlite`。原 JSON 文件会保留，之后的运行只写入 SQLite。桌面工作区备份包含新的历史数据库；回退旧版时，旧版只能读取旧 JSON 中的历史。
+
 主要 BFF API：`/api/agents`、`/api/agent-versions`、`/api/sessions`、`/api/skills`、`/api/workflows`、`/api/workflow-runs`。运行控制支持查询、SSE 事件、取消和按 run 恢复。
 
 ## 开发与验证

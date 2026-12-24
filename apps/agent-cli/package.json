@@ -55,6 +55,7 @@
     "@orbit/runtime-contracts": "workspace:*",
     "@orbit/service-auth": "workspace:*",
     "@orbit/workflow-core": "workspace:*",
+    "@streamparser/json": "0.0.26",
     "dotenv": "^17.2.0",
     "express": "5.1.0",
     "ipaddr.js": "2.2.0",
