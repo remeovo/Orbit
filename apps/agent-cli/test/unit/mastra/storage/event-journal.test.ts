@@ -114,6 +114,52 @@ describe("mastra/storage/event-journal", () => {
     expect(events.every((event) => event.type === "node.status" && event.instanceId !== undefined)).toBe(true);
   });
 
+  it("持久化日志限制缓存运行数，淘汰后保留事件 ID 和磁盘回放", async () => {
+    root = await mkdtemp(path.join(tmpdir(), "orbit-journal-run-cache-"));
+    const journal = new OrbitRuntimeEventJournal({ root, persistenceEnabled: true });
+    for (let i = 0; i < 40; i++) await journal.appendWorkflow(`run-${i}`, { type: "run.status", status: "queued" });
+
+    expect(journal).toHaveProperty("states.size", 32);
+    const updates = await Promise.all([
+      journal.appendWorkflow("run-0", { type: "run.status", status: "running" }),
+      journal.appendWorkflow("run-0", { type: "run.status", status: "succeeded" }),
+    ]);
+    expect(updates.map(event => event.id)).toEqual([2, 3]);
+    expect(await journal.listWorkflow("run-0", 1)).toEqual(updates);
+    await journal.removeWorkflow("run-0");
+    expect(await journal.listWorkflow("run-0")).toEqual([]);
+  });
+
+  it("淘汰超限运行的事件后仍等待资源失败终态，不重新放行普通事件", async () => {
+    root = await mkdtemp(path.join(tmpdir(), "orbit-journal-failure-cache-"));
+    const journal = new OrbitRuntimeEventJournal({ root, persistenceEnabled: true });
+    await expect(journal.appendWorkflow("failed", { type: "node.output", nodeId: "node", output: { text: "x".repeat(WORKFLOW_OUTPUT_LIMITS.eventBytes) } }))
+      .rejects.toMatchObject({ code: "WORKFLOW_OUTPUT_LIMIT_EXCEEDED" });
+    for (let i = 0; i < 40; i++) await journal.appendWorkflow(`run-${i}`, { type: "run.status", status: "queued" });
+    await expect(journal.appendWorkflow("failed", { type: "node.log", nodeId: "node", level: "info", message: "later" }))
+      .rejects.toMatchObject({ code: "WORKFLOW_OUTPUT_LIMIT_EXCEEDED" });
+    const error = new WorkflowOutputLimitError();
+    await expect(journal.appendWorkflow("failed", { type: "run.status", status: "failed", error: { code: error.code, message: error.message } }))
+      .resolves.toMatchObject({ id: 1 });
+  });
+
+  it("大型 Agent 日志按字节淘汰，活跃订阅和非持久化回放仍可用", async () => {
+    root = await mkdtemp(path.join(tmpdir(), "orbit-journal-byte-cache-"));
+    const journal = new OrbitRuntimeEventJournal({ root, persistenceEnabled: true });
+    const seen: number[] = [];
+    const unsubscribe = journal.subscribeAgent("agent-0", event => seen.push(event.id));
+    for (let i = 0; i < 10; i++) await journal.appendAgent(`agent-${i}`, { type: "text.delta", delta: "x".repeat(1_048_576) });
+    expect(journal).toHaveProperty("states.size", 7);
+    expect((await journal.appendAgent("agent-0", { type: "run.status", status: "succeeded" })).id).toBe(2);
+    expect((await journal.listAgent("agent-0")).map(event => event.id)).toEqual([1, 2]);
+    expect(seen).toEqual([1, 2]);
+    unsubscribe();
+
+    const memoryOnly = new OrbitRuntimeEventJournal({ persistenceEnabled: false });
+    for (let i = 0; i < 40; i++) await memoryOnly.appendAgent(`session-${i}`, { type: "text.delta", delta: "history" });
+    expect(await memoryOnly.listAgent("session-0")).toMatchObject([{ id: 1, delta: "history" }]);
+  });
+
   it("存储暂时不可用时明确失败，恢复后不占用或跳过产品 event id", async () => {
     root = path.join(tmpdir(), `orbit-mastra-journal-blocked-${Date.now()}`);
     await writeFile(root, "blocked", "utf8");

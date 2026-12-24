@@ -18,10 +18,14 @@ export type WorkflowRuntimeEventInput = EventWithoutEnvelope<WorkflowRuntimeEven
 type RuntimeEventDomain = "agent" | "workflow";
 type RuntimeJournalEvent = AgentRuntimeEvent | WorkflowRuntimeEvent;
 
+const persistentRunCacheLimit = 32;
+const persistentByteCacheLimit = 8 * 1024 * 1024;
+
 type JournalState = {
   loaded: boolean;
   events: RuntimeJournalEvent[];
   pending: Promise<void>;
+  users: number;
   bytes: number;
   exhausted: boolean;
 };
@@ -39,6 +43,8 @@ export class OrbitRuntimeEventJournal {
   private readonly paths;
   private readonly persistenceEnabled: boolean;
   private readonly states = new Map<string, JournalState>();
+  // 超限到提交失败终态之间保留运行 ID，事件缓存的淘汰不能重新开放写入。
+  private readonly pendingWorkflowFailures = new Set<string>();
   private readonly subscribers = new Map<string, Set<(event: RuntimeJournalEvent) => void>>();
 
   constructor(options: { root?: string; persistenceEnabled?: boolean } = {}) {
@@ -72,12 +78,15 @@ export class OrbitRuntimeEventJournal {
 
   /** 删除达到 retention 的 Workflow 产品事件和内存订阅状态。 */
   async removeWorkflow(runId: string): Promise<void> {
-    const key = journalKey("workflow", runId);
-    const state = this.states.get(key);
-    await state?.pending.catch(() => undefined);
-    this.states.delete(key);
-    this.subscribers.delete(key);
-    if (this.persistenceEnabled) await rm(this.filePath("workflow", runId), { force: true });
+    await this.withState("workflow", runId, async (state) => {
+      if (this.persistenceEnabled) await rm(this.filePath("workflow", runId), { force: true });
+      this.subscribers.delete(journalKey("workflow", runId));
+      this.pendingWorkflowFailures.delete(runId);
+      state.loaded = false;
+      state.events = [];
+      state.bytes = 0;
+      state.exhausted = false;
+    });
   }
 
   private async append(
@@ -85,9 +94,7 @@ export class OrbitRuntimeEventJournal {
     runId: string,
     input: AgentRuntimeEventInput | WorkflowRuntimeEventInput,
   ): Promise<RuntimeJournalEvent> {
-    const state = this.state(domain, runId);
-    let appended: RuntimeJournalEvent | null = null;
-    const operation = state.pending.catch(() => undefined).then(async () => {
+    return this.withState(domain, runId, async (state) => {
       await this.load(domain, runId, state);
       const event = {
         ...input,
@@ -100,40 +107,41 @@ export class OrbitRuntimeEventJournal {
         const terminalFailure = event.type === "run.status" && event.status === "failed" && isWorkflowOutputLimitError("error" in event ? event.error : undefined);
         const last = state.events.at(-1);
         if (terminalFailure && last?.type === "run.status" && last.status === "failed" && isWorkflowOutputLimitError("error" in last ? last.error : undefined)) {
-          appended = last;
-          return;
+          return last;
         }
         try {
           bytes = assertWorkflowOutputBudget(event, terminalFailure ? 1_024 : WORKFLOW_OUTPUT_LIMITS.eventBytes) + 1;
           // 为固定的资源失败终态保留一个事件；恢复和并发 append 共用串行计数。
-          if (!terminalFailure && (state.exhausted || state.bytes + bytes > WORKFLOW_OUTPUT_LIMITS.journalBytes
+          if (!terminalFailure && (state.exhausted || this.pendingWorkflowFailures.has(runId) || state.bytes + bytes > WORKFLOW_OUTPUT_LIMITS.journalBytes
             || state.events.length >= WORKFLOW_OUTPUT_LIMITS.journalEvents)) throw new WorkflowOutputLimitError();
         } catch (error) {
-          if (isWorkflowOutputLimitError(error)) state.exhausted = true;
+          if (isWorkflowOutputLimitError(error) && !state.exhausted) this.pendingWorkflowFailures.add(runId);
           throw error;
         }
       }
       if (this.persistenceEnabled) {
         const filePath = this.filePath(domain, runId);
         await mkdir(path.dirname(filePath), { recursive: true });
-        await appendFile(filePath, `${JSON.stringify(event)}\n`, "utf8");
+        const line = `${JSON.stringify(event)}\n`;
+        await appendFile(filePath, line, "utf8");
+        if (domain === "agent") bytes = Buffer.byteLength(line, "utf8");
       }
       state.events.push(event);
       state.bytes += bytes;
-      if (event.type === "run.status" && event.status === "failed" && isWorkflowOutputLimitError("error" in event ? event.error : undefined)) state.exhausted = true;
-      appended = event;
+      if (domain === "workflow" && event.type === "run.status" && event.status === "failed" && isWorkflowOutputLimitError("error" in event ? event.error : undefined)) {
+        state.exhausted = true;
+        this.pendingWorkflowFailures.delete(runId);
+      }
       for (const subscriber of this.subscribers.get(journalKey(domain, runId)) ?? []) subscriber(event);
+      return event;
     });
-    state.pending = operation;
-    await operation;
-    return appended!;
   }
 
   private async list(domain: RuntimeEventDomain, runId: string, sinceId: number): Promise<RuntimeJournalEvent[]> {
-    const state = this.state(domain, runId);
-    await state.pending.catch(() => undefined);
-    await this.load(domain, runId, state);
-    return state.events.filter((event) => event.id > sinceId).map((event) => structuredClone(event));
+    return this.withState(domain, runId, async (state) => {
+      await this.load(domain, runId, state);
+      return state.events.filter((event) => event.id > sinceId).map((event) => structuredClone(event));
+    });
   }
 
   private subscribe(
@@ -151,13 +159,39 @@ export class OrbitRuntimeEventJournal {
     };
   }
 
-  private state(domain: RuntimeEventDomain, runId: string): JournalState {
+  private async withState<T>(domain: RuntimeEventDomain, runId: string, run: (state: JournalState) => Promise<T>): Promise<T> {
     const key = journalKey(domain, runId);
-    const current = this.states.get(key);
-    if (current) return current;
-    const created: JournalState = { loaded: false, events: [], pending: Promise.resolve(), bytes: 0, exhausted: false };
-    this.states.set(key, created);
-    return created;
+    const state = this.states.get(key) ?? { loaded: false, events: [], pending: Promise.resolve(), users: 0, bytes: 0, exhausted: false };
+    this.states.set(key, state);
+    // 读取、写入与清理复用同一条队列，防止淘汰后重新分配正在写入的事件 ID。
+    state.users++;
+    const operation = state.pending.then(() => run(state));
+    state.pending = operation.then(() => undefined, () => undefined);
+    try { return await operation; }
+    finally {
+      if (--state.users === 0) {
+        this.states.delete(key);
+        if (state.loaded && (!this.persistenceEnabled || state.bytes <= persistentByteCacheLimit)) this.states.set(key, state);
+        if (this.persistenceEnabled) this.trimCache();
+      }
+    }
+  }
+
+  private trimCache(): void {
+    let entries = 0;
+    let bytes = 0;
+    for (const state of this.states.values()) {
+      if (state.users > 0) continue;
+      entries++;
+      bytes += state.bytes;
+    }
+    for (const [key, state] of this.states) {
+      if (entries <= persistentRunCacheLimit && bytes <= persistentByteCacheLimit) break;
+      if (state.users > 0) continue;
+      this.states.delete(key);
+      entries--;
+      bytes -= state.bytes;
+    }
   }
 
   private async load(domain: RuntimeEventDomain, runId: string, state: JournalState): Promise<void> {
