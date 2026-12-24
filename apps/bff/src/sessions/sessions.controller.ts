@@ -43,6 +43,15 @@ export class SessionsController {
 
   @Get(":sessionId")
   async sessionDetail(@Param("sessionId") sessionId: string, @Res() res: ServerResponse): Promise<void> {
-    writeProxyResult(res, await this.agentProxy.sessionDetail(sessionId));
+    if (res.destroyed) return;
+    const controller = new AbortController();
+    const close = () => controller.abort();
+    res.once("close", close);
+    try {
+      const detail = await this.agentProxy.sessionDetail(sessionId, controller.signal);
+      if (!res.destroyed) writeProxyResult(res, detail);
+    } finally {
+      res.off("close", close);
+    }
   }
 }

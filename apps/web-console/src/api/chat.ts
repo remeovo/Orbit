@@ -223,8 +223,8 @@ export async function fetchHealth(): Promise<HealthStatus> {
 }
 
 /** Fetches the current session list through the BFF. */
-export async function fetchSessions(): Promise<SessionSummary[]> {
-  const response = await requestJson<JsonObject>("/api/sessions");
+export async function fetchSessions(signal?: AbortSignal): Promise<SessionSummary[]> {
+  const response = await requestJson<JsonObject>("/api/sessions", { signal });
   const sessions = Array.isArray(response.sessions) ? response.sessions : [];
   return sessions.map(normalizeSessionSummary).filter((session) => session.id);
 }
@@ -249,9 +249,10 @@ export async function deleteSession(sessionId: string): Promise<void> {
 }
 
 /** Fetches one session and its transcript through the BFF. */
-export async function fetchSession(sessionId: string): Promise<SessionDetail> {
+export async function fetchSession(sessionId: string, signal?: AbortSignal): Promise<SessionDetail> {
   const response = await requestJson<JsonObject>(
     `/api/sessions/${encodeURIComponent(sessionId)}`,
+    { signal },
   );
   return normalizeSessionDetail(response.session);
 }

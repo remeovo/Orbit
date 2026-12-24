@@ -107,8 +107,10 @@ export class AgentService {
     return this.skills.resolveAgentSkills(input);
   }
 
-  async getSessionDetail(sessionId: string) {
-    const session = await this.host.getSession(sessionId);
+  /** 读取单个会话正文，允许 HTTP 客户端取消过期的请求。 */
+  async getSessionDetail(sessionId: string, signal?: AbortSignal) {
+    const session = await this.host.getSession(sessionId, signal);
+    signal?.throwIfAborted();
     return session ? summarizeSessionTranscript(session) : null;
   }
 

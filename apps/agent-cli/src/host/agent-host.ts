@@ -72,14 +72,16 @@ export class AgentHost {
   }
 
   /** 读取在用会话或按需从磁盘加载，不缓存详情读取结果。 */
-  async getSession(sessionId: string): Promise<AgentSessionRecord | null> {
+  async getSession(sessionId: string, signal?: AbortSignal): Promise<AgentSessionRecord | null> {
     assertLocalSessionAccess();
     for (;;) {
+      signal?.throwIfAborted();
       const current = this.sessions.get(sessionId);
       if (current) return current.record;
       const summary = this.summaries.get(sessionId);
       if (!summary) return null;
-      const record = await this.sessionStore.load(sessionId);
+      const record = await this.sessionStore.load(sessionId, signal);
+      signal?.throwIfAborted();
       // 读盘期间可能已经开始新回合、保存了更新或删除了会话。
       const latest = this.sessions.get(sessionId);
       if (latest) return latest.record;

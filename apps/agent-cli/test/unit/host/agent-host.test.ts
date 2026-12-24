@@ -80,15 +80,16 @@ describe("host/agent-host", () => {
     expect(host.listSessionSummaries()).toMatchObject([{ id: original.id, title: "原始标题", messageCount: 2 }]);
     expect(load).not.toHaveBeenCalled();
 
-    const restored = await host.getSession(original.id);
+    const signal = new AbortController().signal;
+    const restored = await host.getSession(original.id, signal);
     expect(restored?.history).toEqual(original.history);
-    expect(load.mock.calls).toEqual([[original.id]]);
+    expect(load.mock.calls).toEqual([[original.id, signal]]);
     expect(await host.getSession(original.id)).not.toBe(restored);
 
     const recent = await host.createSession();
     load.mockClear();
     expect(await host.getSession(recent.id)).toMatchObject({ id: recent.id, history: [] });
-    expect(load.mock.calls).toEqual([[recent.id]]);
+    expect(load.mock.calls).toEqual([[recent.id, undefined]]);
   });
 
   it("加载冷会话时拒绝重入和删除，写失败后保留正文直到保存成功", async () => {

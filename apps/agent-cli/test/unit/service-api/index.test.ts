@@ -251,11 +251,16 @@ describe("agent service", () => {
     const { service, host } = createHarness();
     const session = await service.createSession();
     const gate = Promise.withResolvers<void>();
-    const save = vi.spyOn(host, "persistSession").mockImplementationOnce(async () => { await gate.promise; });
+    const persist = host.persistSession.bind(host);
+    const save = vi.spyOn(host, "persistSession").mockImplementationOnce(async record => {
+      await gate.promise;
+      await persist(record);
+    });
     const chat = service.chat({ session_id: session.id, message: "waiting for save" });
     try {
       await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
       expect(service.listSessionSummaries()).toMatchObject([{ id: session.id, busy: true, messageCount: 2 }]);
+      expect(service.replayEventsSince(null).map(event => event.type)).toEqual(["session.created", "chat.started"]);
       await expect(service.deleteSession(session.id)).resolves.toBe("busy");
       await expect(service.chat({ session_id: session.id, message: "concurrent" })).resolves.toMatchObject({ error: { code: "SESSION_BUSY" } });
     } finally {
@@ -263,6 +268,21 @@ describe("agent service", () => {
       await chat;
     }
     expect(service.listSessionSummaries()).toMatchObject([{ id: session.id, busy: false, messageCount: 2 }]);
+    expect(service.replayEventsSince(null).at(-1)).toMatchObject({
+      type: "chat.completed", payload: { session: { id: session.id, busy: false, messageCount: 2 } },
+    });
+  });
+
+  it("保存失败会发布失败事件并释放会话运行锁", async () => {
+    const { service, host } = createHarness();
+    const session = await service.createSession();
+    vi.spyOn(host, "persistSession").mockRejectedValueOnce(new Error("disk unavailable"));
+
+    await expect(service.chat({ session_id: session.id, message: "test" })).rejects.toThrow("disk unavailable");
+    expect(service.replayEventsSince(null).map(event => event.type)).toEqual(["session.created", "chat.started", "chat.failed"]);
+    expect(service.replayEventsSince(null).at(-1)?.payload).toMatchObject({
+      error: { code: "SESSION_PERSISTENCE_FAILED" }, session: { id: session.id, busy: false },
+    });
   });
 
   it("records transcript and host lifecycle events around Agent execution", async () => {

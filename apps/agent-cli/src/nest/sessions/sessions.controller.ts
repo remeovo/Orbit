@@ -31,17 +31,24 @@ export class SessionsController {
 
   @Get(":sessionId")
   async detail(@Param("sessionId") sessionId: string, @Res() res: ServerResponse): Promise<void> {
-    const session = await this.service.getSessionDetail(sessionId);
-    writeJson(
-      res,
-      session ? 200 : 404,
-      session
+    if (res.destroyed) return;
+    const controller = new AbortController();
+    const close = () => controller.abort();
+    res.once("close", close);
+    try {
+      const session = await this.service.getSessionDetail(sessionId, controller.signal);
+      if (res.destroyed) return;
+      writeJson(res, session ? 200 : 404, session
         ? { ok: true, session }
         : {
             ok: false,
             error: { code: "SESSION_NOT_FOUND", message: `session not found: ${sessionId}` },
-          },
-    );
+          });
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      res.off("close", close);
+    }
   }
 
   @Delete(":sessionId")

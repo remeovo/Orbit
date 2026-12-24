@@ -1,7 +1,6 @@
 import { getErrorMessage, createAppError } from "../../../lib/errors/error-factory";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  createAgentEventStream,
   createSession,
   deleteSession,
   fetchHealth,
@@ -14,7 +13,7 @@ import {
   type SessionDetail,
   type SessionSummary,
 } from "../../../api/index";
-import { shouldReloadSessionFromAgentEvent } from "../lib/chat-stream-state";
+import { shouldReloadSessionFromAgentEvent, subscribeToChatUpdates } from "../lib/chat-stream-state";
 import { sessionResource } from "../lib/session-resources";
 import { readChatNavigation, saveChatNavigation } from "../lib/chat-navigation-storage";
 import { resolveActiveSessionId } from "../lib/session-selection";
@@ -56,7 +55,7 @@ export function useChat(
   const activeSessionIdRef = useRef(activeSessionId);
   const streamingSessionIdRef = useRef<string | null>(null);
   const request = useRef<AbortController | null>(null);
-  const loadGeneration = useRef(0);
+  const detailRequest = useRef<{ controller: AbortController; showLoading: boolean } | null>(null);
   const [notice, setNotice] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const activeSummary = sessions.find(
@@ -104,9 +103,10 @@ export function useChat(
     }
   }
 
-  async function refreshSessions(): Promise<void> {
-    const next = sortSessionsByRecent(await fetchSessions());
-    setSessions(next);
+  async function refreshSessions(signal?: AbortSignal): Promise<void> {
+    const next = await fetchSessions(signal);
+    if (signal?.aborted) return;
+    setSessions(sortSessionsByRecent(next));
     setSessionsReady(true);
   }
 
@@ -114,44 +114,48 @@ export function useChat(
     sessionId: string,
     options: { silent?: boolean } = {},
   ): Promise<void> {
-    if (!options.silent) {
-      setLoadState("loading");
-    }
-    const epoch = ++loadGeneration.current;
+    const showLoading = !options.silent || detailRequest.current?.showLoading === true;
+    detailRequest.current?.controller.abort();
+    const controller = new AbortController();
+    detailRequest.current = { controller, showLoading };
+    if (showLoading) setLoadState("loading");
     try {
-      const detail = await fetchSession(sessionId);
-      if (epoch !== loadGeneration.current || activeSessionIdRef.current !== sessionId) return;
+      const detail = await fetchSession(sessionId, controller.signal);
+      if (controller.signal.aborted) return;
       setActiveSession(detail);
       setError(null);
     } catch (err) {
-      if (epoch === loadGeneration.current && activeSessionIdRef.current === sessionId) setError(getErrorMessage(err));
+      if (!controller.signal.aborted) setError(getErrorMessage(err));
     } finally {
-      if (epoch === loadGeneration.current && !options.silent) {
-        setLoadState("idle");
+      if (detailRequest.current?.controller === controller) {
+        detailRequest.current = null;
+        if (showLoading) setLoadState("idle");
       }
     }
+  }
+
+  function changeActiveSession(id: string | null) {
+    detailRequest.current?.controller.abort();
+    detailRequest.current = null;
+    activeSessionIdRef.current = id;
+    setActiveSessionId(id);
+    setActiveSession(null);
+    setLoadState("idle");
   }
 
   function selectSession(id: string) {
     if (request.current) return;
     if (activeSessionIdRef.current === id) { onOpen(); return; }
-    loadGeneration.current++;
-    activeSessionIdRef.current = id;
-    setActiveSessionId(id);
-    setActiveSession(null);
+    changeActiveSession(id);
     setNotice("");
     onOpen();
   }
 
   function startNewChat() {
     if (request.current) return;
-    loadGeneration.current++;
-    activeSessionIdRef.current = null;
-    setActiveSessionId(null);
-    setActiveSession(null);
+    changeActiveSession(null);
     setNotice("");
     setError(null);
-    setLoadState("idle");
     onOpen();
     requestAnimationFrame(() => textareaRef.current?.focus());
   }
@@ -177,6 +181,9 @@ export function useChat(
     if (!draft.trim() || isBusy || loadState === "loading" || request.current ||
         (activeSessionId && activeSession?.id !== activeSessionId)) return;
 
+    // 正在返回的后台刷新不能覆盖本地流式回复。
+    detailRequest.current?.controller.abort();
+    detailRequest.current = null;
     const message = draft.trim();
     const controller = new AbortController();
     request.current = controller;
@@ -273,7 +280,7 @@ export function useChat(
         targetSession.agent ?? null,
         controller.signal,
       );
-      await loadSession(targetSessionId, { silent: true });
+      if (!controller.signal.aborted) await loadSession(targetSessionId, { silent: true });
       setError(null);
     } catch (err) {
       if (controller.signal.aborted) {
@@ -299,33 +306,36 @@ export function useChat(
     await sendDraft();
   }
 
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => () => {
+    request.current?.abort();
+    detailRequest.current?.controller.abort();
+    detailRequest.current = null;
+  }, []);
 
   useEffect(() => {
-    activeSessionIdRef.current = activeSessionId;
     saveChatNavigation("activeSession", activeSessionId);
   }, [activeSessionId]);
 
   useEffect(() => {
     setStreamState("connecting");
     try {
-      const stream = createAgentEventStream({
-        onOpen: () => setStreamState("connected"),
-        onError: () => setStreamState("disconnected"),
-        onEvent: () => {
-          void refreshSessions().catch(err => setError(getErrorMessage(err)));
-          const currentSessionId = activeSessionIdRef.current;
-          if (
-            currentSessionId && shouldReloadSessionFromAgentEvent({
-              activeSessionId: currentSessionId,
-              streamingSessionId: streamingSessionIdRef.current,
-            })
-          ) {
-            void loadSession(currentSessionId, { silent: true });
+      return subscribeToChatUpdates({
+        setStreamState,
+        refreshSessions: signal => refreshSessions(signal).catch(err => {
+          if (!signal.aborted) setError(getErrorMessage(err));
+        }),
+        getSessionToReload: event => {
+          const activeId = activeSessionIdRef.current;
+          return shouldReloadSessionFromAgentEvent(event, {
+            activeSessionId: activeId, streamingSessionId: streamingSessionIdRef.current,
+          }) ? activeId : null;
+        },
+        reloadSession: async id => {
+          if (activeSessionIdRef.current === id && streamingSessionIdRef.current !== id) {
+            await loadSession(id, { silent: true });
           }
         },
       });
-      return () => stream.close();
     } catch {
       setStreamState("disconnected");
       return undefined;
@@ -333,7 +343,7 @@ export function useChat(
   }, []);
 
   useEffect(() => {
-    if (activeSessionId && streamingSessionIdRef.current !== activeSessionId) {
+    if (activeSessionId && activeSessionIdRef.current === activeSessionId && streamingSessionIdRef.current !== activeSessionId) {
       void loadSession(activeSessionId);
     }
   }, [activeSessionId]);
@@ -349,9 +359,7 @@ export function useChat(
     if (nextActiveSessionId === activeSessionId) {
       return;
     }
-    activeSessionIdRef.current = nextActiveSessionId;
-    setActiveSessionId(nextActiveSessionId);
-    setActiveSession(null);
+    changeActiveSession(nextActiveSessionId);
   }, [activeSessionId, visibleSessions, sessionsReady]);
 
   useEffect(() => {

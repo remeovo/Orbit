@@ -166,7 +166,7 @@ export class SessionStore {
     }
   }
 
-  private async loadLatestJournalSession(sessionId: string): Promise<AgentSessionRecord | null> {
+  private async loadLatestJournalSession(sessionId: string, signal?: AbortSignal): Promise<AgentSessionRecord | null> {
     const target = this.sessionJournalPath(sessionId);
     const handle = await open(target, "r").catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return undefined;
@@ -179,10 +179,12 @@ export class SessionStore {
       const info = await handle.stat();
       let position = info.size;
       while (position > 0) {
+        signal?.throwIfAborted();
         const size = Math.min(position, 64 * 1024);
         position -= size;
         const buffer = Buffer.allocUnsafe(size);
         const { bytesRead } = await handle.read(buffer, 0, size, position);
+        signal?.throwIfAborted();
         let end = bytesRead;
         while (end > 0 || position === 0) {
           const newline = end > 0 ? buffer.lastIndexOf(10, end - 1) : -1;
@@ -249,24 +251,28 @@ export class SessionStore {
     });
   }
 
-  async load(sessionId: string): Promise<AgentSessionRecord | null> {
+  /** 读取最近的会话记录，可在扫描日志时取消。 */
+  async load(sessionId: string, signal?: AbortSignal): Promise<AgentSessionRecord | null> {
     assertLocalSessionAccess();
+    signal?.throwIfAborted();
     if (!isLocalPersistenceEnabled()) {
       return null;
     }
-    const journalSession = await this.loadLatestJournalSession(sessionId);
+    const journalSession = await this.loadLatestJournalSession(sessionId, signal);
+    signal?.throwIfAborted();
     if (journalSession) {
       return journalSession;
     }
-    return this.loadSnapshot(sessionId);
+    return this.loadSnapshot(sessionId, signal);
   }
 
-  private async loadSnapshot(sessionId: string): Promise<AgentSessionRecord | null> {
+  private async loadSnapshot(sessionId: string, signal?: AbortSignal): Promise<AgentSessionRecord | null> {
     const target = this.sessionPath(sessionId);
-    const raw = await readFile(target, "utf8").catch((error: NodeJS.ErrnoException) => {
+    const raw = await readFile(target, { encoding: "utf8", signal }).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return "";
       throw error;
     });
+    signal?.throwIfAborted();
     if (!raw.trim()) return null;
     const parsed = JSON.parse(raw) as PersistedSessionRecord | PersistedSessionEnvelope;
     if (isPersistedSessionEnvelope(parsed)) {

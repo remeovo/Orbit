@@ -6,6 +6,7 @@ import type {
 } from "@orbit/runtime-contracts";
 import { recordAuditEvent } from "../audit/runtime.js";
 import type { AgentHost } from "../host/agent-host.js";
+import type { AgentHostEvent } from "../host/events.js";
 import type { ToolServiceLike } from "../tools/service.js";
 import {
   normalizeAgentRuntimeContext,
@@ -77,6 +78,7 @@ export class ChatService {
         },
       };
     }
+    let terminalEvent: Pick<AgentHostEvent, "type" | "payload"> | undefined;
     try {
       if (agent) {
         session.agent = agent;
@@ -166,10 +168,7 @@ export class ChatService {
             rounds: session.rounds,
           },
         });
-        this.host.emitEvent("chat.failed", {
-          session: summarizeSession(session),
-          error,
-        });
+        terminalEvent = { type: "chat.failed", payload: { error } };
         return {
           ok: false,
           error,
@@ -190,39 +189,37 @@ export class ChatService {
           rounds: session.rounds,
         },
       });
-      this.host.emitEvent("chat.completed", {
-        session: summarizeSession(session),
-        assistant: result.text,
-      });
+      terminalEvent = { type: "chat.completed", payload: { assistant: result.text } };
       return {
         ok: true,
         session: summarizeSession(session),
         assistant: result.text,
       };
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      terminalEvent = { type: "chat.failed", payload: { error: { code: "AGENT_EXECUTION_FAILED", message } } };
       await recordAuditEvent({
         category: "session",
         action: "chat",
         outcome: "failed",
         subject: session.id,
-        summary: error instanceof Error ? error.message : String(error),
+        summary: message,
         sessionId: session.id,
         metadata: { rounds: session.rounds },
-      });
-      this.host.emitEvent("chat.failed", {
-        session: summarizeSession(session),
-        error: {
-          code: "AGENT_EXECUTION_FAILED",
-          message: error instanceof Error ? error.message : String(error),
-        },
       });
       throw error;
     } finally {
       try {
         session.updatedAt = Date.now();
         await this.host.persistSession(session);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        terminalEvent = { type: "chat.failed", payload: { error: { code: "SESSION_PERSISTENCE_FAILED", message } } };
+        throw error;
       } finally {
         this.host.releaseSession(session);
+        // 接收事件的客户端会立即刷新列表，必须能读到已解除占用的会话。
+        if (terminalEvent) this.host.emitEvent(terminalEvent.type, { ...terminalEvent.payload, session: summarizeSession(session) });
       }
     }
   }
