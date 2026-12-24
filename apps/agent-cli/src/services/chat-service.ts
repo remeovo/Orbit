@@ -10,8 +10,6 @@ import type { ToolServiceLike } from "../tools/service.js";
 import {
   normalizeAgentRuntimeContext,
   summarizeSession,
-  summarizeSessionTranscript,
-  type AgentSessionRecord,
 } from "../service-api/sessions.js";
 
 /** 聊天请求，供 HTTP 适配与进程内调用复用。 */
@@ -32,30 +30,14 @@ export class ChatService {
   constructor(
     private readonly host: Pick<
       AgentHost,
-      "createSessionSync" | "persistSession" | "listSessions" | "getSession" | "emitEvent"
+      "createSession" | "createSessionSync" | "persistSession" | "acquireSession" | "releaseSession" | "emitEvent"
     >,
     private readonly tools: Pick<ToolServiceLike, "listToolRegistrations">,
     private readonly runtime: Pick<RuntimeGateway, "agent" | "memory">,
   ) {}
 
-  createSession(agent?: unknown): AgentSessionRecord {
-    const normalizedAgent = normalizeAgentRuntimeContext(agent);
-    const record = this.host.createSessionSync(normalizedAgent);
-    void this.host.persistSession(record);
-    return record;
-  }
-
-  listSessions(): AgentSessionRecord[] {
-    return this.host.listSessions();
-  }
-
-  getSession(sessionId: string): AgentSessionRecord | null {
-    return this.host.getSession(sessionId);
-  }
-
-  getSessionDetail(sessionId: string): Record<string, unknown> | null {
-    const session = this.getSession(sessionId);
-    return session ? summarizeSessionTranscript(session) : null;
+  createSession(agent?: unknown) {
+    return this.host.createSession(normalizeAgentRuntimeContext(agent));
   }
 
   async chat(
@@ -75,29 +57,26 @@ export class ChatService {
     }
 
     const agent = normalizeAgentRuntimeContext(input.agent);
-    const session = input.session_id
-      ? this.getSession(String(input.session_id))
-      : this.createSession(agent);
+    const sessionId = input.session_id ? String(input.session_id) : this.host.createSessionSync(agent).id;
+    const session = await this.host.acquireSession(sessionId);
     if (!session) {
       return {
         ok: false,
         error: {
           code: "SESSION_NOT_FOUND",
-          message: `session not found: ${String(input.session_id)}`,
+          message: `session not found: ${sessionId}`,
         },
       };
     }
-    if (session.busy) {
+    if (session === "busy") {
       return {
         ok: false,
         error: {
           code: "SESSION_BUSY",
-          message: `session is busy: ${session.id}`,
+          message: `session is busy: ${sessionId}`,
         },
       };
     }
-    // 准备 Memory、工具目录和审计也是本轮执行的一部分，必须在首次 await 前占用会话。
-    session.busy = true;
     try {
       if (agent) {
         session.agent = agent;
@@ -239,9 +218,12 @@ export class ChatService {
       });
       throw error;
     } finally {
-      session.busy = false;
-      session.updatedAt = Date.now();
-      await this.host.persistSession(session);
+      try {
+        session.updatedAt = Date.now();
+        await this.host.persistSession(session);
+      } finally {
+        this.host.releaseSession(session);
+      }
     }
   }
 }

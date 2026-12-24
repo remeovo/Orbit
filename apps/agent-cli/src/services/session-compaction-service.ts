@@ -16,7 +16,7 @@ function estimate(messages: Array<{ content: MemoryMessage["content"] }>) {
 /** 在会话锁内总结旧上下文并切换 Memory 分支，原始线程和展示历史保持完整。 */
 export class SessionCompactionService {
   constructor(
-    private readonly host: Pick<AgentHost, "getSession" | "persistSession">,
+    private readonly host: Pick<AgentHost, "acquireSession" | "persistSession" | "releaseSession">,
     private readonly runtime: Pick<RuntimeGateway, "agent" | "memory">,
   ) {}
 
@@ -26,15 +26,13 @@ export class SessionCompactionService {
   ): Promise<SessionCompactionResult> {
     if (!Number.isSafeInteger(keepRecent) || keepRecent < 1)
       throw new Error("keepRecent 必须是正整数。");
-    const session = this.host.getSession(sessionId);
+    const session = await this.host.acquireSession(sessionId);
     if (!session)
       throw Object.assign(new Error(`session not found: ${sessionId}`), {
         code: "SESSION_NOT_FOUND",
       });
-    if (session.busy)
+    if (session === "busy")
       throw Object.assign(new Error(`session is busy: ${sessionId}`), { code: "SESSION_BUSY" });
-    if (!this.runtime.memory.compactThread) throw new Error("当前 Memory 后端不支持上下文压缩。");
-    session.busy = true;
     const previousBinding = session.memoryBinding;
     let newThreadId: string | undefined;
     const ownerId = previousBinding?.ownerId ?? "local-owner";
@@ -42,6 +40,7 @@ export class SessionCompactionService {
     const sourceThreadId = previousBinding?.threadId ?? sessionId;
     const ownership = { ownerId, resourceId, threadId: sourceThreadId };
     try {
+      if (!this.runtime.memory.compactThread) throw new Error("当前 Memory 后端不支持上下文压缩。");
       const messages: MemoryMessage[] = [];
       const thread = previousBinding ? await this.runtime.memory.getThread(ownership) : null;
       const previousSummary =
@@ -131,7 +130,7 @@ export class SessionCompactionService {
         await this.runtime.memory.deleteThread({ ownerId, resourceId, threadId: newThreadId });
       throw error;
     } finally {
-      session.busy = false;
+      this.host.releaseSession(session);
     }
   }
 }

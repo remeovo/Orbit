@@ -135,7 +135,7 @@ afterEach(() => {
 describe("agent service", () => {
   it("同一会话在准备 Memory 时即拒绝第二个请求，避免 CLI 和 HTTP 并发覆盖历史", async () => {
     const { service, createThread, generate } = createHarness();
-    const session = service.createSession();
+    const session = await service.createSession();
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
     const normalCreate = createThread.getMockImplementation()!;
@@ -159,16 +159,16 @@ describe("agent service", () => {
 
   it("Memory 初始化失败会释放会话并允许重试", async () => {
     const { service, createThread } = createHarness();
-    const session = service.createSession();
+    const session = await service.createSession();
     createThread.mockRejectedValueOnce(new Error("memory unavailable"));
     await expect(service.chat({ session_id: session.id, message: "first" })).rejects.toThrow("memory unavailable");
     expect(session.busy).toBe(false);
     await expect(service.chat({ session_id: session.id, message: "retry" })).resolves.toMatchObject({ ok: true });
   });
 
-  it("requires an explicit RuntimeGateway and creates Mastra-bound sessions", () => {
+  it("requires an explicit RuntimeGateway and creates Mastra-bound sessions", async () => {
     const { service, runtimeGateway } = createHarness();
-    const session = service.createSession({ id: "agent-1", name: "Agent 1", skills: [] });
+    const session = await service.createSession({ id: "agent-1", name: "Agent 1", skills: [] });
 
     expect(service.runtimeGateway).toBe(runtimeGateway);
     expect(service.workflowRuntime).toBe(runtimeGateway.workflow);
@@ -181,7 +181,7 @@ describe("agent service", () => {
 
   it("delegates generate to AgentRuntimePort with one owner/resource/thread identity", async () => {
     const { service, generate, createThread } = createHarness();
-    const session = service.createSession();
+    const session = await service.createSession();
 
     await expect(service.chat({ session_id: session.id, message: "hello" })).resolves.toMatchObject({
       ok: true,
@@ -211,7 +211,7 @@ describe("agent service", () => {
 
   it("delegates stream to AgentRuntimePort and forwards deltas", async () => {
     const { service, stream } = createHarness();
-    const session = service.createSession();
+    const session = await service.createSession();
     const deltas: string[] = [];
 
     const response = await service.chat(
@@ -228,9 +228,9 @@ describe("agent service", () => {
     let release!: (result: AgentRunResult) => void;
     const pending = new Promise<AgentRunResult>((resolve) => { release = resolve; });
     const { service } = createHarness({ generate: async () => pending });
-    const session = service.createSession();
+    const session = await service.createSession();
     const first = service.chat({ session_id: session.id, message: "first" });
-    await vi.waitFor(() => expect(service.getSession(session.id)?.busy).toBe(true));
+    await vi.waitFor(async () => expect((await service.getSession(session.id))?.busy).toBe(true));
 
     await expect(service.chat({ session_id: session.id, message: "second" })).resolves.toMatchObject({
       ok: false,
@@ -244,16 +244,34 @@ describe("agent service", () => {
     } as GenerateAgentCommand;
     release(resultFor(command));
     await first;
-    expect(service.getSession(session.id)?.busy).toBe(false);
+    expect((await service.getSession(session.id))?.busy).toBe(false);
+  });
+
+  it("对话完成后保持占用直到保存结束，避免并发删除和遗漏新消息", async () => {
+    const { service, host } = createHarness();
+    const session = await service.createSession();
+    const gate = Promise.withResolvers<void>();
+    const save = vi.spyOn(host, "persistSession").mockImplementationOnce(async () => { await gate.promise; });
+    const chat = service.chat({ session_id: session.id, message: "waiting for save" });
+    try {
+      await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+      expect(service.listSessionSummaries()).toMatchObject([{ id: session.id, busy: true, messageCount: 2 }]);
+      await expect(service.deleteSession(session.id)).resolves.toBe("busy");
+      await expect(service.chat({ session_id: session.id, message: "concurrent" })).resolves.toMatchObject({ error: { code: "SESSION_BUSY" } });
+    } finally {
+      gate.resolve();
+      await chat;
+    }
+    expect(service.listSessionSummaries()).toMatchObject([{ id: session.id, busy: false, messageCount: 2 }]);
   });
 
   it("records transcript and host lifecycle events around Agent execution", async () => {
     const { service } = createHarness();
-    const session = service.createSession();
+    const session = await service.createSession();
 
     await service.chat({ session_id: session.id, message: "event test" });
 
-    expect(service.getSessionDetail(session.id)).toMatchObject({
+    expect(await service.getSessionDetail(session.id)).toMatchObject({
       id: session.id,
       rounds: 1,
       messages: [

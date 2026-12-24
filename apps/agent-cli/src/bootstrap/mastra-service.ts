@@ -81,7 +81,7 @@ export async function createMastraAgentService(
     memory: shared.memory,
     resolveTools: (command) => tools.resolveForAgent(command),
     resolveSkillInstructions: async (command) => {
-      const session = host.getSession(command.sessionId);
+      const session = await host.getSession(command.sessionId);
       if (!session?.agent) return [];
       const resolved = resolveBoundSkills(session.agent);
       if (!resolved.ok) throw new Error("agent skill binding could not be loaded");

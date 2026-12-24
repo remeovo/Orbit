@@ -1,9 +1,8 @@
-import type { AgentSessionRecord } from "../service-api/sessions.js";
+import type { AgentSessionRecord, AgentSessionSummary } from "../service-api/sessions.js";
 import { createAgentSessionRecord } from "../service-api/sessions.js";
 import type { AgentRuntimeContext } from "../service-api/sessions.js";
 import { nowMs } from "../service-api/sessions.js";
-import { sortSessionsByCreatedAt } from "../service-api/sessions.js";
-import { summarizeSession } from "../service-api/sessions.js";
+import { sortSessionsByCreatedAt, summarizeSession } from "../service-api/sessions.js";
 import { assertLocalSessionAccess } from "../service-api/sessions.js";
 import { SessionStore } from "../service-api/session-store.js";
 import type { AgentHostEvent } from "./events.js";
@@ -18,7 +17,10 @@ export type AgentHostEventWindow = {
 };
 
 export class AgentHost {
-  private readonly sessions = new Map<string, AgentSessionRecord>();
+  private readonly summaries = new Map<string, AgentSessionSummary>();
+  // 完整记录仅用于正在修改、尚未保存或明确禁用持久化的会话。
+  private readonly sessions = new Map<string, { record: AgentSessionRecord; saved: boolean }>();
+  private readonly locked = new Set<string>();
   private readonly eventSubscribers = new Set<AgentHostEventSubscriber>();
   private readonly eventBuffer: AgentHostEvent[] = [];
   private readonly eventBufferLimit: number;
@@ -27,7 +29,7 @@ export class AgentHost {
   constructor(
     private readonly sessionStore: Pick<
       SessionStore,
-      "list" | "save" | "delete"
+      "listSummaries" | "load" | "save" | "delete"
     > = new SessionStore(),
     options: { eventBufferLimit?: number } = {},
   ) {
@@ -36,21 +38,78 @@ export class AgentHost {
   }
 
   async initialize(): Promise<void> {
-    const records = await this.sessionStore.list();
+    const summaries = await this.sessionStore.listSummaries();
     this.sessions.clear();
-    for (const session of records) {
-      this.sessions.set(session.id, session);
+    this.summaries.clear();
+    for (const summary of summaries) this.summaries.set(summary.id, summary);
+  }
+
+  /** HTTP 列表及桥接状态直接读取摘要，不加载会话正文。 */
+  listSessionSummaries(): AgentSessionSummary[] {
+    assertLocalSessionAccess();
+    const result = new Map(this.summaries);
+    for (const [id, { record }] of this.sessions) result.set(id, summarizeSession(record));
+    for (const id of this.locked) {
+      const summary = result.get(id);
+      if (summary && !summary.busy) result.set(id, { ...summary, busy: true });
+    }
+    return sortSessionsByCreatedAt(result.values());
+  }
+
+  /** 为兼容需要完整会话的内部调用，按顺序读取，列表不留在宿主内。 */
+  async listSessions(): Promise<AgentSessionRecord[]> {
+    const records: AgentSessionRecord[] = [];
+    for (const { id } of this.listSessionSummaries()) {
+      const record = await this.getSession(id);
+      if (record) records.push(record);
+    }
+    return records;
+  }
+
+  /** 读取在用会话或按需从磁盘加载，不缓存详情读取结果。 */
+  async getSession(sessionId: string): Promise<AgentSessionRecord | null> {
+    assertLocalSessionAccess();
+    for (;;) {
+      const current = this.sessions.get(sessionId);
+      if (current) return current.record;
+      const summary = this.summaries.get(sessionId);
+      if (!summary) return null;
+      const record = await this.sessionStore.load(sessionId);
+      // 读盘期间可能已经开始新回合、保存了更新或删除了会话。
+      const latest = this.sessions.get(sessionId);
+      if (latest) return latest.record;
+      if (this.summaries.get(sessionId) !== summary) continue;
+      if (record) return { ...record, busy: this.locked.has(sessionId) };
+      this.summaries.delete(sessionId);
+      return null;
     }
   }
 
-  listSessions(): AgentSessionRecord[] {
+  /** 在读取正文前占用会话，防止两个请求各自加载旧快照后同时修改。 */
+  async acquireSession(sessionId: string): Promise<AgentSessionRecord | "busy" | null> {
     assertLocalSessionAccess();
-    return sortSessionsByCreatedAt(this.sessions.values());
+    if (this.locked.has(sessionId)) return "busy";
+    this.locked.add(sessionId);
+    try {
+      const record = await this.getSession(sessionId);
+      if (!record) {
+        this.locked.delete(sessionId);
+        return null;
+      }
+      record.busy = true;
+      if (!this.sessions.has(sessionId)) this.sessions.set(sessionId, { record, saved: true });
+      return record;
+    } catch (error) {
+      this.locked.delete(sessionId);
+      throw error;
+    }
   }
 
-  getSession(sessionId: string): AgentSessionRecord | null {
-    assertLocalSessionAccess();
-    return this.sessions.get(sessionId) ?? null;
+  /** 释放运行锁；成功保存过的正文可以再次从磁盘读取。 */
+  releaseSession(record: AgentSessionRecord): void {
+    record.busy = false;
+    this.locked.delete(record.id);
+    if (this.sessions.get(record.id)?.saved) this.sessions.delete(record.id);
   }
 
   subscribeEvents(subscriber: AgentHostEventSubscriber): () => void {
@@ -92,45 +151,55 @@ export class AgentHost {
 
   createSessionSync(agent: AgentRuntimeContext | null = null): AgentSessionRecord {
     assertLocalSessionAccess();
-    const session = createAgentSessionRecord(undefined, undefined, agent);
-    this.sessions.set(session.id, session);
-    this.emitEvent("session.created", { session: summarizeSession(session) });
-    return session;
+    return this.createSessionWithId(undefined, agent);
   }
 
   /** 使用产品指定的 thread/session id 创建 session。 */
   createSessionWithId(
-    sessionId: string,
+    sessionId: string | undefined,
     agent: AgentRuntimeContext | null = null,
   ): AgentSessionRecord {
     assertLocalSessionAccess();
-    if (this.sessions.has(sessionId)) {
+    if (sessionId !== undefined && (this.sessions.has(sessionId) || this.summaries.has(sessionId))) {
       throw new Error(`session already exists: ${sessionId}`);
     }
     const session = createAgentSessionRecord(sessionId, undefined, agent);
-    this.sessions.set(session.id, session);
+    this.sessions.set(session.id, { record: session, saved: false });
     this.emitEvent("session.created", { session: summarizeSession(session) });
     return session;
   }
 
   async createSession(agent: AgentRuntimeContext | null = null): Promise<AgentSessionRecord> {
     const session = this.createSessionSync(agent);
-    await this.sessionStore.save(session);
+    await this.persistSession(session);
     return session;
   }
 
   async persistSession(session: AgentSessionRecord): Promise<void> {
     assertLocalSessionAccess();
-    this.sessions.set(session.id, session);
+    const entry = { record: session, saved: false };
+    this.sessions.set(session.id, entry);
     // busy 是进程内锁；持久化快照不能让会话在重启后永久占用。
-    await this.sessionStore.save({ ...session, busy: false });
+    const summary = await this.sessionStore.save({ ...session, busy: false });
+    if (!summary || this.sessions.get(session.id) !== entry) return;
+    this.summaries.set(session.id, summary);
+    entry.saved = true;
+    if (!this.locked.has(session.id)) this.sessions.delete(session.id);
   }
 
-  /** 删除 Memory thread 对应的 session 及持久化记录。 */
-  async deleteSession(sessionId: string): Promise<boolean> {
+  /** 仅凭会话索引就能删除正文文件，并与聊天和压缩互斥。 */
+  async deleteSession(sessionId: string): Promise<"deleted" | "missing" | "busy"> {
     assertLocalSessionAccess();
-    const persisted = await this.sessionStore.delete(sessionId);
-    const existed = this.sessions.delete(sessionId);
-    return existed || persisted;
+    if (this.locked.has(sessionId)) return "busy";
+    if (!this.sessions.has(sessionId) && !this.summaries.has(sessionId)) return "missing";
+    this.locked.add(sessionId);
+    try {
+      await this.sessionStore.delete(sessionId);
+      this.summaries.delete(sessionId);
+      this.sessions.delete(sessionId);
+      return "deleted";
+    } finally {
+      this.locked.delete(sessionId);
+    }
   }
 }

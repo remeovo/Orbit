@@ -11,7 +11,7 @@ export class SessionsController {
     @Inject(AGENT_SESSIONS_SERVICE)
     private readonly service: Pick<
       AgentService,
-      "createSession" | "listSessions" | "getSessionDetail" | "compactSession" | "deleteSession"
+      "createSession" | "listSessionSummaries" | "getSessionDetail" | "compactSession" | "deleteSession"
     >,
   ) {}
 
@@ -19,19 +19,19 @@ export class SessionsController {
   list(): Record<string, unknown> {
     return {
       ok: true,
-      sessions: this.service.listSessions().map((item) => summarizeSession(item)),
+      sessions: this.service.listSessionSummaries(),
     };
   }
 
   @Post()
-  create(@Body() body: { agent?: unknown }, @Res() res: ServerResponse): void {
-    const session = this.service.createSession(body.agent);
+  async create(@Body() body: { agent?: unknown }, @Res() res: ServerResponse): Promise<void> {
+    const session = await this.service.createSession(body.agent);
     writeJson(res, 201, { ok: true, session: summarizeSession(session) });
   }
 
   @Get(":sessionId")
-  detail(@Param("sessionId") sessionId: string, @Res() res: ServerResponse): void {
-    const session = this.service.getSessionDetail(sessionId);
+  async detail(@Param("sessionId") sessionId: string, @Res() res: ServerResponse): Promise<void> {
+    const session = await this.service.getSessionDetail(sessionId);
     writeJson(
       res,
       session ? 200 : 404,

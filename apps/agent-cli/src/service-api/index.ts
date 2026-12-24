@@ -5,7 +5,7 @@ import { AgentHost } from "../host/agent-host.js";
 import type { AgentHostEvent } from "../host/events.js";
 import type { AgentHostEventSubscriber } from "../host/events.js";
 import { createAgentBridgeManifest, type AgentBridgeState } from "./bridge.js";
-import { summarizeSession, type AgentSessionRecord } from "./sessions.js";
+import { summarizeSessionTranscript } from "./sessions.js";
 import { AgentSkillService } from "../services/agent-skill-service.js";
 import { ToolCallService } from "../services/tool-call-service.js";
 import { ChatService, type ChatRequest, type ChatCallbacks } from "../services/chat-service.js";
@@ -59,22 +59,13 @@ export class AgentService {
     this.toolCalls = new ToolCallService(deps.toolService, this.runtimeGateway.tools);
   }
 
-  createSession(agent?: unknown): AgentSessionRecord {
+  createSession(agent?: unknown) {
     return this.chats.createSession(agent);
   }
 
   /** Deletes a local conversation after excluding concurrent messages and compaction. */
-  async deleteSession(sessionId: string): Promise<"deleted" | "missing" | "busy"> {
-    const session = this.host.getSession(sessionId);
-    if (!session) return "missing";
-    if (session.busy) return "busy";
-    session.busy = true;
-    try {
-      await this.host.deleteSession(sessionId);
-      return "deleted";
-    } finally {
-      session.busy = false;
-    }
+  deleteSession(sessionId: string) {
+    return this.host.deleteSession(sessionId);
   }
 
   async runtimeInfo(): Promise<Record<string, unknown>> {
@@ -92,12 +83,16 @@ export class AgentService {
     };
   }
 
-  listSessions(): AgentSessionRecord[] {
-    return this.chats.listSessions();
+  listSessions() {
+    return this.host.listSessions();
   }
 
-  getSession(sessionId: string): AgentSessionRecord | null {
-    return this.chats.getSession(sessionId);
+  listSessionSummaries() {
+    return this.host.listSessionSummaries();
+  }
+
+  getSession(sessionId: string) {
+    return this.host.getSession(sessionId);
   }
 
   toolsMetadata() {
@@ -112,8 +107,9 @@ export class AgentService {
     return this.skills.resolveAgentSkills(input);
   }
 
-  getSessionDetail(sessionId: string): Record<string, unknown> | null {
-    return this.chats.getSessionDetail(sessionId);
+  async getSessionDetail(sessionId: string) {
+    const session = await this.host.getSession(sessionId);
+    return session ? summarizeSessionTranscript(session) : null;
   }
 
   bridgeManifest(): Record<string, unknown> {
@@ -122,7 +118,7 @@ export class AgentService {
 
   bridgeState(): AgentBridgeState {
     const manifest = createAgentBridgeManifest();
-    const sessions = this.listSessions().map((item) => summarizeSession(item));
+    const sessions = this.listSessionSummaries();
     const eventWindow = this.host.eventWindow();
     return {
       ok: true,
