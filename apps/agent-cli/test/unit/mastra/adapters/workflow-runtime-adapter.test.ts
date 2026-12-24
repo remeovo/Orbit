@@ -1,6 +1,7 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   WORKFLOW_SCHEMA_VERSION,
   type WorkflowStageECapabilityRegistry,
@@ -13,11 +14,13 @@ import {
 import type { AgentRuntimePort, StreamAgentCommand } from "@orbit/runtime-contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Mastra } from "@mastra/core/mastra";
+import { createClient } from "@libsql/client";
 import { Workflow } from "@mastra/core/workflows";
 import { InMemoryStore } from "@mastra/core/storage";
 import { ConsoleLogger, LogLevel } from "@mastra/core/logger";
 import { defineWorkflowRuntimePortContract } from "../../../harness/runtime-ports/workflow-contract.js";
 import { getOrCreateMastraRuntime, shutdownMastraRuntime } from "../../../../src/mastra/instance/factory.js";
+import { resolveMastraRuntimePaths } from "../../../../src/mastra/storage/paths.js";
 import { MastraWorkflowRuntimeAdapter } from "../../../../src/mastra/adapters/workflow-runtime-adapter.js";
 import { MastraRunMappingRepository } from "../../../../src/mastra/storage/run-mapping-repository.js";
 import { OrbitRuntimeEventJournal } from "../../../../src/mastra/storage/event-journal.js";
@@ -622,7 +625,7 @@ describe("mastra/adapters/workflow-runtime-adapter", () => {
         if (event.type === "run.status" && event.status === "waiting") break;
       }
     });
-    const stored = JSON.parse(await readFile(path.join(root, ".runtime/mastra/v1/mappings/workflow-runs.json"), "utf8")).records[run.id];
+    const stored = await new MastraWorkflowRunRepository({ root, persistenceEnabled: true }).get(run.id);
     expect(stored).toMatchObject({ tenant: alpha, ownerId: serviceTenantOwner(alpha) });
     await shutdownMastraRuntime({ root, persistenceEnabled: true });
     const restored = (await getOrCreateMastraRuntime({ root, persistenceEnabled: true })).mastra;
@@ -998,7 +1001,7 @@ describe("mastra/adapters/workflow-runtime-adapter", () => {
     await expect(journal.listWorkflow(started.id)).resolves.toEqual([]);
   });
 
-  it.each(["服务重启", "缓存淘汰"])("Human Approval 在%s后从同一 native snapshot 恢复且副作用仅执行一次", async (scenario) => {
+  it.each(["服务重启", "缓存淘汰", "旧历史迁移"])("Human Approval 在%s后从同一 native snapshot 恢复且副作用仅执行一次", async (scenario) => {
     const root = await mkdtemp(path.join(tmpdir(), "orbit-mastra-workflow-approval-restart-"));
     roots.push({ root, persistenceEnabled: true });
     const executions: string[] = [];
@@ -1027,7 +1030,18 @@ describe("mastra/adapters/workflow-runtime-adapter", () => {
     const interruptId = waiting?.waiting?.waiting?.interruptId;
     expect(interruptId).toMatch(/^interrupt_/);
     let restored = first;
-    if (scenario === "服务重启") {
+    if (scenario !== "缓存淘汰") {
+      if (scenario === "旧历史迁移") {
+        await first.beforeApplicationShutdown();
+        const record = await new MastraWorkflowRunRepository({ root, persistenceEnabled: true }).get(started.id);
+        if (!record) throw new Error("缺少暂停运行的持久化记录");
+        const paths = resolveMastraRuntimePaths(root);
+        await writeFile(path.join(paths.mappingsRoot, "workflow-runs.json"), JSON.stringify({ schemaVersion: 1, records: { [started.id]: record } }));
+        // 复原旧安装布局：产品记录只有 JSON，已暂停的原生 snapshot 和事件仍在原位。
+        const db = createClient({ url: pathToFileURL(paths.workflowRunsDatabasePath).href });
+        try { await db.executeMultiple("DROP TABLE orbit_workflow_runs; DROP TABLE orbit_workflow_run_migrations;"); }
+        finally { db.close(); }
+      }
       await shutdownMastraRuntime({ root, persistenceEnabled: true });
       const restoredRuntime = await getOrCreateMastraRuntime({ root, persistenceEnabled: true });
       restored = new MastraWorkflowRuntimeAdapter({

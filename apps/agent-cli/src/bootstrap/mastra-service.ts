@@ -16,6 +16,7 @@ import { MastraAgentDefinitionRegistry } from "../mastra/agents/definition-regis
 import { OrbitMastraAgentExecutionResolver } from "../mastra/agents/execution-resolver.js";
 import { getOrCreateMastraRuntime } from "../mastra/instance/factory.js";
 import { MastraMemoryRuntimeAdapter } from "../mastra/memory/memory-runtime-adapter.js";
+import { MastraWorkflowRunRepository } from "../mastra/storage/workflow-run-repository.js";
 import { MastraToolExecutionAdapter } from "../mastra/tools/tool-execution-adapter.js";
 import { MASTRA_WORKFLOW_ADAPTER_VERSION, MastraWorkflowCompilerAdapter } from "../mastra/workflows/compiler-adapter.js";
 import { MastraWorkflowAgentExecutor } from "../mastra/workflows/agent-executor.js";
@@ -106,7 +107,10 @@ export async function createMastraAgentService(
       },
     }))
     .register(new MastraWorkflowToolExecutor(tools));
+  const runs = new MastraWorkflowRunRepository({ root: shared.paths.projectRoot, persistenceEnabled: shared.persistenceEnabled });
+  await runs.initialize();
   const workflow = new MastraWorkflowRuntimeAdapter({
+    runs,
     tenantModelsEnabled: !!organizationModels,
     compiler: new MastraWorkflowCompilerAdapter({
       mastra: shared.mastra,

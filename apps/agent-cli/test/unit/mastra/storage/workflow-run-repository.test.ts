@@ -1,9 +1,10 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { MastraWorkflowRunRepository } from "../../../../src/mastra/storage/workflow-run-repository.js";
 import { TENANT_WORKFLOW_QUOTAS } from "@orbit/service-auth";
+import { resolveMastraRuntimePaths } from "../../../../src/mastra/storage/paths.js";
 
 let root = "";
 
@@ -42,12 +43,56 @@ function storedRun(runId = "run-1") {
   };
 }
 
+async function collectExpired(repository: MastraWorkflowRunRepository) {
+  const removed: string[] = [];
+  for await (const runId of repository.cleanupExpired()) removed.push(runId);
+  return removed;
+}
+
 describe("mastra/storage/workflow-run-repository", () => {
+  it("迁移并保留旧文件，按运行 ID 更新 SQLite，重启后不会导入旧记录覆盖新终态", async () => {
+    root = await mkdtemp(path.join(tmpdir(), "orbit-legacy-workflow-runs-"));
+    const { mappingsRoot } = resolveMastraRuntimePaths(root);
+    await mkdir(mappingsRoot, { recursive: true });
+    const legacy = path.join(mappingsRoot, "workflow-runs.json");
+    const running = storedRun();
+    const completed = {
+      ...storedRun("complete"),
+      snapshot: { ...storedRun("complete").snapshot, status: "succeeded" as const, output: { text: "工作流".repeat(90_000) } },
+      retentionExpiresAt: 90,
+      interruptDecision: { interruptId: "i", idempotencyKey: "key", decisionHash: "hash", createdAt: 10, expiresAt: 80 },
+    };
+    const original = JSON.stringify({ schemaVersion: 1, records: { [running.snapshot.id]: running, complete: completed } }, null, 2);
+    await writeFile(legacy, original);
+    const repository = new MastraWorkflowRunRepository({ root, persistenceEnabled: true, now: () => 20 });
+
+    await expect(repository.get("complete")).resolves.toEqual(completed);
+    const updated = await repository.update({ ...running, snapshot: { ...running.snapshot, status: "failed" } });
+    await expect(new MastraWorkflowRunRepository({ root, now: () => 20 }).get(running.snapshot.id)).resolves.toEqual(updated);
+    expect(await readFile(legacy, "utf8")).toBe(original);
+    await expect(collectExpired(new MastraWorkflowRunRepository({ root, now: () => 100 }))).resolves.toEqual(["complete"]);
+    await expect(new MastraWorkflowRunRepository({ root, now: () => 20 }).get("complete")).resolves.toBeNull();
+  });
+
+  it("旧文件尾部损坏时回滚已导入行，同一仓库可以在文件修复后重试", async () => {
+    root = await mkdtemp(path.join(tmpdir(), "orbit-truncated-workflow-runs-"));
+    const { mappingsRoot } = resolveMastraRuntimePaths(root);
+    await mkdir(mappingsRoot, { recursive: true });
+    const legacy = path.join(mappingsRoot, "workflow-runs.json");
+    await writeFile(legacy, `{"schemaVersion":1,"records":{"run-1":${JSON.stringify(storedRun())},`);
+    const repository = new MastraWorkflowRunRepository({ root, persistenceEnabled: true });
+    await expect(repository.get("run-1")).rejects.toThrow();
+    await writeFile(legacy, JSON.stringify({ schemaVersion: 1, records: { replacement: storedRun("replacement") } }));
+    await expect(repository.get("replacement")).resolves.toEqual(storedRun("replacement"));
+    await expect(repository.get("run-1")).resolves.toBeNull();
+  });
+
   it("同组织并发创建最多接受固定额度，waiting 和重启仍占额，终态释放且 issuer 隔离", async () => {
     root = await mkdtemp(path.join(tmpdir(), "orbit-tenant-run-quota-"));
     const tenant = { issuer: "issuer", tenantId: "org", subject: "alice" };
     let repository = new MastraWorkflowRunRepository({ root, persistenceEnabled: true });
-    const results = await Promise.allSettled(Array.from({ length: 9 }, (_, index) => repository.create({
+    const second = new MastraWorkflowRunRepository({ root, persistenceEnabled: true });
+    const results = await Promise.allSettled(Array.from({ length: 9 }, (_, index) => (index % 2 ? second : repository).create({
       ...storedRun(`quota-${index}`), tenant: { ...tenant, subject: `member-${index}` },
     })));
     const accepted = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
@@ -162,9 +207,22 @@ describe("mastra/storage/workflow-run-repository", () => {
     expect(retained).toMatchObject({ snapshot: { status: "succeeded" } });
     expect(retained).not.toHaveProperty("interruptDecision");
     now = 141;
-    await expect(repository.cleanupExpired()).resolves.toEqual(["receipt-run"]);
+    await expect(collectExpired(repository)).resolves.toEqual(["receipt-run"]);
     await expect(repository.get("receipt-run")).resolves.toBeNull();
     expect(completed.retentionExpiresAt).toBe(140);
+  });
+
+  it("过期历史按批清理，并返回每条记录的 ID", async () => {
+    const repository = new MastraWorkflowRunRepository({ persistenceEnabled: false, now: () => 100 });
+    const ids = Array.from({ length: 140 }, (_, index) => `old-${index}`);
+    await Promise.all(ids.map((id) => {
+      const run = storedRun(id);
+      return repository.create({ ...run, snapshot: { ...run.snapshot, status: "succeeded" }, retentionExpiresAt: 99 });
+    }));
+    await repository.create(storedRun("active"));
+    expect((await collectExpired(repository)).sort()).toEqual(ids.sort());
+    await expect(collectExpired(repository)).resolves.toEqual([]);
+    await expect(repository.get("active")).resolves.toEqual(storedRun("active"));
   });
 
   it("waiting run 不因 decision TTL 到期被提前删除", async () => {
@@ -184,7 +242,7 @@ describe("mastra/storage/workflow-run-repository", () => {
     });
     now = 20;
 
-    await expect(repository.cleanupExpired()).resolves.toEqual([]);
+    await expect(collectExpired(repository)).resolves.toEqual([]);
     const retained = await repository.get("waiting-run");
     expect(retained).toMatchObject({ snapshot: { status: "waiting" } });
     expect(retained).not.toHaveProperty("interruptDecision");

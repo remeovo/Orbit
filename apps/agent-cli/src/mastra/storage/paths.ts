@@ -11,6 +11,7 @@ export type MastraRuntimePaths = {
   root: string;
   databasePath: string;
   databaseUrl: string;
+  workflowRunsDatabasePath: string;
   mappingsRoot: string;
   eventsRoot: string;
   metadataPath: string;
@@ -28,6 +29,7 @@ export function resolveMastraRuntimePaths(projectRoot = process.cwd()): MastraRu
     root,
     databasePath,
     databaseUrl: `file:${databasePath}`,
+    workflowRunsDatabasePath: path.join(root, "workflow-runs.sqlite"),
     mappingsRoot: path.join(root, "mappings"),
     eventsRoot: path.join(root, "events"),
     metadataPath: path.join(root, "runtime-metadata.json"),

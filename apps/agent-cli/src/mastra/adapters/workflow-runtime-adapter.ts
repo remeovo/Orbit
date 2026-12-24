@@ -167,7 +167,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
 
   /** SaaS 单进程独占目录。启动接收请求前收敛上个进程留下的运行。 */
   async recoverInterruptedRuns(): Promise<void> {
-    for (const record of await this.runs.listInterruptedCandidates()) {
+    for await (const record of this.runs.listInterruptedCandidates()) {
       const projected = await this.projectSnapshot(record.snapshot);
       if (isTerminalWorkflowRunStatus(projected.status)) {
         await this.finishRecord(record, projected);
@@ -951,11 +951,9 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
   }
 
   private async cleanupExpiredTechnicalState(): Promise<void> {
-    const removed = await this.runs.cleanupExpired();
-    await Promise.all(removed.flatMap((runId) => [
-      this.runMappings.remove("workflow", runId),
-      this.journal.removeWorkflow(runId),
-    ]));
+    for await (const runId of this.runs.cleanupExpired()) {
+      await Promise.all([this.runMappings.remove("workflow", runId), this.journal.removeWorkflow(runId)]);
+    }
   }
 
   private async enrichWaitingSnapshot(

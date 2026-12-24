@@ -1,15 +1,15 @@
-import path from "node:path";
 import { assertWorkflowOutputBudget, WORKFLOW_OUTPUT_LIMITS } from "@orbit/workflow-core";
-import { stableSerialize, type AgentVersion, type WorkflowIR, type WorkflowRunSnapshot } from "@orbit/workflow-core";
+import { isTerminalWorkflowRunStatus, stableSerialize, type AgentVersion, type WorkflowIR, type WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { RuntimePortError } from "@orbit/runtime-contracts";
 import type { ServiceTenantIdentity } from "@orbit/service-auth";
 import { TENANT_WORKFLOW_QUOTAS, TenantQuotaError } from "@orbit/service-auth";
 import { isLocalPersistenceEnabled } from "../../config/runtime-config.js";
 import { retentionDaysFor } from "../../security/local-retention.js";
-import { JsonFileRepository } from "./json-file-repository.js";
+import { WorkflowRunSqlite } from "./workflow-run-sqlite.js";
 import { resolveMastraRuntimePaths } from "./paths.js";
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
+const CLEANUP_BATCH_SIZE = 128;
 
 /** 具体 Workflow run 的最小 interrupt 幂等回执，不表达审批业务状态。 */
 export type WorkflowInterruptDecisionReceipt = {
@@ -36,15 +36,6 @@ export type StoredMastraWorkflowRun = {
   retentionExpiresAt?: number;
 };
 
-type WorkflowRunEnvelope = {
-  schemaVersion: 1;
-  records: Record<string, StoredMastraWorkflowRun>;
-};
-
-function terminal(status: WorkflowRunSnapshot["status"]): boolean {
-  return status === "succeeded" || status === "failed" || status === "cancelled";
-}
-
 function assertIdentity(current: StoredMastraWorkflowRun, next: StoredMastraWorkflowRun): void {
   if (
     current.snapshot.workflowId !== next.snapshot.workflowId ||
@@ -66,7 +57,7 @@ function assertIdentity(current: StoredMastraWorkflowRun, next: StoredMastraWork
 
 /** 持久化 Workflow 产品快照和 Mastra 恢复身份，保持终态不可逆。 */
 export class MastraWorkflowRunRepository {
-  private readonly repository: JsonFileRepository<WorkflowRunEnvelope>;
+  private readonly repository: WorkflowRunSqlite;
   private readonly now: () => number;
   private readonly decisionTtlMs: number;
   private readonly terminalRetentionMs: number;
@@ -82,89 +73,79 @@ export class MastraWorkflowRunRepository {
     this.now = options.now ?? Date.now;
     this.decisionTtlMs = options.decisionTtlMs ?? retentionDaysFor("session") * DAY_MS;
     this.terminalRetentionMs = options.terminalRetentionMs ?? retentionDaysFor("session") * DAY_MS;
-    this.repository = new JsonFileRepository(
-      path.join(paths.mappingsRoot, "workflow-runs.json"),
-      () => ({ schemaVersion: 1, records: {} }),
-      options.persistenceEnabled ?? isLocalPersistenceEnabled(),
-    );
+    this.repository = new WorkflowRunSqlite(paths, options.persistenceEnabled ?? isLocalPersistenceEnabled());
+  }
+
+  /** 在接受请求或恢复任务前导入旧版历史。 */
+  initialize(): Promise<void> {
+    return this.repository.initialize();
   }
 
   async create(record: StoredMastraWorkflowRun): Promise<StoredMastraWorkflowRun> {
     this.assertBudget(record);
-    let stored: StoredMastraWorkflowRun | null = null;
-    await this.repository.update((envelope) => {
-      const current = envelope.records[record.snapshot.id];
+    return this.repository.write(async (db) => {
+      const current = await this.repository.get(db, record.snapshot.id);
       if (current) {
         assertIdentity(current, record);
-        stored = current;
-        return;
+        return current;
       }
-      if (!terminal(record.snapshot.status)) {
-        const unfinished = Object.values(envelope.records).filter((item) => !terminal(item.snapshot.status));
-        if (unfinished.length >= TENANT_WORKFLOW_QUOTAS.globalUnfinishedRuns) throw new TenantQuotaError("WORKFLOW_CAPACITY_LIMIT");
-        if (record.tenant && unfinished.filter((item) => item.tenant?.issuer === record.tenant!.issuer
-          && item.tenant.tenantId === record.tenant!.tenantId).length >= TENANT_WORKFLOW_QUOTAS.unfinishedRuns) {
+      if (!isTerminalWorkflowRunStatus(record.snapshot.status)) {
+        if (await this.repository.countUnfinished(db) >= TENANT_WORKFLOW_QUOTAS.globalUnfinishedRuns) {
+          throw new TenantQuotaError("WORKFLOW_CAPACITY_LIMIT");
+        }
+        if (record.tenant && await this.repository.countUnfinished(db, record.tenant) >= TENANT_WORKFLOW_QUOTAS.unfinishedRuns) {
           throw new TenantQuotaError("WORKFLOW_CONCURRENCY_LIMIT");
         }
       }
-      envelope.records[record.snapshot.id] = record;
-      stored = record;
+      await this.repository.put(db, record);
+      return record;
     });
-    return stored!;
   }
 
   async update(record: StoredMastraWorkflowRun): Promise<StoredMastraWorkflowRun> {
     this.assertBudget(record);
-    let stored: StoredMastraWorkflowRun | null = null;
-    await this.repository.update((envelope) => {
-      const current = envelope.records[record.snapshot.id];
+    return this.repository.write(async (db) => {
+      const current = await this.repository.get(db, record.snapshot.id);
       if (!current) throw new RuntimePortError("RUNTIME_NOT_FOUND", `Workflow run ${record.snapshot.id} 不存在。`);
       assertIdentity(current, record);
-      if (terminal(current.snapshot.status)) {
-        stored = current;
-        return;
-      }
-      const next = terminal(record.snapshot.status) && record.retentionExpiresAt === undefined
+      if (isTerminalWorkflowRunStatus(current.snapshot.status)) return current;
+      const next = isTerminalWorkflowRunStatus(record.snapshot.status) && record.retentionExpiresAt === undefined
         ? { ...record, retentionExpiresAt: this.now() + this.terminalRetentionMs }
         : record;
       this.assertBudget(next);
-      envelope.records[record.snapshot.id] = next;
-      stored = next;
+      await this.repository.put(db, next);
+      return next;
     });
-    return stored!;
   }
 
   async get(runId: string): Promise<StoredMastraWorkflowRun | null> {
-    let result: StoredMastraWorkflowRun | null = null;
-    const now = this.now();
-    await this.repository.update((envelope) => {
-      const record = envelope.records[runId];
-      if (!record) return;
-      if (record.retentionExpiresAt !== undefined && record.retentionExpiresAt <= now) {
-        delete envelope.records[runId];
-        return;
-      }
-      if (record.interruptDecision?.expiresAt !== undefined && record.interruptDecision.expiresAt <= now) {
-        delete record.interruptDecision;
-      }
-      result = structuredClone(record);
-    });
-    return result;
+    return this.repository.read((db) => this.repository.get(db, runId, this.now()));
   }
 
-  /** 启动时列出需要确认结果的组织运行。 */
-  async listInterruptedCandidates() {
-    const { records } = await this.repository.read();
-    return Object.values(records).filter(({ tenant, snapshot }) =>
-      tenant && (snapshot.status === "running" || snapshot.status === "queued"));
+  /** 启动时逐条读取需要确认结果的组织运行。 */
+  async *listInterruptedCandidates(): AsyncGenerator<StoredMastraWorkflowRun> {
+    let lastId: string | null = null;
+    while (true) {
+      const { rows } = await this.repository.read((db) => db.execute(
+        `SELECT id FROM orbit_workflow_runs WHERE issuer IS NOT NULL AND status IN ('running', 'queued')
+         ${lastId === null ? "" : "AND id > ?"} ORDER BY id LIMIT ?`,
+        lastId === null ? [CLEANUP_BATCH_SIZE] : [lastId, CLEANUP_BATCH_SIZE],
+      ));
+      for (const row of rows) {
+        lastId = String(row.id);
+        const record = await this.get(lastId);
+        if (record && (record.snapshot.status === "running" || record.snapshot.status === "queued")) yield record;
+      }
+      if (rows.length < CLEANUP_BATCH_SIZE) return;
+    }
   }
 
   /** 仅撤销尚未开始执行的预留记录，不能据此移除已经运行的任务。 */
   async discardUnstarted(runId: string, nativeRunId: string): Promise<void> {
-    await this.repository.update((envelope) => {
-      const record = envelope.records[runId];
-      if (record?.nativeRunId === nativeRunId && record.snapshot.status === "running") delete envelope.records[runId];
-    });
+    await this.repository.write((db) => db.execute(
+      "DELETE FROM orbit_workflow_runs WHERE id = ? AND status = 'running' AND json_extract(record, '$.nativeRunId') = ?",
+      [runId, nativeRunId],
+    ));
   }
 
   private assertBudget(record: StoredMastraWorkflowRun): void {
@@ -179,18 +160,17 @@ export class MastraWorkflowRunRepository {
     idempotencyKey: string;
     decisionHash: string;
   }): Promise<"claimed" | "replay" | "conflict"> {
-    let outcome: "claimed" | "replay" | "conflict" = "conflict";
     const now = this.now();
-    await this.repository.update((envelope) => {
-      const record = envelope.records[input.runId];
+    return this.repository.write(async (db) => {
+      const record = await this.repository.get(db, input.runId);
       if (!record) throw new RuntimePortError("RUNTIME_NOT_FOUND", `Workflow run ${input.runId} 不存在。`);
       const current = record.interruptDecision;
       if (current && current.expiresAt > now) {
         const same = current.interruptId === input.interruptId
           && current.idempotencyKey === input.idempotencyKey
           && current.decisionHash === input.decisionHash;
-        outcome = same && terminal(record.snapshot.status) ? "replay" : same ? "claimed" : "conflict";
-        return;
+        if (!same) return "conflict";
+        return isTerminalWorkflowRunStatus(record.snapshot.status) ? "replay" : "claimed";
       }
       record.interruptDecision = {
         interruptId: input.interruptId,
@@ -200,27 +180,33 @@ export class MastraWorkflowRunRepository {
         expiresAt: now + this.decisionTtlMs,
       };
       this.assertBudget(record);
-      outcome = "claimed";
+      await db.execute("UPDATE orbit_workflow_runs SET decision = ?, decision_expires = ? WHERE id = ?", [
+        JSON.stringify(record.interruptDecision), record.interruptDecision.expiresAt, input.runId,
+      ]);
+      return "claimed";
     });
-    return outcome;
   }
 
-  /** 删除达到终态 retention 的 run 技术记录，并返回需要联动清理的 runId。 */
-  async cleanupExpired(): Promise<string[]> {
-    const removed: string[] = [];
+  /** 分批删除过期运行，逐个交给调用方清理关联产物。 */
+  async *cleanupExpired(): AsyncGenerator<string> {
     const now = this.now();
-    await this.repository.update((envelope) => {
-      for (const [runId, record] of Object.entries(envelope.records)) {
-        if (record.retentionExpiresAt !== undefined && record.retentionExpiresAt <= now) {
-          delete envelope.records[runId];
-          removed.push(runId);
-          continue;
-        }
-        if (record.interruptDecision?.expiresAt !== undefined && record.interruptDecision.expiresAt <= now) {
-          delete record.interruptDecision;
-        }
-      }
-    });
-    return removed;
+    const { rows } = await this.repository.read((db) => db.execute(`SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM orbit_workflow_runs WHERE retain_until <= ?) OR
+      EXISTS (SELECT 1 FROM orbit_workflow_runs WHERE decision_expires <= ?)`, [now, now]));
+    if (rows.length === 0) return;
+
+    while (true) {
+      const { removed, cleared } = await this.repository.write(async (db) => {
+        const deleted = await db.execute(`DELETE FROM orbit_workflow_runs WHERE id IN (
+          SELECT id FROM orbit_workflow_runs WHERE retain_until <= ? LIMIT ?
+        ) RETURNING id`, [now, CLEANUP_BATCH_SIZE]);
+        const decisions = await db.execute(`UPDATE orbit_workflow_runs SET decision = NULL, decision_expires = NULL WHERE id IN (
+          SELECT id FROM orbit_workflow_runs WHERE decision_expires <= ? LIMIT ?
+        )`, [now, CLEANUP_BATCH_SIZE]);
+        return { removed: deleted.rows.map((row) => String(row.id)), cleared: decisions.rowsAffected };
+      });
+      yield* removed;
+      if (removed.length < CLEANUP_BATCH_SIZE && cleared < CLEANUP_BATCH_SIZE) return;
+    }
   }
 }

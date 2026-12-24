@@ -6,8 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 
 const manifestName = "orbit-backup.json";
 const registryDatabase = ".data/registry/registry.sqlite";
-const databases = [".data/workflows/workflows.sqlite", ".runtime/mastra/v1/mastra.db", registryDatabase, ".data/store.json.sqlite"];
-const requiredDatabases = databases.slice(0, 3);
+const requiredDatabases = [".data/workflows/workflows.sqlite", ".runtime/mastra/v1/mastra.db", registryDatabase];
+const databases = [...requiredDatabases, ".data/store.json.sqlite", ".runtime/mastra/v1/workflow-runs.sqlite"];
 const modelCatalog = ".runtime/model-connections/connections.json";
 const skillFiles = path => !path.split("/").some(part => part.startsWith(".staging-"));
 const fileTrees = new Map([
