@@ -20,10 +20,10 @@ const command: GenerateAgentCommand = {
 
 describe("mastra/agents/execution-resolver", () => {
   it("显式 Agent 职责替代宿主编码身份，且不继承未绑定的工具、技能与规则提示", async () => {
-    const resolve = vi.fn((_definition: { instructions: string[] }) => ({ agent: {} }));
+    const acquire = vi.fn((_definition: { instructions: string[] }) => ({ agent: {}, release: vi.fn() }));
     const resolveSkillInstructions = vi.fn(async () => ["宿主会话技能"]);
     const resolver = new OrbitMastraAgentExecutionResolver({
-      registry: { resolve } as never,
+      registry: { acquire } as never,
       modelPolicyService: {
         selectModel: vi.fn(async (_role, model) => ({ model })),
         selectFallbackModel: vi.fn(), finalizeUsage: vi.fn(),
@@ -46,7 +46,7 @@ describe("mastra/agents/execution-resolver", () => {
         { role: "user", content: "Hello" },
       ],
     }, { mastraResourceId: "r", mastraThreadId: "t" });
-    const instructions = resolve.mock.calls[0]![0].instructions.join("\n");
+    const instructions = acquire.mock.calls[0]![0].instructions.join("\n");
     expect(instructions).toContain("你是翻译 Agent。");
     expect(instructions).toContain("请输出 JSON。");
     expect(instructions).not.toMatch(/coding|todo|宿主/);
@@ -126,7 +126,7 @@ describe("mastra/agents/execution-resolver", () => {
     }));
   });
   it("显式模型进入策略，工具缺失、模型冲突或预算拒绝都不能静默继续", async () => {
-    const registry = { resolve: vi.fn(() => ({ agent: {} })) };
+    const registry = { acquire: vi.fn(() => ({ agent: {}, release: vi.fn() })) };
     const selectModel = vi.fn(async (_role, preferred) => ({ model: preferred, budgetAction: "allow" }));
     const options = {
       registry: registry as never,
@@ -139,7 +139,7 @@ describe("mastra/agents/execution-resolver", () => {
     const identity = { mastraResourceId: "r", mastraThreadId: "t" };
     await resolver.resolve({ ...command, modelId: "configured-model", skillBindings: [], policy: { allowedToolIds: ["read_file"], allowedSkillIds: [] } }, identity);
     expect(selectModel).toHaveBeenCalledWith("coding", "configured-model", expect.any(Number));
-    expect(registry.resolve).toHaveBeenCalledWith(expect.objectContaining({ model: expect.objectContaining({ modelId: "configured-model" }) }));
+    expect(registry.acquire).toHaveBeenCalledWith(expect.objectContaining({ model: expect.objectContaining({ modelId: "configured-model" }) }));
     await expect(resolver.resolve({ ...command, policy: { ...command.policy, allowedToolIds: ["missing"] } }, identity)).rejects.toThrow("工具不可用");
     selectModel.mockResolvedValueOnce({ model: "another", budgetAction: "allow" });
     await expect(resolver.resolve({ ...command, modelId: "configured-model", skillBindings: [] }, identity)).rejects.toThrow("不一致");

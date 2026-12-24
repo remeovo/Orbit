@@ -145,6 +145,13 @@ try {
   await page.getByRole("button", { name: "查看 / 导出 JSON", exact: true }).click();
   await page.getByRole("button", { name: "关闭配置面板", exact: true }).click();
   await page.getByRole("button", { name: "更多流程操作", exact: true }).click();
+  const rejectedChooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "导入 JSON", exact: true }).click();
+  await (await rejectedChooser).setFiles({ name: "oversized-workflow.json", mimeType: "application/json", buffer: Buffer.alloc(2 * 1024 * 1024 + 1, 32) });
+  await page.getByText("工作流 JSON 文件不能超过 2 MiB。", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("textbox", { name: "流程名称" }).inputValue(), name);
+  await page.getByRole("button", { name: "✕", exact: true }).click();
+  await page.getByRole("button", { name: "更多流程操作", exact: true }).click();
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "导入 JSON", exact: true }).click();
   // 模拟用户在操作菜单收起后才完成原生文件选择。

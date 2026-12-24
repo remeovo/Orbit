@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, open, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -62,7 +62,7 @@ test("备份保留业务数据库和资源，去除密钥，Registry 路径可�
   await assert.rejects(verifyWorkspaceBackup(result.path), /校验/);
 });
 
-for (const path of [".data/workflows/workflows.sqlite", ".runtime/mastra/v1/workflow-runs.sqlite"]) {
+for (const path of [".data/workflows/workflows.sqlite", ".runtime/mastra/v1/workflow-runs.sqlite", ".runtime/mastra/v1/agent-runs.sqlite"]) {
   test(`备份并恢复 ${basename(path)} 中已提交的 WAL 数据`, async t => {
     const { workspace, destination } = await fixture(t);
     const source = new DatabaseSync(join(workspace, path));
@@ -80,6 +80,14 @@ for (const path of [".data/workflows/workflows.sqlite", ".runtime/mastra/v1/work
     } finally { source.close(); }
   });
 }
+
+test("备份校验及早拒绝超大的清单文件", async t => {
+  const { destination } = await fixture(t);
+  const manifest = await open(join(destination, "orbit-backup.json"), "w");
+  try { await manifest.truncate(64 * 1024 * 1024); }
+  finally { await manifest.close(); }
+  await assert.rejects(verifyWorkspaceBackup(destination), /清单超过 32 MiB/);
+});
 
 test("拒绝将备份放回工作区及复制符号链接，不留下半成品", async t => {
   const { workspace, destination, write } = await fixture(t);

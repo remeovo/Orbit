@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isLocalPersistenceEnabled } from "../config/runtime-config.js";
@@ -123,26 +123,6 @@ export class SessionStore {
     await mkdir(this.root, { recursive: true });
   }
 
-  private async pruneExpiredSessionFile(filePath: string): Promise<boolean> {
-    const raw = await readFile(filePath, "utf8").catch(() => "");
-    if (!raw.trim()) {
-      return false;
-    }
-    try {
-      const parsed = JSON.parse(raw) as Partial<PersistedSessionEnvelope>;
-      if (parsed.kind !== "session") {
-        return false;
-      }
-      if (!isExpired(parsed.expiresAt ?? null)) {
-        return false;
-      }
-      await rm(filePath, { force: true });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   private async replaceSessionFile(temp: string, target: string): Promise<void> {
     for (let attempt = 0; ; attempt += 1) {
       await rm(target, { force: true }).catch(() => {});
@@ -181,27 +161,54 @@ export class SessionStore {
 
   private async loadLatestJournalSession(sessionId: string): Promise<AgentSessionRecord | null> {
     const target = this.sessionJournalPath(sessionId);
-    const raw = await readFile(target, "utf8").catch(() => "");
-    if (!raw.trim()) {
-      return null;
-    }
-    const rows = raw.trim().split(/\r?\n/).reverse();
+    const handle = await open(target, "r").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (!handle) return null;
+    const parts: Buffer[] = [];
     let sawSessionRecord = false;
-    for (const row of rows) {
-      const envelope = this.parseJournalSessionLine(row);
-      if (!envelope) {
-        continue;
+    try {
+      const info = await handle.stat();
+      let position = info.size;
+      while (position > 0) {
+        const size = Math.min(position, 64 * 1024);
+        position -= size;
+        const buffer = Buffer.allocUnsafe(size);
+        const { bytesRead } = await handle.read(buffer, 0, size, position);
+        let end = bytesRead;
+        while (end > 0 || position === 0) {
+          const newline = end > 0 ? buffer.lastIndexOf(10, end - 1) : -1;
+          const part = buffer.subarray(newline + 1, end);
+          if (newline === -1 && position > 0) {
+            parts.push(part);
+            break;
+          }
+          // 按字节拼完一行才解码，跨块的 UTF-8 字符和超过块大小的会话均可恢复。
+          const row = parts.length ? Buffer.concat([part, ...parts.reverse()]) : part;
+          parts.length = 0;
+          const envelope = this.parseJournalSessionLine(row.toString("utf8"));
+          if (envelope) {
+            sawSessionRecord = true;
+            if (!isExpired(envelope.expiresAt ?? null)) return fromPersistedSessionEnvelope(envelope);
+          }
+          if (newline === -1) break;
+          end = newline;
+        }
       }
-      sawSessionRecord = true;
-      if (isExpired(envelope.expiresAt ?? null)) {
-        continue;
+      if (sawSessionRecord) {
+        await this.enqueueWrite(sessionId, async () => {
+          // 扫描期间可能有新快照追加，只有原日志仍处于同一版本时才清理。
+          const current = await stat(target).catch(() => undefined);
+          if (current?.ino === info.ino && current.size === info.size && current.mtimeMs === info.mtimeMs) {
+            await rm(target, { force: true });
+          }
+        });
       }
-      return fromPersistedSessionEnvelope(envelope);
+      return null;
+    } finally {
+      await handle.close();
     }
-    if (sawSessionRecord) {
-      await rm(target, { force: true }).catch(() => {});
-    }
-    return null;
   }
 
   private async enqueueWrite(sessionId: string, operation: () => Promise<void>): Promise<void> {
@@ -228,9 +235,8 @@ export class SessionStore {
       const journal = this.sessionJournalPath(session.id);
       const temp = `${target}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
       const envelope = toPersistedSessionEnvelope(session);
-      const payload = `${JSON.stringify(envelope, null, 2)}\n`;
       await this.appendSessionJournal(journal, envelope);
-      await writeFile(temp, payload, "utf8");
+      await writeFile(temp, `${JSON.stringify(envelope, null, 2)}\n`, "utf8");
       await this.replaceSessionFile(temp, target);
     });
   }
@@ -244,11 +250,16 @@ export class SessionStore {
     if (journalSession) {
       return journalSession;
     }
+    return this.loadSnapshot(sessionId);
+  }
+
+  private async loadSnapshot(sessionId: string): Promise<AgentSessionRecord | null> {
     const target = this.sessionPath(sessionId);
-    const raw = await readFile(target, "utf8").catch(() => "");
-    if (!raw.trim()) {
-      return null;
-    }
+    const raw = await readFile(target, "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return "";
+      throw error;
+    });
+    if (!raw.trim()) return null;
     const parsed = JSON.parse(raw) as PersistedSessionRecord | PersistedSessionEnvelope;
     if (isPersistedSessionEnvelope(parsed)) {
       if (isExpired(parsed.expiresAt ?? null)) {
@@ -288,16 +299,8 @@ export class SessionStore {
       if (sessions.has(sessionId)) {
         continue;
       }
-      const full = path.join(this.root, file);
-      if (await this.pruneExpiredSessionFile(full)) {
-        continue;
-      }
-      const raw = await readFile(full, "utf8");
-      const parsed = JSON.parse(raw) as PersistedSessionRecord | PersistedSessionEnvelope;
-      const session = isPersistedSessionEnvelope(parsed)
-        ? fromPersistedSessionEnvelope(parsed)
-        : fromPersistedSessionRecord(parsed);
-      sessions.set(session.id, session);
+      const session = await this.loadSnapshot(sessionId);
+      if (session) sessions.set(session.id, session);
     }
     return [...sessions.values()];
   }
@@ -309,22 +312,14 @@ export class SessionStore {
     }
     let deleted = false;
     await this.enqueueWrite(sessionId, async () => {
-      const target = this.sessionPath(sessionId);
-      const journal = this.sessionJournalPath(sessionId);
-      const exists = Boolean((await readFile(target, "utf8").catch(() => "")).trim());
-      const journalExists = Boolean((await readFile(journal, "utf8").catch(() => "")).trim());
-      if (!exists) {
-        if (!journalExists) {
-          deleted = false;
-          return;
+      for (const file of [this.sessionPath(sessionId), this.sessionJournalPath(sessionId)]) {
+        try {
+          await unlink(file);
+          deleted = true;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         }
-        await rm(journal, { force: true });
-        deleted = true;
-        return;
       }
-      await rm(target, { force: true });
-      await rm(journal, { force: true });
-      deleted = true;
     });
     return deleted;
   }

@@ -1,10 +1,15 @@
-import { createClient, type Client } from "@libsql/client";
-import { mkdir } from "node:fs/promises";
+import type { Client } from "@libsql/client";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { readLegacyWorkflowRuns } from "./legacy-workflow-runs.js";
+import { RuntimeHistorySqlite } from "./runtime-history-sqlite.js";
+import { readLegacyRunRecords } from "./legacy-run-records.js";
 import type { MastraRuntimePaths } from "./paths.js";
 import type { StoredMastraWorkflowRun, WorkflowInterruptDecisionReceipt } from "./workflow-run-repository.js";
+
+function isWorkflowRecord(key: string, value: unknown): value is StoredMastraWorkflowRun {
+  const record = value as StoredMastraWorkflowRun | undefined;
+  return record?.snapshot?.id === key && !!record.ir && typeof record.nativeRunId === "string"
+    && typeof record.runtimeWorkflowId === "string";
+}
 
 const unfinished = "status IN ('queued', 'running', 'waiting')";
 const schema = `CREATE TABLE IF NOT EXISTS orbit_workflow_runs (
@@ -25,48 +30,26 @@ CREATE TABLE IF NOT EXISTS orbit_workflow_run_migrations (version INTEGER PRIMAR
 
 /** 按运行 ID 读写记录，审批回执单独存放以便按过期时间清理。 */
 export class WorkflowRunSqlite {
-  private static readonly writes = new Map<string, Promise<unknown>>();
-  private readonly memory: Client | undefined;
-  private readonly key: string;
-  private ready?: Promise<void>;
-  private pending: Promise<unknown> = Promise.resolve();
+  private readonly storage: RuntimeHistorySqlite;
 
-  constructor(private readonly paths: MastraRuntimePaths, persistenceEnabled: boolean) {
-    this.memory = persistenceEnabled ? undefined : createClient({ url: ":memory:" });
-    this.key = pathToFileURL(paths.workflowRunsDatabasePath).href;
-  }
-
-  private initialize(): Promise<void> {
-    this.ready ??= this.serialize(async () => {
-      if (!this.memory) await mkdir(this.paths.root, { recursive: true });
-      await this.connect(async (db) => {
-        await db.executeMultiple(schema);
-        if (this.memory || (await db.execute("SELECT 1 FROM orbit_workflow_run_migrations WHERE version = 1")).rows.length) return;
-        // 标记与记录一同提交。中断或格式错误后回滚，下次仍可以用原始文件重试。
-        await this.transaction(db, async () => {
-          if ((await db.execute("SELECT 1 FROM orbit_workflow_run_migrations WHERE version = 1")).rows.length) return;
-          for await (const record of readLegacyWorkflowRuns(join(this.paths.mappingsRoot, "workflow-runs.json"))) {
-            await this.put(db, record, true);
-          }
-          await db.execute("INSERT INTO orbit_workflow_run_migrations VALUES (1)");
-        });
-      });
-    }).catch((error: unknown) => {
-      this.ready = undefined;
-      throw error;
+  constructor(paths: MastraRuntimePaths, persistenceEnabled: boolean) {
+    this.storage = new RuntimeHistorySqlite(paths.workflowRunsDatabasePath, persistenceEnabled, schema, async db => {
+      if ((await db.execute("SELECT 1 FROM orbit_workflow_run_migrations WHERE version = 1")).rows.length) return;
+      for await (const record of readLegacyRunRecords(
+        join(paths.mappingsRoot, "workflow-runs.json"), "旧版 Workflow 运行历史的格式无效。", isWorkflowRecord,
+      )) {
+        await this.put(db, record, true);
+      }
+      await db.execute("INSERT INTO orbit_workflow_run_migrations VALUES (1)");
     });
-    return this.ready;
   }
 
-  /** 内存连接也串行读取，避免读到本连接上尚未提交的内容。 */
-  async read<T>(operation: (db: Client) => Promise<T>): Promise<T> {
-    await this.initialize();
-    return this.memory ? this.serialize(() => this.connect(operation)) : this.connect(operation);
+  read<T>(operation: (db: Client) => Promise<T>): Promise<T> {
+    return this.storage.read(operation);
   }
 
-  async write<T>(operation: (db: Client) => Promise<T>): Promise<T> {
-    await this.initialize();
-    return this.serialize(() => this.connect((db) => this.transaction(db, operation)));
+  write<T>(operation: (db: Client) => Promise<T>): Promise<T> {
+    return this.storage.write(operation);
   }
 
   async get(db: Client, runId: string, now?: number): Promise<StoredMastraWorkflowRun | null> {
@@ -100,36 +83,5 @@ export class WorkflowRunSqlite {
       tenant ? [tenant.issuer, tenant.tenantId] : [],
     );
     return Number(row?.count);
-  }
-
-  private async transaction<T>(db: Client, operation: (db: Client) => Promise<T>): Promise<T> {
-    await db.execute("BEGIN IMMEDIATE");
-    try {
-      const result = await operation(db);
-      await db.execute("COMMIT");
-      return result;
-    } catch (error) {
-      await db.execute("ROLLBACK");
-      throw error;
-    }
-  }
-
-  private async connect<T>(operation: (db: Client) => Promise<T>): Promise<T> {
-    const db = this.memory ?? createClient({ url: this.key, timeout: 5_000 });
-    try { return await operation(db); }
-    finally { if (!this.memory) db.close(); }
-  }
-
-  private async serialize<T>(operation: () => Promise<T>): Promise<T> {
-    // libSQL 本地连接会同步等待写锁，同进程写入先在 JS 排队。
-    const previous = this.memory ? this.pending : WorkflowRunSqlite.writes.get(this.key);
-    const current = (previous ?? Promise.resolve()).catch(() => undefined).then(operation);
-    if (this.memory) this.pending = current;
-    else WorkflowRunSqlite.writes.set(this.key, current);
-    try { return await current; }
-    finally {
-      if (this.memory && this.pending === current) this.pending = Promise.resolve();
-      if (WorkflowRunSqlite.writes.get(this.key) === current) WorkflowRunSqlite.writes.delete(this.key);
-    }
   }
 }

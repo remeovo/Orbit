@@ -36,6 +36,22 @@ describe("Skill Store persistence", () => {
     expect(await readFile(join(root, "custom/safe-skill/1.0.0/SKILL.md"), "utf8")).toContain("original");
   });
 
+  it("超过字节上限的分块 Registry 响应会立即取消读取", async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      const chunk = Buffer.alloc(1024 * 1024, 32);
+      for (let i = 0; i < 17; i++) res.write(chunk);
+      // 刻意不结束响应，客户端需在超时前按字节停止读入。
+    });
+    servers.push(server);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("missing address");
+    const service = new SkillStoreService(validator, { registryRequestTimeoutMs: 1000 });
+    await expect(service.readRemoteRegistry(`http://127.0.0.1:${address.port}/skills`)).rejects.toThrow(/16 MiB/);
+  });
+
   it.each([false, true])("Registry 请求及响应体挂起时中断（已发头：%s）", async (sendHeaders) => {
     const server = createServer((_req, res) => {
       if (sendHeaders) { res.writeHead(200); res.write('{"skills":'); }

@@ -71,7 +71,7 @@ export async function createMastraAgentService(
   }
   const productTools = new ToolServiceExecutionPort(deps.toolService, memory);
   const tools = new MastraToolExecutionAdapter(productTools);
-  const agentRegistry = new MastraAgentDefinitionRegistry({ mastra: shared.mastra });
+  const agentRegistry = new MastraAgentDefinitionRegistry({ mastra: shared.mastra, maxIdleAgents: 32 });
   const agentResolver = new OrbitMastraAgentExecutionResolver({
     registry: agentRegistry,
     modelCatalog,

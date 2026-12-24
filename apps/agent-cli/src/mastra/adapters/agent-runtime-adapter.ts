@@ -200,41 +200,46 @@ export class MastraAgentRuntimeAdapter implements AgentRuntimePort {
       mastraThreadId: command.threadId,
     });
     const resolution = await this.resolver.resolve(command, identity);
-    resolution.executionOptions.requestContext.set(ORBIT_PRODUCT_RUN_ID_KEY, runId);
-    await this.runMappings.bind({
-      domain: "agent",
-      productRunId: runId,
-      mastraRunId: nativeRunId,
-      adapterVersion: MASTRA_AGENT_ADAPTER_VERSION,
-    });
-    const startedAt = Date.now();
-    const binding: RuntimeBinding = {
-      ...command.runtimeBinding,
-      backend: "mastra",
-      adapterVersion: command.runtimeBinding?.adapterVersion ?? MASTRA_AGENT_ADAPTER_VERSION,
-      nativeRunId,
-    };
-    const snapshot: AgentRunSnapshot = {
-      id: runId,
-      status: "running",
-      createdAt: startedAt,
-      startedAt,
-      sessionId: command.sessionId,
-      resourceId: command.resourceId,
-      threadId: command.threadId,
-      binding,
-    };
-    await this.runs.create(snapshot);
-    await this.journal.appendAgent(runId, { type: "run.status", status: "running" });
-    return {
-      executor: resolution.executor,
-      nativeRunId,
-      abortController: new AbortController(),
-      resolution,
-      startedAt,
-      secrets: collectMastraBoundarySecrets(command.requestContext),
-      binding,
-    };
+    try {
+      resolution.executionOptions.requestContext.set(ORBIT_PRODUCT_RUN_ID_KEY, runId);
+      await this.runMappings.bind({
+        domain: "agent",
+        productRunId: runId,
+        mastraRunId: nativeRunId,
+        adapterVersion: MASTRA_AGENT_ADAPTER_VERSION,
+      });
+      const startedAt = Date.now();
+      const binding: RuntimeBinding = {
+        ...command.runtimeBinding,
+        backend: "mastra",
+        adapterVersion: command.runtimeBinding?.adapterVersion ?? MASTRA_AGENT_ADAPTER_VERSION,
+        nativeRunId,
+      };
+      const snapshot: AgentRunSnapshot = {
+        id: runId,
+        status: "running",
+        createdAt: startedAt,
+        startedAt,
+        sessionId: command.sessionId,
+        resourceId: command.resourceId,
+        threadId: command.threadId,
+        binding,
+      };
+      await this.runs.create(snapshot);
+      await this.journal.appendAgent(runId, { type: "run.status", status: "running" });
+      return {
+        executor: resolution.executor,
+        nativeRunId,
+        abortController: new AbortController(),
+        resolution,
+        startedAt,
+        secrets: collectMastraBoundarySecrets(command.requestContext),
+        binding,
+      };
+    } catch (error) {
+      resolution.release?.();
+      throw error;
+    }
   }
 
   private async executeGenerate(
@@ -255,6 +260,7 @@ export class MastraAgentRuntimeAdapter implements AgentRuntimePort {
       return await this.finish(runId, result, prepared.resolution, prepared.startedAt);
     } finally {
       this.active.delete(runId);
+      prepared.resolution.release?.();
     }
   }
 
@@ -340,6 +346,7 @@ export class MastraAgentRuntimeAdapter implements AgentRuntimePort {
       return await this.finish(runId, result, prepared.resolution, prepared.startedAt);
     } finally {
       this.active.delete(runId);
+      prepared.resolution.release?.();
       void streamError;
     }
   }

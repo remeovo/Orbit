@@ -62,6 +62,30 @@ describe("mastra/agents/definition-registry", () => {
     expect(first.runtimeAgentId).not.toContain("top-secret");
   });
 
+  it("回收空闲 Agent 时保留正在运行的实例，并同时从 Mastra 注销", async () => {
+    const root = `/tmp/orbit-mastra-agent-retention-${process.pid}-${Date.now()}`;
+    const runtime = await getOrCreateMastraRuntime({ root, persistenceEnabled: false });
+    try {
+      const registry = new MastraAgentDefinitionRegistry({ mastra: runtime.mastra, maxIdleAgents: 1 });
+      const active = registry.acquire(definition());
+      const concurrent = registry.acquire(definition());
+      const oldest = registry.acquire(definition({ agentVersion: "v2" }));
+      oldest.release();
+      const recent = registry.acquire(definition({ agentVersion: "v3" }));
+      recent.release();
+
+      expect(concurrent.agent).toBe(active.agent);
+      expect(runtime.mastra.listAgents()[oldest.runtimeAgentId]).toBeUndefined();
+      expect(runtime.mastra.listAgents()[active.runtimeAgentId]).toBe(active.agent);
+      active.release();
+      expect(runtime.mastra.listAgents()[active.runtimeAgentId]).toBe(active.agent);
+      concurrent.release();
+      expect(Object.keys(runtime.mastra.listAgents())).toHaveLength(1);
+    } finally {
+      await shutdownMastraRuntime({ root, persistenceEnabled: false });
+    }
+  });
+
   it("将真实 Agent 动态注册到共享 Mastra Instance", async () => {
     const root = `/tmp/orbit-mastra-agent-registry-${process.pid}-${Date.now()}`;
     const runtime = await getOrCreateMastraRuntime({ root, persistenceEnabled: false });

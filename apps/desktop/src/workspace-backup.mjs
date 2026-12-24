@@ -5,9 +5,10 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { DatabaseSync } from "node:sqlite";
 
 const manifestName = "orbit-backup.json";
+const manifestMaxBytes = 32 * 1024 * 1024;
 const registryDatabase = ".data/registry/registry.sqlite";
 const requiredDatabases = [".data/workflows/workflows.sqlite", ".runtime/mastra/v1/mastra.db", registryDatabase];
-const databases = [...requiredDatabases, ".data/store.json.sqlite", ".runtime/mastra/v1/workflow-runs.sqlite"];
+const databases = [...requiredDatabases, ".data/store.json.sqlite", ".runtime/mastra/v1/workflow-runs.sqlite", ".runtime/mastra/v1/agent-runs.sqlite"];
 const modelCatalog = ".runtime/model-connections/connections.json";
 const skillFiles = path => !path.split("/").some(part => part.startsWith(".staging-"));
 const fileTrees = new Map([
@@ -156,20 +157,37 @@ export async function createWorkspaceBackup(workspace, parent, appVersion) {
         await copyPrivate(join(workspace, file), join(destination, file));
       }
     }
-    const files = [];
-    for await (const file of filesUnder(destination)) files.push(await inspectFile(destination, file));
-    await writeFile(join(stage, manifestName), JSON.stringify({ version: 1, appVersion, createdAt, files }, null, 2), { mode: 0o600, flush: true });
+    await writeFile(join(stage, manifestName), backupManifest(destination, appVersion, createdAt), { mode: 0o600, flush: true });
     const summary = await verifyWorkspaceBackup(stage);
     await rename(stage, path);
     return { ...summary, path };
   } finally { await rm(stage, { recursive: true, force: true }); }
 }
 
+async function* backupManifest(workspace, appVersion, createdAt) {
+  yield `{"version":1,"appVersion":${JSON.stringify(appVersion)},"createdAt":${JSON.stringify(createdAt)},"files":[\n`;
+  let separator = "";
+  for await (const file of filesUnder(workspace)) {
+    yield separator + JSON.stringify(await inspectFile(workspace, file));
+    separator = ",\n";
+  }
+  yield "\n]}\n";
+}
+
 async function inspectWorkspaceBackup(path, destination) {
   const manifestPath = join(path, manifestName);
-  if (!(await statEntry(path))?.isDirectory() || !(await statEntry(manifestPath))?.isFile()) throw new Error("请选择包含 Orbit 备份清单的文件夹。");
+  const manifestInfo = (await statEntry(path))?.isDirectory() ? await statEntry(manifestPath) : undefined;
+  if (!manifestInfo?.isFile()) throw new Error("请选择包含 Orbit 备份清单的文件夹。");
+  if (manifestInfo.size > manifestMaxBytes) throw new Error("Orbit 备份清单超过 32 MiB。");
+  let raw;
+  try {
+    const chunks = [];
+    for await (const chunk of createReadStream(manifestPath, { end: manifestMaxBytes })) chunks.push(chunk);
+    raw = Buffer.concat(chunks);
+  } catch { throw new Error("无法读取 Orbit 备份清单。"); }
+  if (raw.length > manifestMaxBytes) throw new Error("Orbit 备份清单超过 32 MiB。");
   let manifest;
-  try { manifest = JSON.parse(await readFile(manifestPath, "utf8")); }
+  try { manifest = JSON.parse(raw.toString("utf8")); }
   catch { throw new Error("无法读取 Orbit 备份清单。"); }
   if (manifest?.version !== 1 || typeof manifest.appVersion !== "string" || typeof manifest.createdAt !== "string" || !Number.isFinite(Date.parse(manifest.createdAt)) || !Array.isArray(manifest.files)) {
     throw new Error("Orbit 备份清单的版本或格式无效。");

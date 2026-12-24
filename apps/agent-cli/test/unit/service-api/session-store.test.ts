@@ -1,11 +1,16 @@
 import { vi } from "vitest";
 
+const journalReads = vi.hoisted(() => ({ whole: 0 }));
 const renameOutcomes: Array<"fail"> = [];
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...actual,
+    readFile: (...args: Parameters<typeof actual.readFile>) => {
+      if (String(args[0]).endsWith(".jsonl")) journalReads.whole++;
+      return actual.readFile(...args);
+    },
     rename: async (...args: Parameters<typeof actual.rename>) => {
       if (renameOutcomes.shift() === "fail") {
         const error = new Error("busy") as NodeJS.ErrnoException;
@@ -142,6 +147,21 @@ describe("service-api/session-store", () => {
       { role: "user", content: "stale snapshot" },
       { role: "assistant", content: "journal wins" },
     ]);
+  });
+
+  it("restores a multi-block UTF-8 row past corrupt and expired tails without reading the full journal", async () => {
+    tempDir = await mkdtemp(path.join(tmpdir(), "agent-session-store-"));
+    const store = new SessionStore(tempDir);
+    const session = createAgentSessionRecord("large", 1000);
+    session.history.push({ role: "user", content: "备份🙂".repeat(12_000) });
+    const newest = JSON.stringify({ kind: "session", session });
+    const expired = JSON.stringify({ kind: "session", expiresAt: 1, session: { ...session, history: [] } });
+    await writeFile(path.join(tempDir, "session_large.jsonl"), `${newest}\r\n${expired}\n{torn`);
+    journalReads.whole = 0;
+
+    expect((await store.list())[0]?.history).toEqual(session.history);
+    await expect(store.delete(session.id)).resolves.toBe(true);
+    expect(journalReads.whole).toBe(0);
   });
 
   it("redacts secret-like session history and metadata before persistence", async () => {

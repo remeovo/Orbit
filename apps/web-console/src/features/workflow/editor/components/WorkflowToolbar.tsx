@@ -1,6 +1,7 @@
 import { WorkspaceInput } from "../../../../components/controls/WorkspaceInput";
 import { Button } from "../../../../components/beui/components/motion/button/base";
 import { useRef, useState } from "react";
+import { WORKFLOW_PAYLOAD_LIMITS } from "@orbit/workflow-core";
 import { MorphPopover, MorphPopoverContent, MorphPopoverTrigger } from "../../../../components/beui/components/motion/popover-morph";
 import {
   Expand, Minimize2,
@@ -42,6 +43,7 @@ export function WorkflowToolbar(props: {
   onOpenLifecycle: () => void;
   onExportJson: () => void;
   onImportText: (text: string) => void;
+  onImportError: (error: string) => void;
   onLayout: (direction: "LR" | "TB") => Promise<void>;
   onTogglePin: () => void;
   canTestNode: boolean;
@@ -51,6 +53,7 @@ export function WorkflowToolbar(props: {
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const importInput = useRef<HTMLInputElement>(null);
+  const importRequest = useRef(0);
   const status = {
     idle: "待保存",
     saving: "正在保存",
@@ -167,9 +170,19 @@ export function WorkflowToolbar(props: {
         type="file"
         accept=".json,application/json"
         onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file) void file.text().then(props.onImportText);
-          event.target.value = "";
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (!file) return;
+          const request = ++importRequest.current;
+          if (file.size > WORKFLOW_PAYLOAD_LIMITS.commandBytes) {
+            props.onImportError(`工作流 JSON 文件不能超过 ${WORKFLOW_PAYLOAD_LIMITS.commandBytes / 1024 / 1024} MiB。`);
+            return;
+          }
+          void file.text().then(text => {
+            if (request === importRequest.current) props.onImportText(text);
+          }, () => {
+            if (request === importRequest.current) props.onImportError("无法读取工作流 JSON 文件。");
+          });
         }}
       />
       <div className="workflow-document-actions">
