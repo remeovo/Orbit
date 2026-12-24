@@ -91,7 +91,48 @@ describe("mastra/workflows/compiler-adapter", () => {
 
     expect(same).toBe(first);
     expect(changed).not.toBe(first);
-    expect(runtime.mastra.getWorkflowById(first.runtimeWorkflowId)).toBe(first.workflow);
+    expect(first.workflow.mastra).toBe(runtime.mastra);
+  });
+
+  it("按最近使用顺序淘汰编译产物，并保留稳定的 Mastra Workflow ID", async () => {
+    root = await mkdtemp(path.join(tmpdir(), "orbit-mastra-workflow-cache-"));
+    const { mastra } = await getOrCreateMastraRuntime({ root, persistenceEnabled: false });
+    const registry = createBuiltinWorkflowExecutorRegistry();
+    const compiler = new MastraWorkflowCompilerAdapter({ mastra, executors: registry });
+    const registered = Object.keys(mastra.listWorkflows());
+    const definition = draft();
+    const ir = (revision: number) => compileWorkflowForRuntime({ ...definition, revision }, { executors: registry.identities() });
+    const first = compiler.compile(ir(1));
+    const second = compiler.compile(ir(2));
+    const native = await second.workflow.createRun({ runId: "evicted-active-run" });
+    const result = native.start({
+      inputData: createMastraWorkflowFrame({ productRunId: "evicted-active-run", workflowInputs: { name: "Orbit" } }),
+    });
+    for (let revision = 3; revision <= 32; revision++) compiler.compile(ir(revision));
+    expect(compiler.compile(ir(1))).toBe(first);
+    compiler.compile(ir(33));
+
+    expect(compiler.compile(ir(1))).toBe(first);
+    const recompiled = compiler.compile(ir(2));
+    expect(recompiled).not.toBe(second);
+    expect(recompiled.runtimeWorkflowId).toBe(second.runtimeWorkflowId);
+    expect(Object.keys(mastra.listWorkflows())).toEqual(registered);
+    await expect(result).resolves.toMatchObject({ status: "success", result: { output: { message: "你好 Orbit" } } });
+    await expect(recompiled.workflow.getWorkflowRunById(native.runId)).resolves.toMatchObject({ status: "success" });
+  });
+
+  it("大型 Workflow 提前触发缓存淘汰", async () => {
+    root = await mkdtemp(path.join(tmpdir(), "orbit-mastra-workflow-cache-size-"));
+    const { mastra } = await getOrCreateMastraRuntime({ root, persistenceEnabled: false });
+    const registry = createBuiltinWorkflowExecutorRegistry();
+    const compiler = new MastraWorkflowCompilerAdapter({ mastra, executors: registry });
+    const definition = draft();
+    definition.nodes[1] = node("template", "template", { template: "文".repeat(160_000), variables: {} });
+    const ir = (revision: number) => compileWorkflowForRuntime({ ...definition, revision }, { executors: registry.identities() });
+    const first = compiler.compile(ir(1));
+    for (let revision = 2; revision <= 18; revision++) compiler.compile(ir(revision));
+
+    expect(compiler.compile(ir(1))).not.toBe(first);
   });
 
   it("将 Start、Template、Variable 与 End 作为 typed steps 交给 Mastra 执行", async () => {
@@ -153,6 +194,8 @@ describe("mastra/workflows/compiler-adapter", () => {
       },
     });
     expect(JSON.stringify(result)).not.toMatch(/resumeToken|checkpoint/);
+    await expect(compiled.workflow.getWorkflowRunById(run.runId)).resolves.toMatchObject({ status: "suspended" });
+    expect(compiled.workflow.runs.size).toBe(0);
   });
 
   it("Human Approval resume 只执行决定对应的输出分支", async () => {
@@ -233,6 +276,7 @@ describe("mastra/workflows/compiler-adapter", () => {
       },
     });
     expect((rejectResult as { result?: { nodeOutputs?: Record<string, unknown> } }).result?.nodeOutputs).not.toHaveProperty("approved-end");
+    expect(compiled.workflow.runs.size).toBe(0);
   });
 
   it("将 Parallel 分支编译为 bounded foreach，并只在 Merge 后继续顶层流程", async () => {

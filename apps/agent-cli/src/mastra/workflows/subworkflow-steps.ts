@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { WorkflowIRSubworkflowNode } from "@orbit/workflow-core";
 import { assertWorkflowOutputBudget, WORKFLOW_OUTPUT_LIMITS } from "@orbit/workflow-core";
-import { createStep, createWorkflow, type AnyWorkflow } from "@mastra/core/workflows";
+import { createStep, type AnyWorkflow } from "@mastra/core/workflows";
 import { assertWorkflowValueType } from "../../workflows/context.js";
 import {
   MASTRA_WORKFLOW_FRAME_SCHEMA,
@@ -9,6 +9,7 @@ import {
   createMastraWorkflowVariableContext,
   type MastraWorkflowFrame,
 } from "./frame.js";
+import { SnapshotBackedWorkflow } from "./snapshot-backed-workflow.js";
 
 function stableId(prefix: string, parts: readonly string[]): string {
   const digest = createHash("sha256")
@@ -153,7 +154,7 @@ export function createMastraSubworkflowContainerWorkflow(
   node: WorkflowIRSubworkflowNode,
   childWorkflow: AnyWorkflow,
 ): AnyWorkflow {
-  return (createWorkflow({
+  return (new SnapshotBackedWorkflow({
     id: `${node.id}-container`,
     inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
     outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
