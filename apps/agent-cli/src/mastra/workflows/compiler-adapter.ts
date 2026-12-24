@@ -20,6 +20,9 @@ import { createMastraSubworkflowContainerWorkflow } from "./subworkflow-steps.js
 
 export const MASTRA_WORKFLOW_ADAPTER_VERSION = "mastra-workflow-v2";
 
+const MAX_CACHED_WORKFLOWS = 32;
+const MAX_CACHED_IR_BYTES = 8 * 1024 * 1024;
+
 /** 编译后的 Mastra Workflow 及其稳定缓存身份。 */
 export type CompiledMastraWorkflow = {
   cacheKey: string;
@@ -29,7 +32,7 @@ export type CompiledMastraWorkflow = {
 };
 
 type CompilerOptions = {
-  mastra: Pick<Mastra, "addWorkflow">;
+  mastra: Mastra;
   executors: WorkflowExecutorRegistry;
 };
 
@@ -260,12 +263,13 @@ function createGraphWorkflow(
   graph: WorkflowIRGraph,
   workflowId: string,
   executors: WorkflowExecutorRegistry,
-  options: { captureUnhandledFailure?: boolean } = {},
+  options: { captureUnhandledFailure?: boolean; mastra?: Mastra } = {},
 ): AnyWorkflow {
   const components = createGraphComponents(ir, graph, workflowId, executors, options);
   return appendStructuredFlow(
     createWorkflow({
       id: workflowId,
+      mastra: options.mastra,
       inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
       outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
     }) as AnyWorkflow,
@@ -276,16 +280,21 @@ function createGraphWorkflow(
   ).commit();
 }
 
-/** 将 Workflow IR 编译、缓存并注册为共享 Mastra Instance 中的执行产物。 */
+/** 编译 Workflow IR，复用共享 Mastra 的存储并限制空闲编译产物的缓存。 */
 export class MastraWorkflowCompilerAdapter {
-  private readonly cache = new Map<string, CompiledMastraWorkflow>();
+  private readonly cache = new Map<string, { compiled: CompiledMastraWorkflow; bytes: number }>();
+  private cachedBytes = 0;
 
   constructor(private readonly options: CompilerOptions) {}
 
   compile(ir: WorkflowIR, options: { targetNodeId?: string } = {}): CompiledMastraWorkflow {
     const cacheKey = `${workflowCacheKey(ir)}${options.targetNodeId ? `:node-test:${options.targetNodeId}` : ""}`;
     const cached = this.cache.get(cacheKey);
-    if (cached) return cached;
+    if (cached) {
+      this.cache.delete(cacheKey);
+      this.cache.set(cacheKey, cached);
+      return cached.compiled;
+    }
     const id = runtimeWorkflowId(cacheKey);
     const graph: WorkflowIRGraph = { nodes: ir.nodes, edges: ir.edges, topology: ir.topology };
     let workflow: AnyWorkflow;
@@ -295,17 +304,27 @@ export class MastraWorkflowCompilerAdapter {
       if (node.kind !== "executable") throw new Error(`阶段 E 控制节点 ${node.id} 暂不支持 node-test。`);
       workflow = (createWorkflow({
         id,
+        mastra: this.options.mastra,
         inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
         outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
       }) as AnyWorkflow)
         .then(createMastraWorkflowNodeStep(ir, node, this.options.executors) as never)
         .commit();
     } else {
-      workflow = createGraphWorkflow(ir, graph, id, this.options.executors);
+      workflow = createGraphWorkflow(ir, graph, id, this.options.executors, { mastra: this.options.mastra });
     }
-    this.options.mastra.addWorkflow(workflow, id);
+    // 全局注册会持有 Workflow 引用。产品运行直接通过编译产物访问同一 Mastra 存储。
+    workflow.__registerPrimitives({ logger: this.options.mastra.getLogger() });
     const compiled = { cacheKey, runtimeWorkflowId: id, workflow, ir };
-    this.cache.set(cacheKey, compiled);
+    const bytes = Buffer.byteLength(JSON.stringify(ir));
+    if (bytes > MAX_CACHED_IR_BYTES) return compiled;
+    while (this.cache.size >= MAX_CACHED_WORKFLOWS || this.cachedBytes + bytes > MAX_CACHED_IR_BYTES) {
+      const [oldestKey, oldest] = this.cache.entries().next().value!;
+      this.cache.delete(oldestKey);
+      this.cachedBytes -= oldest.bytes;
+    }
+    this.cache.set(cacheKey, { compiled, bytes });
+    this.cachedBytes += bytes;
     return compiled;
   }
 }

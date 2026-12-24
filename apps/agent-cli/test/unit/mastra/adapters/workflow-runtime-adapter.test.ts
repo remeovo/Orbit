@@ -22,6 +22,7 @@ import { MastraRunMappingRepository } from "../../../../src/mastra/storage/run-m
 import { OrbitRuntimeEventJournal } from "../../../../src/mastra/storage/event-journal.js";
 import { MastraWorkflowRunRepository } from "../../../../src/mastra/storage/workflow-run-repository.js";
 import { MastraWorkflowCompilerAdapter } from "../../../../src/mastra/workflows/compiler-adapter.js";
+import { compileWorkflowForRuntime } from "../../../../src/workflows/compiler-adapter.js";
 import { WorkflowExecutorRegistry } from "../../../../src/workflows/executor-registry.js";
 import { createBasicWorkflowExecutors } from "../../../../src/workflows/executors/basic.js";
 import { MastraWorkflowAgentNodeExecutor } from "../../../../src/mastra/workflows/agent-node-executor.js";
@@ -995,15 +996,16 @@ describe("mastra/adapters/workflow-runtime-adapter", () => {
     await expect(journal.listWorkflow(started.id)).resolves.toEqual([]);
   });
 
-  it("Human Approval 跨进程恢复同一 native snapshot，且不重放已成功非幂等前置节点", async () => {
+  it.each(["服务重启", "缓存淘汰"])("Human Approval 在%s后从同一 native snapshot 恢复且副作用仅执行一次", async (scenario) => {
     const root = await mkdtemp(path.join(tmpdir(), "orbit-mastra-workflow-approval-restart-"));
     roots.push({ root, persistenceEnabled: true });
     const executions: string[] = [];
     const firstRuntime = await getOrCreateMastraRuntime({ root, persistenceEnabled: true });
     const firstRegistry = executorRegistry((nodeId) => executions.push(nodeId))
       .register(new HumanApprovalWorkflowExecutor());
+    const compiler = new MastraWorkflowCompilerAdapter({ mastra: firstRuntime.mastra, executors: firstRegistry });
     const first = new MastraWorkflowRuntimeAdapter({
-      compiler: new MastraWorkflowCompilerAdapter({ mastra: firstRuntime.mastra, executors: firstRegistry }),
+      compiler,
       root,
       persistenceEnabled: true,
       stageECapabilities: ENABLED_STAGE_E_CAPABILITIES,
@@ -1022,17 +1024,29 @@ describe("mastra/adapters/workflow-runtime-adapter", () => {
     expect(waiting?.status).toBe("waiting");
     const interruptId = waiting?.waiting?.waiting?.interruptId;
     expect(interruptId).toMatch(/^interrupt_/);
-    await shutdownMastraRuntime({ root, persistenceEnabled: true });
-
-    const restoredRuntime = await getOrCreateMastraRuntime({ root, persistenceEnabled: true });
-    const restoredRegistry = executorRegistry((nodeId) => executions.push(nodeId))
-      .register(new HumanApprovalWorkflowExecutor());
-    const restored = new MastraWorkflowRuntimeAdapter({
-      compiler: new MastraWorkflowCompilerAdapter({ mastra: restoredRuntime.mastra, executors: restoredRegistry }),
-      root,
-      persistenceEnabled: true,
-      stageECapabilities: ENABLED_STAGE_E_CAPABILITIES,
-    });
+    let restored = first;
+    if (scenario === "服务重启") {
+      await shutdownMastraRuntime({ root, persistenceEnabled: true });
+      const restoredRuntime = await getOrCreateMastraRuntime({ root, persistenceEnabled: true });
+      restored = new MastraWorkflowRuntimeAdapter({
+        compiler: new MastraWorkflowCompilerAdapter({ mastra: restoredRuntime.mastra, executors: firstRegistry }),
+        root,
+        persistenceEnabled: true,
+        stageECapabilities: ENABLED_STAGE_E_CAPABILITIES,
+      });
+    } else {
+      const record = await new MastraWorkflowRunRepository({ root, persistenceEnabled: true }).get(started.id);
+      if (!record) throw new Error("缺少暂停运行的持久化记录");
+      const compiled = compiler.compile(record.ir);
+      const other = workflow("other");
+      for (let revision = 1; revision <= 40; revision++) {
+        compiler.compile(compileWorkflowForRuntime({ ...other, revision }, { executors: firstRegistry.identities() }));
+      }
+      const recompiled = compiler.compile(record.ir);
+      expect(recompiled.workflow).not.toBe(compiled.workflow);
+      expect(recompiled.runtimeWorkflowId).toBe(record.runtimeWorkflowId);
+      await expect(restored.get(started.id)).resolves.toMatchObject({ status: "waiting", waiting: waiting?.waiting });
+    }
     const resumed = await restored.resume({
       runId: started.id,
       stepId: "approval",
