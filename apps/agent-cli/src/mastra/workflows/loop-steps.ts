@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Script, createContext } from "node:vm";
-import { createStep, createWorkflow, type AnyWorkflow } from "@mastra/core/workflows";
+import { createStep, type AnyWorkflow } from "@mastra/core/workflows";
 import type { WorkflowIRLoopNode } from "@orbit/workflow-core";
 import { assertWorkflowOutputBudget, WORKFLOW_OUTPUT_LIMITS } from "@orbit/workflow-core";
 import {
@@ -11,6 +11,7 @@ import {
   type MastraWorkflowFrame,
   withMastraWorkflowExecutionIdentity,
 } from "./frame.js";
+import { SnapshotBackedWorkflow } from "./snapshot-backed-workflow.js";
 
 type LoopLimits = {
   maxIterations: number;
@@ -232,7 +233,7 @@ export function createMastraLoopContainerWorkflow(
   bodyFrameWorkflow: AnyWorkflow,
   limits: LoopLimits,
 ): AnyWorkflow {
-  const cycle = (createWorkflow({
+  const cycle = (new SnapshotBackedWorkflow({
     id: `${node.id}-cycle`,
     inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
     outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
@@ -240,7 +241,7 @@ export function createMastraLoopContainerWorkflow(
     .then(bodyFrameWorkflow as never)
     .then(createMastraLoopAdvanceStep(node) as never)
     .commit();
-  let nativeLoop = createWorkflow({
+  let nativeLoop = new SnapshotBackedWorkflow({
     id: `${node.id}-native-loop`,
     inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
     outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
@@ -258,7 +259,7 @@ export function createMastraLoopContainerWorkflow(
     )) as AnyWorkflow;
   const committedLoop = nativeLoop.commit();
   const zeroPass = createMastraBranchPassStep(`${node.id}-zero-pass`);
-  const prepared = (createWorkflow({
+  const prepared = (new SnapshotBackedWorkflow({
     id: `${node.id}-container`,
     inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
     outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,

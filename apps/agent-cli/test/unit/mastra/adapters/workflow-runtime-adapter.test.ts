@@ -13,6 +13,7 @@ import {
 import type { AgentRuntimePort, StreamAgentCommand } from "@orbit/runtime-contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Mastra } from "@mastra/core/mastra";
+import { Workflow } from "@mastra/core/workflows";
 import { InMemoryStore } from "@mastra/core/storage";
 import { ConsoleLogger, LogLevel } from "@mastra/core/logger";
 import { defineWorkflowRuntimePortContract } from "../../../harness/runtime-ports/workflow-contract.js";
@@ -456,6 +457,7 @@ async function fixture(
   return {
     root,
     port,
+    compiler,
     journal,
     runMappings,
     startCommand: { workflow: workflow("done"), mode: "draft" as const },
@@ -1323,9 +1325,9 @@ describe("mastra/adapters/workflow-runtime-adapter", () => {
     }
   });
 
-  it("Subworkflow 从固定 snapshot 跨进程恢复，且不重放已成功非幂等 child step", async () => {
+  it.each(["同一服务", "服务重启"])("Subworkflow 在%s从固定 snapshot 恢复且前置副作用仅执行一次", async (scenario) => {
     const executed: string[] = [];
-    const { port, root } = await fixture(true, (nodeId) => executed.push(nodeId));
+    const { port, root, compiler } = await fixture(true, (nodeId) => executed.push(nodeId));
     const source = subworkflowFixture("__suspend__");
     const started = await port.start({
       workflow: source.parent,
@@ -1352,19 +1354,26 @@ describe("mastra/adapters/workflow-runtime-adapter", () => {
       event.type === "node.status" && event.nodeId === "child-action" && event.childRunId
     ))?.childRunId;
     expect(childRunId).toMatch(/^workflow-child-/);
-    await shutdownMastraRuntime({ root, persistenceEnabled: true });
+    const record = await new MastraWorkflowRunRepository({ root, persistenceEnabled: true }).get(started.id);
+    if (!record) throw new Error("缺少暂停运行的持久化记录");
+    const { workflow: compiled } = compiler.compile(record.ir);
+    const container = compiled.steps["subworkflow-container"];
+    if (!(container instanceof Workflow)) throw new Error("缺少嵌套的 Subworkflow 容器");
+    const child = Object.values(container.steps).find((step) => step instanceof Workflow);
+    if (!(child instanceof Workflow)) throw new Error("缺少实际执行的子流程");
+    expect([container.runs.size, child.runs.size, compiled.runs.size]).toEqual([0, 0, 0]);
 
-    const restoredRuntime = await getOrCreateMastraRuntime({ root, persistenceEnabled: true });
-    const restoredCompiler = new MastraWorkflowCompilerAdapter({
-      mastra: restoredRuntime.mastra,
-      executors: executorRegistry((nodeId) => executed.push(nodeId)),
-    });
-    const restored = new MastraWorkflowRuntimeAdapter({
-      compiler: restoredCompiler,
-      root,
-      persistenceEnabled: true,
-      stageECapabilities: ENABLED_STAGE_E_CAPABILITIES,
-    });
+    let restored = port;
+    if (scenario === "服务重启") {
+      await shutdownMastraRuntime({ root, persistenceEnabled: true });
+      const { mastra } = await getOrCreateMastraRuntime({ root, persistenceEnabled: true });
+      restored = new MastraWorkflowRuntimeAdapter({
+        compiler: new MastraWorkflowCompilerAdapter({ mastra, executors: executorRegistry((nodeId) => executed.push(nodeId)) }),
+        root,
+        persistenceEnabled: true,
+        stageECapabilities: ENABLED_STAGE_E_CAPABILITIES,
+      });
+    }
     const resumed = await restored.resume({
       runId: started.id,
       stepId: "subworkflow",

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { WorkflowIRIterationNode } from "@orbit/workflow-core";
 import { assertWorkflowOutputBudget, isWorkflowOutputLimitError, WORKFLOW_OUTPUT_LIMITS, WorkflowOutputLimitError } from "@orbit/workflow-core";
-import { createStep, createWorkflow, type AnyWorkflow } from "@mastra/core/workflows";
+import { createStep, type AnyWorkflow } from "@mastra/core/workflows";
 import { z } from "zod";
 import {
   MASTRA_WORKFLOW_FRAME_SCHEMA,
@@ -9,6 +9,7 @@ import {
   type MastraWorkflowFrame,
   withMastraWorkflowExecutionIdentity,
 } from "./frame.js";
+import { SnapshotBackedWorkflow } from "./snapshot-backed-workflow.js";
 
 export const MASTRA_ITERATION_DESCRIPTOR_SCHEMA = z.object({
   containerId: z.string(),
@@ -129,7 +130,7 @@ export function createMastraIterationForeachWorkflow(
   bodyWorkflow: AnyWorkflow,
   limits: { maxParallelism: number; maxItems: number },
 ): AnyWorkflow {
-  return (createWorkflow({
+  return (new SnapshotBackedWorkflow({
     id: `${node.id}-bounded-foreach`,
     inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
     outputSchema: MASTRA_ITERATION_RESULTS_SCHEMA,
@@ -198,7 +199,7 @@ export function createMastraIterationBodyWorkflow(
   node: WorkflowIRIterationNode,
   bodyFrameWorkflow: AnyWorkflow,
 ): AnyWorkflow {
-  return (createWorkflow({
+  return (new SnapshotBackedWorkflow({
     id: `${bodyFrameWorkflow.id}-${node.id}-iteration-body`,
     inputSchema: MASTRA_ITERATION_DESCRIPTOR_SCHEMA,
     outputSchema: MASTRA_ITERATION_RESULT_SCHEMA,
@@ -289,7 +290,7 @@ export function createMastraIterationContainerWorkflow(
 ): AnyWorkflow {
   const body = createMastraIterationBodyWorkflow(node, bodyFrameWorkflow);
   const foreach = createMastraIterationForeachWorkflow(node, body, limits);
-  return (createWorkflow({
+  return (new SnapshotBackedWorkflow({
     id: `${node.id}-container`,
     inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
     outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,

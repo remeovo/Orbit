@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { stableSerialize, type WorkflowIRParallelNode } from "@orbit/workflow-core";
 import { assertWorkflowOutputBudget, isWorkflowOutputLimitError, WORKFLOW_OUTPUT_LIMITS, WorkflowOutputLimitError } from "@orbit/workflow-core";
-import { createStep, createWorkflow, type AnyWorkflow } from "@mastra/core/workflows";
+import { createStep, type AnyWorkflow } from "@mastra/core/workflows";
 import { z } from "zod";
 import {
   MASTRA_WORKFLOW_FRAME_SCHEMA,
@@ -9,6 +9,7 @@ import {
   type MastraWorkflowFrame,
   withMastraWorkflowExecutionIdentity,
 } from "./frame.js";
+import { SnapshotBackedWorkflow } from "./snapshot-backed-workflow.js";
 
 /** Parallel foreach dispatcher 消费的稳定静态分支描述。 */
 export type MastraParallelBranchDescriptor = {
@@ -150,7 +151,7 @@ export function createMastraParallelDispatcherWorkflow(
       ] as const;
     });
   const dispatcherId = `${node.id}-dispatcher`;
-  return (createWorkflow({
+  return (new SnapshotBackedWorkflow({
     id: dispatcherId,
     inputSchema: MASTRA_PARALLEL_BRANCH_DESCRIPTOR_SCHEMA,
     outputSchema: MASTRA_PARALLEL_BRANCH_RESULT_SCHEMA,
@@ -179,7 +180,7 @@ export function createMastraParallelBranchWorkflow(
   branchId: string,
   branchFrameWorkflow: AnyWorkflow,
 ): AnyWorkflow {
-  return (createWorkflow({
+  return (new SnapshotBackedWorkflow({
     id: `${branchFrameWorkflow.id}-${node.id}-${branchId}-parallel-branch`,
     inputSchema: MASTRA_PARALLEL_BRANCH_DESCRIPTOR_SCHEMA,
     outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
@@ -288,7 +289,7 @@ export function createMastraParallelForeachWorkflow(
   resourceBudgetMaxParallelism: number,
 ): AnyWorkflow {
   const workflowId = `${node.id}-bounded-foreach`;
-  return (createWorkflow({
+  return (new SnapshotBackedWorkflow({
     id: workflowId,
     inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
     outputSchema: MASTRA_PARALLEL_BRANCH_RESULTS_SCHEMA,
@@ -401,7 +402,7 @@ export function createMastraParallelContainerWorkflow(
   ]));
   const dispatcher = createMastraParallelDispatcherWorkflow(node, branchWorkflows);
   const foreach = createMastraParallelForeachWorkflow(node, dispatcher, maxParallelism);
-  return (createWorkflow({
+  return (new SnapshotBackedWorkflow({
     id: `${node.id}-container`,
     inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
     outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,

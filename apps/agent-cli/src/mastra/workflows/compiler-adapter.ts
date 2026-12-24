@@ -5,7 +5,7 @@ import type {
 } from "@orbit/workflow-core";
 import { stableSerialize } from "@orbit/workflow-core";
 import type { Mastra } from "@mastra/core/mastra";
-import { createWorkflow, type AnyWorkflow } from "@mastra/core/workflows";
+import type { AnyWorkflow } from "@mastra/core/workflows";
 import type { WorkflowExecutorRegistry } from "../../workflows/executor-registry.js";
 import {
   MASTRA_WORKFLOW_FRAME_SCHEMA,
@@ -17,6 +17,7 @@ import { createMastraIterationContainerWorkflow } from "./iteration-steps.js";
 import { createMastraLoopContainerWorkflow } from "./loop-steps.js";
 import { createMastraParallelContainerWorkflow } from "./parallel-steps.js";
 import { createMastraSubworkflowContainerWorkflow } from "./subworkflow-steps.js";
+import { SnapshotBackedWorkflow } from "./snapshot-backed-workflow.js";
 
 export const MASTRA_WORKFLOW_ADAPTER_VERSION = "mastra-workflow-v2";
 
@@ -232,7 +233,7 @@ function appendStructuredFlow(
       : ids.length === 1
         ? components.get(ids[0]!)!
         : appendStructuredFlow(
-          createWorkflow({
+          new SnapshotBackedWorkflow({
             id: `${workflowId}-${routerId}-${edge.sourcePortId}`,
             inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
             outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
@@ -267,7 +268,7 @@ function createGraphWorkflow(
 ): AnyWorkflow {
   const components = createGraphComponents(ir, graph, workflowId, executors, options);
   return appendStructuredFlow(
-    createWorkflow({
+    new SnapshotBackedWorkflow({
       id: workflowId,
       mastra: options.mastra,
       inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
@@ -302,7 +303,7 @@ export class MastraWorkflowCompilerAdapter {
       const node = ir.nodes.find((candidate) => candidate.id === options.targetNodeId);
       if (!node) throw new Error(`Workflow 节点 ${options.targetNodeId} 不存在。`);
       if (node.kind !== "executable") throw new Error(`阶段 E 控制节点 ${node.id} 暂不支持 node-test。`);
-      workflow = (createWorkflow({
+      workflow = (new SnapshotBackedWorkflow({
         id,
         mastra: this.options.mastra,
         inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,

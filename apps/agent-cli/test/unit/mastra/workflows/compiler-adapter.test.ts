@@ -194,6 +194,8 @@ describe("mastra/workflows/compiler-adapter", () => {
       },
     });
     expect(JSON.stringify(result)).not.toMatch(/resumeToken|checkpoint/);
+    await expect(compiled.workflow.getWorkflowRunById(run.runId)).resolves.toMatchObject({ status: "suspended" });
+    expect(compiled.workflow.runs.size).toBe(0);
   });
 
   it("Human Approval resume 只执行决定对应的输出分支", async () => {
@@ -274,6 +276,7 @@ describe("mastra/workflows/compiler-adapter", () => {
       },
     });
     expect((rejectResult as { result?: { nodeOutputs?: Record<string, unknown> } }).result?.nodeOutputs).not.toHaveProperty("approved-end");
+    expect(compiled.workflow.runs.size).toBe(0);
   });
 
   it("将 Parallel 分支编译为 bounded foreach，并只在 Merge 后继续顶层流程", async () => {
