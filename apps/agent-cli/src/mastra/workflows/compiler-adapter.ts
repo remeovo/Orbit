@@ -19,7 +19,8 @@ import { createMastraLoopContainerWorkflow } from "./loop-steps.js";
 import { createMastraParallelContainerWorkflow } from "./parallel-steps.js";
 import { createMastraSubworkflowContainerWorkflow } from "./subworkflow-steps.js";
 
-export const MASTRA_WORKFLOW_ADAPTER_VERSION = "mastra-workflow-v2";
+const PREVIOUS_WORKFLOW_ADAPTER_VERSION = "mastra-workflow-v2";
+export const MASTRA_WORKFLOW_ADAPTER_VERSION = "mastra-workflow-v3";
 
 /** 编译后的 Mastra Workflow 及其稳定缓存身份。 */
 export type CompiledMastraWorkflow = {
@@ -42,8 +43,8 @@ function contentIdentity(ir: WorkflowIR): string {
   return createHash("sha256").update(stableSerialize(ir)).digest("hex");
 }
 
-function workflowCacheKey(ir: WorkflowIR): string {
-  return `${ir.source.workflowId}:${contentIdentity(ir)}:${MASTRA_WORKFLOW_ADAPTER_VERSION}`;
+function workflowCacheKey(ir: WorkflowIR, version: string, targetNodeId?: string): string {
+  return `${ir.source.workflowId}:${contentIdentity(ir)}:${version}${targetNodeId ? `:node-test:${targetNodeId}` : ""}`;
 }
 
 function runtimeWorkflowId(cacheKey: string): string {
@@ -106,6 +107,7 @@ function createGraphComponents(
   graph: WorkflowIRGraph,
   workflowId: string,
   executors: WorkflowExecutorRegistry,
+  guardBranchRejections: boolean,
   options: { captureUnhandledFailure?: boolean } = {},
 ): Map<string, WorkflowComponent> {
   const graphIr = executableGraph(ir, graph);
@@ -125,6 +127,7 @@ function createGraphComponents(
           branch.graph,
           `${workflowId}-${node.id}-${branch.id}`,
           executors,
+          guardBranchRejections,
           { captureUnhandledFailure: node.config.failurePolicy === "collect" },
         ),
       ]));
@@ -141,6 +144,7 @@ function createGraphComponents(
         node.body,
         `${workflowId}-${node.id}-body`,
         executors,
+        guardBranchRejections,
         { captureUnhandledFailure: node.config.failurePolicy !== "fail-fast" },
       );
       components.set(node.id, createMastraIterationContainerWorkflow(node, body, {
@@ -150,7 +154,7 @@ function createGraphComponents(
       continue;
     }
     if (node.kind === "loop") {
-      const body = createGraphWorkflow(ir, node.body, `${workflowId}-${node.id}-body`, executors);
+      const body = createGraphWorkflow(ir, node.body, `${workflowId}-${node.id}-body`, executors, guardBranchRejections);
       components.set(node.id, createMastraLoopContainerWorkflow(node, body, {
         maxIterations: ir.resourceBudget.limits.maxLoopIterations,
         maxRuntimeMs: ir.resourceBudget.limits.maxRuntimeMs,
@@ -163,6 +167,7 @@ function createGraphComponents(
         node.workflow,
         `${workflowId}-${node.id}-${node.dependency.versionId}`,
         executors,
+        guardBranchRejections,
         { captureUnhandledFailure: true },
       );
       components.set(node.id, createMastraSubworkflowContainerWorkflow(node, child));
@@ -188,6 +193,7 @@ function appendStructuredFlow(
   orderedNodeIds: string[],
   components: Map<string, WorkflowComponent>,
   workflowId: string,
+  guardBranchRejections: boolean,
 ): AnyWorkflow {
   orderedNodeIds = orderedNodeIds.filter((nodeId) => components.has(nodeId));
   if (orderedNodeIds.length === 0) return builder;
@@ -206,10 +212,13 @@ function appendStructuredFlow(
     current = current.then(components.get(nodeId)! as never) as AnyWorkflow;
   }
   const routerId = orderedNodeIds[routerIndex]!;
-  const outgoing = [...graph.edges, ...(graph.exitEdges ?? [])].filter((edge) => edge.sourceNodeId === routerId);
+  const edges = [...graph.edges, ...(graph.exitEdges ?? [])];
+  const outgoing = edges.filter((edge) => edge.sourceNodeId === routerId);
   if (outgoing.length === 0) throw new Error(`路由节点 ${routerId} 没有任何出边。`);
   const remaining = orderedNodeIds.slice(routerIndex + 1);
-  const rejectsWithoutRoute = graph.nodes.find(node => node.id === routerId)?.kind === "human-approval" && !outgoing.some(edge => edge.sourcePortId === "rejected");
+  const hasUnwiredRejection = (id: string) => graph.nodes.some(node => node.id === id && node.kind === "human-approval")
+    && !edges.some(edge => edge.sourceNodeId === id && edge.sourcePortId === "rejected");
+  const rejectsWithoutRoute = hasUnwiredRejection(routerId);
   // 拒绝可合法结束流程。只有一个已连出口时，将整条路径放入该出口的分支。
   const joinId = rejectsWithoutRoute && outgoing.length === 1 ? undefined : commonJoin(graph, remaining, outgoing.map((edge) => edge.targetNodeId));
   type RouteInput = { inputData: Pick<MastraWorkflowFrame, "selectedPorts" | "instanceFailure"> };
@@ -242,6 +251,7 @@ function appendStructuredFlow(
           ids,
           components,
           `${workflowId}-${routerId}-${edge.sourcePortId}`,
+          guardBranchRejections,
         ).commit();
     return [
       async ({ inputData }: RouteInput) => (
@@ -257,8 +267,11 @@ function appendStructuredFlow(
     branches.map((branch) => branch[1].id),
   ) as never) as AnyWorkflow;
   const suffix = joinId ? remaining.slice(remaining.indexOf(joinId)) : [];
-  if (!rejectsWithoutRoute || suffix.length === 0) return appendStructuredFlow(current, graph, suffix, components, workflowId);
-  // 公共后继只属于已连出口。拒绝时跳过整个后继子图。
+  const branchRejections = guardBranchRejections ? [...assigned].filter(hasUnwiredRejection) : [];
+  if (suffix.length === 0 || !rejectsWithoutRoute && !branchRejections.length) return appendStructuredFlow(current, graph, suffix, components, workflowId, guardBranchRejections);
+  // 内部分支的拒绝也会终止该路径，公共汇总只承接仍有后继的分支。
+  const stopsBeforeJoin = (args: RouteInput) => (rejectsWithoutRoute && endsOnRejection(args))
+    || args.inputData.instanceFailure === undefined && branchRejections.some(id => args.inputData.selectedPorts[id]?.includes("rejected"));
   const continueId = `${routerId}-continue`;
   const stop = createMastraBranchPassStep(`${routerId}-stop`);
   const continuation = createWorkflow({
@@ -266,10 +279,10 @@ function appendStructuredFlow(
     inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
     outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
   }) as AnyWorkflow;
-  const afterJoin = appendStructuredFlow(continuation, graph, suffix, components, `${workflowId}-${continueId}`).commit();
+  const afterJoin = appendStructuredFlow(continuation, graph, suffix, components, `${workflowId}-${continueId}`, guardBranchRejections).commit();
   current = current.branch([
-    [async (args: RouteInput) => endsOnRejection(args), stop],
-    [async (args: RouteInput) => !endsOnRejection(args), afterJoin],
+    [async (args: RouteInput) => stopsBeforeJoin(args), stop],
+    [async (args: RouteInput) => !stopsBeforeJoin(args), afterJoin],
   ] as never) as AnyWorkflow;
   return current.then(createMastraBranchMergeStep(`${routerId}-continue-merge`, [stop.id, afterJoin.id]) as never) as AnyWorkflow;
 }
@@ -279,9 +292,10 @@ function createGraphWorkflow(
   graph: WorkflowIRGraph,
   workflowId: string,
   executors: WorkflowExecutorRegistry,
+  guardBranchRejections: boolean,
   options: { captureUnhandledFailure?: boolean } = {},
 ): AnyWorkflow {
-  const components = createGraphComponents(ir, graph, workflowId, executors, options);
+  const components = createGraphComponents(ir, graph, workflowId, executors, guardBranchRejections, options);
   return appendStructuredFlow(
     createWorkflow({
       id: workflowId,
@@ -292,6 +306,7 @@ function createGraphWorkflow(
     graph.topology.orderedNodeIds,
     components,
     workflowId,
+    guardBranchRejections,
   ).commit();
 }
 
@@ -301,8 +316,11 @@ export class MastraWorkflowCompilerAdapter {
 
   constructor(private readonly options: CompilerOptions) {}
 
-  compile(ir: WorkflowIR, options: { targetNodeId?: string } = {}): CompiledMastraWorkflow {
-    const cacheKey = `${workflowCacheKey(ir)}${options.targetNodeId ? `:node-test:${options.targetNodeId}` : ""}`;
+  compile(ir: WorkflowIR, options: { targetNodeId?: string; runtimeWorkflowId?: string } = {}): CompiledMastraWorkflow {
+    // Mastra 的暂停路径包含编译时生成的控制节点，已持久化的运行须按原结构恢复。
+    const previousKey = options.runtimeWorkflowId && workflowCacheKey(ir, PREVIOUS_WORKFLOW_ADAPTER_VERSION, options.targetNodeId);
+    const restorePrevious = Boolean(previousKey && runtimeWorkflowId(previousKey) === options.runtimeWorkflowId);
+    const cacheKey = restorePrevious && previousKey ? previousKey : workflowCacheKey(ir, MASTRA_WORKFLOW_ADAPTER_VERSION, options.targetNodeId);
     const cached = this.cache.get(cacheKey);
     if (cached) return cached;
     const id = runtimeWorkflowId(cacheKey);
@@ -320,7 +338,7 @@ export class MastraWorkflowCompilerAdapter {
         .then(createMastraWorkflowNodeStep(ir, node, this.options.executors) as never)
         .commit();
     } else {
-      workflow = createGraphWorkflow(ir, graph, id, this.options.executors);
+      workflow = createGraphWorkflow(ir, graph, id, this.options.executors, !restorePrevious);
     }
     this.options.mastra.addWorkflow(workflow, id);
     const compiled = { cacheKey, runtimeWorkflowId: id, workflow, ir };

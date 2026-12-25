@@ -478,3 +478,34 @@ it.each([
     expect(result.text).not.toContain("已成功复跑");
   } finally { await mastra.shutdown(); await provider.close(); }
 });
+
+it.each(["启动", "文字冒报启动", "错用历史附件"] as const)("带附件的明确 Workflow 试跑以本轮回执为准（%s）", async scenario => {
+  const provider = await startModelProvider({ repeatTool: true, textOnly: scenario === "文字冒报启动", text: () => "已启动运行。",
+    selectTool: body => body.messages.some((message: { role: string }) => message.role === "tool")
+      ? { name: "run_workflow", input: { workflowId: "flow-a", revision: 2, inputFiles: [{ inputKey: "text", fileId: scenario === "错用历史附件" ? "older" : "current" }] } }
+      : { name: "get_workflow", input: { workflowId: "flow-a" } } });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }), logger: new ConsoleLogger({ name: "workbench", level: LogLevel.ERROR }) });
+  const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+    const { operationId, tool } = JSON.parse(String(init?.body));
+    const launch = tool === "run_workflow";
+    return Response.json({ ok: true, data: { id: operationId, tool, sessionId: "s", turnId: "t", status: "succeeded",
+      resources: launch ? [{ type: "run", id: "run-new" }] : [],
+      result: launch ? { runId: "run-new", workflowId: "flow-a", revision: 2 } : { workflow: { id: "flow-a", revision: 2 } } } });
+  });
+  const file = { id: "current", name: "handover.txt", kind: "text", bytes: 8000, mediaType: "text/plain", textChunks: 4 } as const;
+  const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), sessionRevision: 1,
+    message: "请试跑 Workflow「交接复核」（flow-a）。把 handover.txt 附件完整原文作为 text。到人工审批就等我。",
+    files: [file], recentFiles: [{ ...file, id: "older" }], toolIds: ["get_workflow", "run_workflow", "read_message_file", "design_workflow"],
+    history: [{ ordinal: 1, message: "先试跑单 Agent。", reply: "已启动运行。" }], tasks: [], resources: [], operations: [] };
+  const adapter = new MastraWorkbenchAdapter({ mastra, catalog, fetchImpl, env: {} });
+  try {
+    const events: WorkbenchRuntimeEvent[] = [];
+    const result = adapter.turn(input, event => events.push(event), new AbortController().signal);
+    if (scenario === "错用历史附件") await expect(result).rejects.toMatchObject({ code: "WORKBENCH_TOOL_FAILED" });
+    else await expect(result).resolves.toMatchObject({ text: expect.stringContaining(scenario === "启动" ? "已启动运行。" : "未收到 Workflow 试跑的启动回执") });
+    expect(fetchImpl).toHaveBeenCalledTimes(scenario === "启动" ? 2 : scenario === "错用历史附件" ? 1 : 0);
+    expect(provider.requests[0]!.body.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(["get_workflow", "run_workflow"]);
+    if (scenario !== "启动") expect(events.filter(event => event.type === "text").map(event => event.delta).join("")).not.toContain("已启动运行");
+  } finally { await mastra.shutdown(); await provider.close(); }
+});

@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   WORKFLOW_SCHEMA_VERSION,
   builtinNodeRegistry,
+  stableSerialize,
   type WorkflowDraft,
   type WorkflowVersion,
 } from "@orbit/workflow-core";
@@ -21,13 +23,15 @@ import { MastraWorkflowCompilerAdapter } from "../../../../src/mastra/workflows/
 import { createMastraWorkflowFrame } from "../../../../src/mastra/workflows/frame.js";
 
 let root = "";
+let persistenceEnabled = false;
 
 afterEach(async () => {
   if (root) {
-    await shutdownMastraRuntime({ root, persistenceEnabled: false });
+    await shutdownMastraRuntime({ root, persistenceEnabled });
     await rm(root, { recursive: true, force: true });
   }
   root = "";
+  persistenceEnabled = false;
 });
 
 function node<T extends "start" | "template" | "variable" | "condition" | "llm" | "tool" | "http" | "code" | "knowledge" | "end" | "parallel" | "merge" | "iteration" | "loop" | "subworkflow" | "human-approval">(
@@ -268,6 +272,49 @@ describe("mastra/workflows/compiler-adapter", () => {
         expect(result).toMatchObject({ status: "success", result: { output: {}, nodeOutputs: { end: {} } } });
       }
     }
+  });
+
+  it("旧运行在条件汇合点后的审批仍按原编译结构恢复", async () => {
+    root = await mkdtemp(path.join(tmpdir(), "orbit-mastra-approval-legacy-join-"));
+    persistenceEnabled = true;
+    const { mastra } = await getOrCreateMastraRuntime({ root, persistenceEnabled });
+    const executors = createBuiltinWorkflowExecutorRegistry();
+    const approval = { ...builtinNodeRegistry.get("human-approval")!.createDefaultConfig(), policyId: "policy-1" };
+    const condition = { ...builtinNodeRegistry.get("condition")!.createDefaultConfig(), expression: "false" };
+    const source = {
+      ...draft(),
+      nodes: [node("start", "start", { inputs: [] }), node("condition", "condition", condition),
+        node("human-approval", "branch-approval", approval), node("human-approval", "final-approval", approval), node("end", "end", { outputs: [] })],
+      edges: [
+        { id: "start-condition", source: { nodeId: "start", portId: "out" }, target: { nodeId: "condition", portId: "in" } },
+        { id: "true-branch", source: { nodeId: "condition", portId: "true" }, target: { nodeId: "branch-approval", portId: "in" } },
+        { id: "false-final", source: { nodeId: "condition", portId: "false" }, target: { nodeId: "final-approval", portId: "in" } },
+        { id: "branch-final", source: { nodeId: "branch-approval", portId: "approved" }, target: { nodeId: "final-approval", portId: "in" } },
+        { id: "final-end", source: { nodeId: "final-approval", portId: "approved" }, target: { nodeId: "end", portId: "in" } },
+      ],
+    };
+    const ir = compileWorkflowForRuntime(source, { executors: executors.identities(), approvalPolicies: { hasPolicy: () => true } });
+    const irHash = createHash("sha256").update(stableSerialize(ir)).digest("hex");
+    const oldKey = `${source.id}:${irHash}:mastra-workflow-v2`;
+    const runtimeWorkflowId = `orbit-workflow-${createHash("sha256").update(oldKey).digest("hex").slice(0, 24)}`;
+    const compiler = new MastraWorkflowCompilerAdapter({ mastra, executors });
+    const legacy = compiler.compile(ir, { runtimeWorkflowId });
+    expect(legacy.runtimeWorkflowId).toBe(runtimeWorkflowId);
+    expect(compiler.compile(ir).runtimeWorkflowId).not.toBe(runtimeWorkflowId);
+
+    const id = "native-legacy-approval-join";
+    const run = await legacy.workflow.createRun({ runId: id });
+    const waiting = await run.start({ inputData: createMastraWorkflowFrame({ productRunId: id, nativeRunId: id }) });
+    expect(waiting.status).toBe("suspended");
+    const payload = (waiting as { suspendPayload?: { "final-approval"?: { interruptId: string } } }).suspendPayload?.["final-approval"];
+    expect(payload?.interruptId).toBeTruthy();
+
+    await shutdownMastraRuntime({ root, persistenceEnabled });
+    const restoredRuntime = await getOrCreateMastraRuntime({ root, persistenceEnabled });
+    const restored = new MastraWorkflowCompilerAdapter({ mastra: restoredRuntime.mastra, executors }).compile(ir, { runtimeWorkflowId });
+    const resumed = await restored.workflow.createRun({ runId: id });
+    expect(await resumed.resume({ step: "final-approval", resumeData: { interruptId: payload?.interruptId, action: "approve", data: {} } }))
+      .toMatchObject({ status: "success", result: { output: {}, nodeOutputs: { end: {} } } });
   });
 
   it("将 Parallel 分支编译为 bounded foreach，并只在 Merge 后继续顶层流程", async () => {
