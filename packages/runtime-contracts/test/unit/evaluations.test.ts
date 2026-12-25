@@ -22,11 +22,29 @@ describe("evaluation assertions", () => {
   });
 });
 
-
 it("fails a regressed pair and separates an interrupted candidate from a quality failure", () => {
   const baseline: EvaluationResult = { caseIndex: 0, arm: "baseline", runId: "before", status: "passed" };
   const candidate: EvaluationResult = { caseIndex: 0, arm: "candidate", runId: "after", status: "failed" };
-  expect(evaluationGate({ results: [baseline, candidate], total: 2, completed: 2 })).toBe("blocked");
-  expect(evaluationGate({ results: [baseline, { ...candidate, status: "running" }], total: 2, completed: 1 })).toBe("pending");
-  expect(evaluationGate({ results: [baseline, { ...candidate, status: "cancelled" }], total: 2, completed: 2 })).toBe("inconclusive");
+  expect(evaluationGate({ target: parseEvaluationInput(input).target, results: [baseline, candidate], total: 2, completed: 2 })).toBe("blocked");
+  expect(evaluationGate({ target: parseEvaluationInput(input).target, results: [baseline, { ...candidate, status: "running" }], total: 2, completed: 1 })).toBe("pending");
+  expect(evaluationGate({ target: parseEvaluationInput(input).target, results: [baseline, { ...candidate, status: "cancelled" }], total: 2, completed: 2 })).toBe("inconclusive");
+});
+
+const singleTarget = { kind: "agent", mode: "single", id: "agent-1", candidate: "v1" } as const;
+
+it("validates single-version acceptance independently of comparison targets", () => {
+  expect(parseEvaluationInput({ ...input, target: singleTarget }).target).toEqual(singleTarget);
+  expect(() => parseEvaluationInput({ ...input, target: { ...singleTarget, kind: "workflow" } })).toThrow(/仅 Agent/);
+  expect(() => parseEvaluationInput({ ...input, target: { ...singleTarget, baseline: "v2" } })).toThrow(/基线/);
+});
+
+it("requires every single-version acceptance case to pass", () => {
+  const result: EvaluationResult = { caseIndex: 0, arm: "candidate", runId: "acceptance", status: "passed" };
+  const report = { target: singleTarget, total: 1, completed: 1 };
+  expect(evaluationGate({ ...report, results: [result] })).toBe("passed");
+  expect(evaluationGate({ ...report, results: [{ ...result, status: "failed" }] })).toBe("blocked");
+  for (const status of ["execution_error", "scoring_error", "cancelled"] as const) {
+    expect(evaluationGate({ ...report, results: [{ ...result, status }] })).toBe("inconclusive");
+  }
+  expect(evaluationGate({ ...report, completed: 0, results: [{ ...result, status: "queued" }] })).toBe("pending");
 });

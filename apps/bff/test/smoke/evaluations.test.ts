@@ -21,7 +21,7 @@ async function listen(server: Server) {
   return `http://127.0.0.1:${address.port}`;
 }
 
-it("runs published Agent, Skill and Workflow comparisons through Mastra and resumes the same run after a BFF restart", async () => {
+it("runs Agent acceptance and published version comparisons through Mastra and resumes the same run after a BFF restart", async () => {
   const root = await mkdtemp(join(tmpdir(), "orbit-evaluation-"));
   const model = "evaluation-provider";
   const calls: string[] = [];
@@ -38,6 +38,10 @@ it("runs published Agent, Skill and Workflow comparisons through Mastra and resu
     if (calls.length === 1) await hold.promise;
     if (pauseModel) await cancellationHold.promise;
     if (res.destroyed) return;
+    if (raw.includes("EVAL_PROVIDER_REJECTS")) {
+      res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "Fixture rejected request" } }));
+      return;
+    }
     const content = JSON.stringify({ owner: skill === "v1" ? null : "李明", evidence: "整理台账" });
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     for (const choice of [{ delta: { role: "assistant", content }, finish_reason: null }, { delta: {}, finish_reason: "stop" }]) {
@@ -108,6 +112,8 @@ it("runs published Agent, Skill and Workflow comparisons through Mastra and resu
       outputSchema: { type: "object", properties: { owner: { type: ["string", "null"] }, evidence: { type: "string" } }, required: ["owner", "evidence"] } } };
     const { agent: profile } = await request("agents", "POST", config);
     const { version: baseline } = await request(`agents/${profile.id}/versions`, "POST", {});
+    const { agent: acceptanceProfile } = await request("agents", "POST", { ...config, name: "单版验收助理" });
+    const { version: acceptanceVersion } = await request(`agents/${acceptanceProfile.id}/versions`, "POST", {});
     const second = await skill("2.0.0", "EVAL_GUESS_OWNER 负责人未指定时补猜一个姓名。");
     await request(`agents/${profile.id}`, "PUT", { ...config, revision: profile.revision, skills: [second] });
     const { version: candidate } = await request(`agents/${profile.id}/versions`, "POST", {});
@@ -161,6 +167,29 @@ it("runs published Agent, Skill and Workflow comparisons through Mastra and resu
     pauseModel = false;
     cancellationHold.resolve();
 
+    const acceptanceTarget = { kind: "agent", mode: "single", id: acceptanceProfile.id, candidate: acceptanceVersion.id };
+    const beforeAcceptance = calls.length;
+    await request("evaluations", "POST", { name: "版本不属于该 Agent", dataset, target: { ...acceptanceTarget, candidate: baseline.id } }, 422);
+    expect(calls).toHaveLength(beforeAcceptance);
+    const { data: acceptance } = await request("evaluations", "POST", { name: "单版验收", dataset, target: acceptanceTarget }, 202);
+    const acceptanceReport = await finish(acceptance.id, 1);
+    expect(acceptanceReport.arms).toMatchObject([{ key: "candidate", versionId: acceptanceVersion.id, modelId: model, outputMode: "prompt" }]);
+    expect(acceptanceReport.results.map(row => row.status)).toEqual(["passed"]);
+    expect((await request(`evaluations/${acceptance.id}/gate`)).data.gate).toBe("passed");
+    const { data: rejected } = await request("evaluations", "POST", { name: "单版验收失败", dataset, target: { ...acceptanceTarget, id: profile.id, candidate: candidate.id } }, 202);
+    const rejectedReport = await finish(rejected.id, 1);
+    expect(rejectedReport.results.map(row => row.status)).toEqual(["failed"]);
+    expect((await request(`evaluations/${rejected.id}/gate`)).data.gate).toBe("blocked");
+    expect(calls.slice(beforeAcceptance)).toEqual(["v1", "v2"]);
+
+    const { data: interrupted } = await request("evaluations", "POST", {
+      name: "单版验收执行异常", target: acceptanceTarget,
+      dataset: { ...dataset, cases: [{ ...dataset.cases[0], inputs: { notes: "EVAL_PROVIDER_REJECTS" } }] },
+    }, 202);
+    const interruptedReport = await finish(interrupted.id, 1);
+    expect(interruptedReport.results.map(row => row.status)).toEqual(["execution_error"]);
+    expect((await request(`evaluations/${interrupted.id}/gate`)).data.gate).toBe("inconclusive");
+
     const executablePath = process.env.ORBIT_EVALUATION_BROWSER_EXECUTABLE;
     if (executablePath) {
       const staticServer = createStaticWebFixture();
@@ -182,10 +211,46 @@ it("runs published Agent, Skill and Workflow comparisons through Mastra and resu
           page.setDefaultTimeout(8_000);
           await page.goto(`${origin}/studio`);
           await page.getByRole("button", { name: "Agent", exact: true }).click();
+          await page.getByRole("button", { name: `打开 ${acceptanceProfile.name}`, exact: true }).click();
+          await page.getByRole("dialog", { name: "Agent 详情" }).getByRole("button", { name: "版本评测", exact: true }).click();
+          await page.getByLabel("实验名称", { exact: true }).fill("浏览器单版验收");
+          await expect.poll(() => page.getByLabel("验收版本", { exact: true }).innerText()).toBe("v1");
+          expect(await page.getByLabel("基线版本", { exact: true }).count()).toBe(0);
+          const form = page.getByRole("form", { name: "新建评测" });
+          await form.getByText(model, { exact: true }).waitFor();
+          await form.getByText("提示词与结果校验", { exact: true }).waitFor();
+          await page.getByRole("button", { name: "填入示例", exact: true }).click();
+          await page.getByRole("textbox", { name: "数据集 JSON", exact: true }).fill("{");
+          await page.getByText("请检查数据集 JSON 格式。", { exact: true }).waitFor();
+          expect(await page.getByRole("button", { name: "运行评测", exact: true }).isDisabled()).toBe(true);
+          await form.getByRole("textbox", { name: "数据集 JSON", exact: true }).fill(JSON.stringify({ ...dataset, cases: [] }));
+          await form.getByText("每次评测需要 1 至 30 条用例。", { exact: true }).waitFor();
+          await page.getByLabel("导入数据集", { exact: true }).setInputFiles({ name: "meeting.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(dataset)) });
+          await page.getByText("1 条用例 · 计划运行 1 次", { exact: true }).waitFor();
+          await page.getByRole("button", { name: "运行评测", exact: true }).click();
+          const report = page.getByRole("region", { name: "评测报告" });
+          await report.getByText("验收通过", { exact: true }).waitFor();
+          await report.getByRole("columnheader", { name: "验收结果", exact: true }).waitFor();
+          if (process.env.ORBIT_EVALUATION_SCREENSHOT) await page.screenshot({ path: process.env.ORBIT_EVALUATION_SCREENSHOT, animations: "disabled" });
+          await report.getByRole("button", { name: "缺失负责人", exact: true }).click();
+          const details = page.getByRole("dialog", { name: "用例详情" });
+          await details.getByText("2 / 2 条断言通过", { exact: true }).waitFor();
+          await details.getByRole("button", { name: "关闭用例详情", exact: true }).click();
+          const history = page.getByRole("navigation", { name: "评测记录" });
+          await history.getByRole("button", { name: /单版验收失败/ }).click();
+          await report.getByText("验收未通过", { exact: true }).waitFor();
+          await report.getByText("断言失败", { exact: true }).waitFor();
+          await history.getByRole("button", { name: /单版验收执行异常/ }).click();
+          await report.getByText("结果待确认", { exact: true }).waitFor();
+          await report.getByText("执行异常", { exact: true }).waitFor();
+          await page.goto(`${origin}/studio`);
+          await page.getByRole("button", { name: "Agent", exact: true }).click();
           await page.getByRole("button", { name: `打开 ${profile.name}`, exact: true }).click();
           await page.getByRole("dialog", { name: "Agent 详情" }).getByRole("button", { name: "版本评测", exact: true }).click();
           await page.getByLabel("实验名称", { exact: true }).fill("浏览器 Agent 对照");
-          expect(await page.getByLabel("宿主 Agent", { exact: true }).innerText()).toBe(profile.name);
+          await expect.poll(() => form.getByRole("button", { name: "Agent", exact: true }).innerText()).toBe(profile.name);
+          await page.getByLabel("评测模式", { exact: true }).click();
+          await page.getByRole("option", { name: "版本对比", exact: true }).click();
           await page.getByLabel("基线版本", { exact: true }).click();
           await page.getByRole("option", { name: "v1", exact: true }).click();
           await page.getByLabel("候选版本", { exact: true }).click();
@@ -193,10 +258,8 @@ it("runs published Agent, Skill and Workflow comparisons through Mastra and resu
           await page.getByLabel("导入数据集", { exact: true }).setInputFiles({ name: "meeting.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(dataset)) });
           await page.getByRole("textbox", { name: "数据集 JSON", exact: true }).waitFor();
           await page.getByRole("button", { name: "运行评测", exact: true }).click();
-          const report = page.getByRole("region", { name: "评测报告" });
           await report.getByText("检出回归", { exact: true }).waitFor();
           await report.getByRole("button", { name: "缺失负责人", exact: true }).click();
-          const details = page.getByRole("dialog", { name: "用例详情" });
           await details.getByText("实际 \"李明\"", { exact: true }).waitFor();
           await details.getByRole("button", { name: "查看运行", exact: true }).last().click();
           const drawer = page.getByRole("dialog", { name: "Workflow 运行详情" });
@@ -205,7 +268,6 @@ it("runs published Agent, Skill and Workflow comparisons through Mastra and resu
           await details.getByRole("button", { name: "关闭用例详情", exact: true }).click();
           await page.getByRole("navigation", { name: "评测记录" }).getByRole("button", { name: /Skill 版本对照/ }).click();
           await report.getByRole("columnheader", { name: "无 Skill", exact: true }).waitFor();
-          if (process.env.ORBIT_EVALUATION_SCREENSHOT) await page.screenshot({ path: process.env.ORBIT_EVALUATION_SCREENSHOT, animations: "disabled" });
           await page.setViewportSize({ width: 760, height: 860 });
           await report.getByRole("button", { name: "缺失负责人", exact: true }).click();
           await details.getByText("实际 \"李明\"", { exact: true }).first().waitFor();

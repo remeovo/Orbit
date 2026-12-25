@@ -62,7 +62,7 @@ export const commands = {
     run: (api, [id, message]) => api(`sessions/${pathId(id)}/messages`, "POST", { message }),
   },
   "eval start": {
-    summary: "从 JSON 启动版本对照评测",
+    summary: "从 JSON 启动版本对比或单版验收",
     usage: "--file <json>",
     options: file,
     run: async (api, _, { file }) => api("evaluations", "POST", await readJsonObject(file)),

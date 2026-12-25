@@ -104,7 +104,11 @@ try {
   assert.equal(profileUsed, profile);
   await verifyDesktopDiagnostics(app, page, profile);
   await page.getByRole("button", { name: "评测", exact: true }).click();
-  await page.getByText("还没有评测。发布两个版本后，创建第一份对照报告。", { exact: true }).waitFor();
+  await page.getByText("还没有评测。发布 Agent 版本后，即可导入数据集开始验收。", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "新建评测", exact: true }).click();
+  const evaluationForm = page.getByRole("form", { name: "新建评测" });
+  assert.equal(await evaluationForm.getByLabel("评测模式", { exact: true }).innerText(), "单版验收");
+  await evaluationForm.getByLabel("验收版本", { exact: true }).waitFor();
   await page.getByRole("button", { name: "主页", exact: true }).click();
   await input.waitFor();
   const clipboardRead = await page.evaluate(async () => (await navigator.permissions.query({ name: "clipboard-read" })).state);

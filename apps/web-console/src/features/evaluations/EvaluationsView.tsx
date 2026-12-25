@@ -11,7 +11,7 @@ import { EvaluationForm, type EvaluationSeed } from "./EvaluationForm";
 import { EvaluationReportView } from "./EvaluationReportView";
 import "./evaluations.css";
 
-/** Workbench entry for Agent, Skill and Workflow version comparisons. */
+/** Workbench entry for Agent, Skill and Workflow version evaluations. */
 export function EvaluationsView({ seed }: { seed?: EvaluationSeed }) {
   const [items, setItems] = useState<EvaluationSummary[]>();
   const [id, setId] = useState<string>();
@@ -44,7 +44,7 @@ export function EvaluationsView({ seed }: { seed?: EvaluationSeed }) {
   }
 
   return <div className="evaluation-view">
-    <header><div><h1>版本评测</h1><p>用同一份数据集比较 Agent、Skill 和 Workflow 的发布版本。</p></div>
+    <header><div><h1>版本评测</h1><p>验收一个 Agent 版本，或对比 Agent、Skill 和 Workflow 的发布版本。</p></div>
       {!creating && (report && report.completed < report.total
         ? <Button size="sm" variant="outline" disabled={cancelling} onClick={() => void cancel(report)}>停止评测</Button>
         : <Button size="sm" onClick={() => setCreating(true)}><Plus size={16} />新建评测</Button>)}</header>
@@ -65,7 +65,7 @@ export function EvaluationsView({ seed }: { seed?: EvaluationSeed }) {
       </Card>}
       {report ? <EvaluationReportView key={report.id} report={report} />
         : !items || id ? <div className="flex items-center gap-2"><Loader size={16} label="正在读取评测" />正在读取评测…</div>
-        : <Card size="compact"><CardContent>还没有评测。发布两个版本后，创建第一份对照报告。</CardContent></Card>}
+        : <Card size="compact"><CardContent>还没有评测。发布 Agent 版本后，即可导入数据集开始验收。</CardContent></Card>}
     </div>}
   </div>;
 }

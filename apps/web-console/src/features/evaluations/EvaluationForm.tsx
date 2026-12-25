@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { parseEvaluationInput, type EvaluationInput, type EvaluationTarget } from "@orbit/runtime-contracts";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { agentEvaluationVersionIssue, parseEvaluationDataset, parseEvaluationInput, type EvaluationInput, type EvaluationTarget } from "@orbit/runtime-contracts";
+import { WorkflowResourceLimitError, type AgentVersion } from "@orbit/workflow-core";
 import { fetchAgentVersions } from "../../api/agents";
 import { fetchWorkflowDrafts, fetchWorkflowVersions } from "../../api/workflows";
 import { getErrorMessage } from "../../lib/errors/error-factory";
@@ -14,6 +15,7 @@ import { ErrorNotice } from "../../components/feedback/ErrorNotice";
 export type EvaluationSeed = { kind: "agent" | "workflow"; id: string } | { kind: "skill"; skillId: string };
 
 type Option = { id: string; name: string };
+type VersionOption = Option & Pick<AgentVersion, "modelId" | "outputMode"> & { issue?: string };
 const sample = JSON.stringify({ name: "行动项标注", cases: [{ name: "未指定负责人", inputs: { notes: "请整理台账，负责人尚未指定。" }, assertions: [
   { kind: "equals", path: ["owner"], expected: null },
   { kind: "quote", path: ["evidence"], input: "notes" },
@@ -23,7 +25,8 @@ const sample = JSON.stringify({ name: "行动项标注", cases: [{ name: "未指
 export function EvaluationForm({ onCreate, onClose, seed }: { seed?: EvaluationSeed; onCreate: (input: EvaluationInput) => Promise<void>; onClose: () => void }) {
   const [kind, setKind] = useState<EvaluationTarget["kind"]>(seed?.kind ?? "agent");
   const [options, setOptions] = useState<Option[]>([]);
-  const [versions, setVersions] = useState<Option[]>([]);
+  const [versions, setVersions] = useState<VersionOption[]>();
+  const [mode, setMode] = useState<"single" | "compare">("single");
   const [id, setId] = useState(seed && seed.kind !== "skill" ? seed.id : "");
   const [baseline, setBaseline] = useState("");
   const [candidate, setCandidate] = useState("");
@@ -32,6 +35,19 @@ export function EvaluationForm({ onCreate, onClose, seed }: { seed?: EvaluationS
   const [dataset, setDataset] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const single = kind === "agent" && mode === "single";
+  const chosenVersion = versions?.find(version => version.id === candidate);
+  const eligibleVersions = versions?.filter(version => !version.issue);
+  const datasetPreview = useMemo(() => {
+    if (!dataset.trim()) return undefined;
+    let value: unknown;
+    try { value = JSON.parse(dataset); }
+    catch { return { error: "请检查数据集 JSON 格式。" }; }
+    try { return { dataset: parseEvaluationDataset(value) }; }
+    catch (error) {
+      return { error: error instanceof TypeError || error instanceof WorkflowResourceLimitError ? error.message : getErrorMessage(error) };
+    }
+  }, [dataset]);
 
   useEffect(() => {
     let current = true;
@@ -44,31 +60,38 @@ export function EvaluationForm({ onCreate, onClose, seed }: { seed?: EvaluationS
   useEffect(() => {
     if (!id) return;
     let current = true;
-    const load = kind === "workflow" ? fetchWorkflowVersions(id) : fetchAgentVersions(id);
-    void load.then(items => { if (current) setVersions(items.map(item => ({ id: item.id, name: `v${item.version}` }))); },
-      error => { if (current) setError(getErrorMessage(error)); });
+    const load: Promise<VersionOption[]> = kind === "workflow"
+      ? fetchWorkflowVersions(id).then(items => items.map(item => ({ id: item.id, name: `v${item.version}` })))
+      : fetchAgentVersions(id).then(items => items.map(item => ({
+        id: item.id, name: `v${item.version}`, modelId: item.modelId, outputMode: item.outputMode ?? "prompt", issue: agentEvaluationVersionIssue(item),
+      })));
+    void load.then(items => {
+      if (!current) return;
+      setVersions(items);
+      const eligible = items.filter(item => !item.issue);
+      if (kind === "agent" && eligible.length === 1) setCandidate(eligible[0].id);
+    }, error => { if (current) setError(getErrorMessage(error)); });
     return () => { current = false; };
   }, [id, kind]);
 
   function choose(id: string) {
-    setId(id); setBaseline(""); setCandidate(""); setVersions([]); setError("");
+    setId(id); setBaseline(""); setCandidate(""); setVersions(undefined); setError("");
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!datasetPreview?.dataset) return;
     setBusy(true); setError("");
     try {
-      let parsed;
-      try { parsed = JSON.parse(dataset); }
-      catch { throw new Error("请检查数据集 JSON 格式。"); }
-      await onCreate(parseEvaluationInput({ name, target: { kind, id, baseline, candidate, skillId }, dataset: parsed }));
+      const target = single ? { kind, mode: "single", id, candidate } : { kind, id, baseline, candidate, skillId };
+      await onCreate(parseEvaluationInput({ name, target, dataset: datasetPreview.dataset }));
     } catch (error) { setError(getErrorMessage(error)); }
     finally { setBusy(false); }
   }
 
-  return <form className="evaluation-form" onSubmit={event => void submit(event)}>
+  return <form aria-labelledby="evaluation-form-title" className="evaluation-form" onSubmit={event => void submit(event)}>
     <Card size="compact">
-      <CardHeader><CardTitle as="h2">新建版本对比</CardTitle></CardHeader>
+      <CardHeader><CardTitle id="evaluation-form-title" as="h2">新建评测</CardTitle></CardHeader>
       <CardContent>
         {error && <ErrorNotice message={error} />}
         <fieldset disabled={busy}>
@@ -79,20 +102,33 @@ export function EvaluationForm({ onCreate, onClose, seed }: { seed?: EvaluationS
               if (value !== "agent" && value !== "skill" && value !== "workflow") return;
               choose(""); setOptions([]); setKind(value);
             }}><option value="agent">Agent</option><option value="skill">Skill</option><option value="workflow">Workflow</option></WorkspaceSelect></div>
-            <div><label htmlFor="evaluation-target">{kind === "workflow" ? "Workflow" : "宿主 Agent"}</label><WorkspaceSelect id="evaluation-target" value={id} disabled={!options.length || busy} onValueChange={choose}>
+            <div><label htmlFor="evaluation-target">{kind === "skill" ? "宿主 Agent" : kind === "workflow" ? "Workflow" : "Agent"}</label><WorkspaceSelect id="evaluation-target" value={id} disabled={!options.length || busy} onValueChange={choose}>
               {options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </WorkspaceSelect></div>
           </div>
           {kind === "skill" && <><label htmlFor="evaluation-skill">Skill ID</label><WorkspaceInput id="evaluation-skill" value={skillId} onChange={event => setSkillId(event.target.value)} required />
             <p className="evaluation-hint">发布两个宿主 Agent 版本，只更换待测 Skill 的绑定版本。评测会加入去掉此绑定的对照组。</p></>}
-          <div className="evaluation-pair">
-            <div><label htmlFor="evaluation-baseline">基线版本</label><WorkspaceSelect id="evaluation-baseline" value={baseline} disabled={!versions.length || busy} onValueChange={setBaseline}>
-              {versions.map(item => <option key={item.id} value={item.id} disabled={candidate === item.id}>{item.name}</option>)}
-            </WorkspaceSelect></div>
-            <div><label htmlFor="evaluation-candidate">候选版本</label><WorkspaceSelect id="evaluation-candidate" value={candidate} disabled={!versions.length || busy} onValueChange={setCandidate}>
-              {versions.map(item => <option key={item.id} value={item.id} disabled={baseline === item.id}>{item.name}</option>)}
+          {kind === "agent" && <div className="grid gap-2">
+            <label htmlFor="evaluation-mode">评测模式</label>
+            <WorkspaceSelect id="evaluation-mode" value={mode} disabled={busy} onValueChange={value => {
+              if (value === "single" || value === "compare") { setMode(value); setBaseline(""); setError(""); }
+            }}><option value="single">单版验收</option><option value="compare">版本对比</option></WorkspaceSelect>
+          </div>}
+          <div className={single ? "grid gap-2" : "evaluation-pair"}>
+            {!single && <div><label htmlFor="evaluation-baseline">基线版本</label><WorkspaceSelect id="evaluation-baseline" value={baseline} disabled={!versions?.length || busy} onValueChange={setBaseline}>
+              {versions?.map(item => <option key={item.id} value={item.id} disabled={Boolean(item.issue) || candidate === item.id}>{item.issue ? `${item.name} · ${item.issue}` : item.name}</option>)}
+            </WorkspaceSelect></div>}
+            <div className="grid gap-2"><label htmlFor="evaluation-candidate">{single ? "验收版本" : "候选版本"}</label><WorkspaceSelect id="evaluation-candidate" value={candidate} disabled={!versions?.length || busy} onValueChange={setCandidate}>
+              {versions?.map(item => <option key={item.id} value={item.id} disabled={Boolean(item.issue) || (!single && baseline === item.id)}>{item.issue ? `${item.name} · ${item.issue}` : item.name}</option>)}
             </WorkspaceSelect></div>
           </div>
+          {versions?.length === 0 && <p className="evaluation-hint">请先发布版本。</p>}
+          {Boolean(versions?.length) && eligibleVersions?.length === 0 && <p className="evaluation-hint">没有可评测的版本。展开版本列表查看原因。</p>}
+          {kind === "agent" && !single && eligibleVersions?.length === 1 && <p className="evaluation-hint">版本对比需要两个可评测版本。当前版本可用于单版验收。</p>}
+          {single && chosenVersion?.modelId && <Card size="compact" variant="muted"><CardContent className="grid gap-1 text-xs text-muted-foreground">
+            <p className="break-all">模型 <strong className="font-medium text-foreground">{chosenVersion.modelId}</strong></p>
+            <p>输出模式 <strong className="font-medium text-foreground">{chosenVersion.outputMode === "native" ? "Mastra 结构化" : "提示词与结果校验"}</strong></p>
+          </CardContent></Card>}
           <div className="evaluation-field-heading"><strong className="text-sm font-medium">数据集</strong>
             <Button type="button" variant="ghost" size="sm" disabled={busy || Boolean(dataset)} onClick={() => setDataset(sample)}>填入示例</Button>
           </div>
@@ -102,10 +138,12 @@ export function EvaluationForm({ onCreate, onClose, seed }: { seed?: EvaluationS
           <WorkspaceDisclosure label="粘贴或编辑 JSON" openOnChange={Boolean(dataset)}>
             <textarea aria-label="数据集 JSON" className="input agent-code-input" value={dataset} onChange={event => setDataset(event.target.value)} maxLength={98_304} rows={8} spellCheck={false} />
           </WorkspaceDisclosure>
+          {datasetPreview?.error && <ErrorNotice message={datasetPreview.error} />}
+          {datasetPreview?.dataset && <p className="evaluation-hint text-sm">{datasetPreview.dataset.cases.length} 条用例 · 计划运行 {datasetPreview.dataset.cases.length * (single ? 1 : kind === "skill" ? 3 : 2)} 次</p>}
         </fieldset>
       </CardContent>
       <CardFooter className="justify-end"><Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onClose}>取消</Button>
-        <Button type="submit" size="sm" disabled={busy || !id || !baseline || !candidate || !dataset.trim()}>{busy ? "正在创建…" : "运行评测"}</Button></CardFooter>
+        <Button type="submit" size="sm" disabled={busy || !id || (!single && !baseline) || !candidate || !datasetPreview?.dataset}>{busy ? "正在创建…" : "运行评测"}</Button></CardFooter>
     </Card>
   </form>;
 }

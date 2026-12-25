@@ -10,72 +10,86 @@ import { WorkspaceDisclosure } from "../../components/controls/WorkspaceDisclosu
 import { WorkflowRunCenterDetail } from "../workflow/runs/components/WorkflowRunCenterDetail";
 
 const armNames = { control: "无 Skill", baseline: "基线", candidate: "候选" };
-const labels = { queued: "排队", running: "运行中", passed: "通过", failed: "未通过", execution_error: "执行异常", scoring_error: "评分异常", cancelled: "已取消" };
+const labels = { queued: "排队", running: "运行中", passed: "通过", failed: "断言失败", execution_error: "执行异常", scoring_error: "评分异常", cancelled: "已取消" };
 const tones: Record<EvaluationResult["status"], AnimatedBadgeStatus> = {
   queued: "neutral", running: "loading", passed: "success", failed: "danger", execution_error: "warning", scoring_error: "warning", cancelled: "neutral",
 };
 const gates = { pending: "评测进行中", passed: "未检出退步", blocked: "检出回归", inconclusive: "结果待确认" };
+function resultLabel(result: EvaluationResult) {
+  if (result.status === "failed" && !result.checks?.length) return "输出契约不符";
+  return labels[result.status];
+}
+
 const gateTones = { pending: "loading", passed: "success", blocked: "danger", inconclusive: "warning" } as const;
-type CaseRow = { item: EvaluationReport["dataset"]["cases"][number]; results: EvaluationResult[]; regression: boolean };
+type CaseRow = { item: EvaluationReport["dataset"]["cases"][number]; results: EvaluationResult[]; regression: boolean; priority: number };
 
 /** 用例对照、断言证据与原始运行详情。 */
 export function EvaluationReportView({ report }: { report: EvaluationReport }) {
   const [run, setRun] = useState<WorkflowRunCenterItem>();
   const [caseName, setCaseName] = useState<string>();
   const gate = evaluationGate(report);
+  const single = report.target.mode === "single";
+  const displayArm = (key: EvaluationResult["arm"]) => single ? "验收版本" : armNames[key];
+  const gateLabel = single && gate === "passed" ? "验收通过" : single && gate === "blocked" ? "验收未通过" : gates[gate];
   const rows: CaseRow[] = report.dataset.cases.map((item, index) => {
     const results = report.results.filter(result => result.caseIndex === index);
     const regression = results.some(result => result.arm === "baseline" && result.status === "passed")
       && results.some(result => result.arm === "candidate" && result.status === "failed");
-    return { item, results, regression };
-  }).sort((left, right) => Number(right.regression) - Number(left.regression));
+    const failed = single && results.some(result => result.status === "failed");
+    const interrupted = single && results.some(result => result.status === "execution_error" || result.status === "scoring_error" || result.status === "cancelled");
+    return { item, results, regression, priority: regression || failed ? 2 : interrupted ? 1 : 0 };
+  }).sort((left, right) => right.priority - left.priority);
   const selected = rows.find(row => row.item.name === caseName);
   const columns: TableColumn<CaseRow>[] = [
-    { key: "case", header: "用例", width: "28%", cell: ({ item, regression }) => <div className="grid justify-items-start gap-1">
+    { key: "case", header: "用例", width: single ? "60%" : "28%", cell: ({ item, regression }) => <div className="grid justify-items-start gap-1">
       <Button size="sm" variant="ghost" className="max-w-full justify-start truncate" onClick={() => setCaseName(item.name)}>{item.name}</Button>
       {regression && <span className="px-2 text-xs text-destructive">候选退步</span>}
     </div> },
-    ...report.arms.map(arm => ({ key: arm.key, header: armNames[arm.key], width: report.arms.length === 3 ? "24%" : "36%", cell: ({ results }: CaseRow) => {
+    ...report.arms.map(arm => ({ key: arm.key, header: single ? "验收结果" : armNames[arm.key], width: single ? "40%" : report.arms.length === 3 ? "24%" : "36%", cell: ({ results }: CaseRow) => {
       const result = results.find(item => item.arm === arm.key);
       return result && <div className="grid justify-items-start gap-1">
-        <AnimatedBadge size="sm" status={tones[result.status]}>{labels[result.status]}</AnimatedBadge>
+        <AnimatedBadge size="sm" status={tones[result.status]}>{resultLabel(result)}</AnimatedBadge>
         {result.durationMs !== undefined && <span className="px-1 text-xs text-muted-foreground tabular-nums">{(result.durationMs / 1_000).toFixed(2)} s</span>}
       </div>;
     } })),
   ];
 
   function open(result: EvaluationResult, name: string) {
-    setRun({ id: result.runId, workflowId: report.target.id, workflowName: `${name} · ${armNames[result.arm]}`,
+    setRun({ id: result.runId, workflowId: report.target.id, workflowName: `${name} · ${displayArm(result.arm)}`,
       mode: report.target.kind === "workflow" ? "production" : "draft", status: result.runStatus ?? "queued", version: null, createdAt: report.createdAt });
   }
 
   return <section className="evaluation-report" aria-label="评测报告">
     <Card size="compact">
       <CardHeader><CardTitle as="h2">{report.name}</CardTitle><CardDescription>{report.datasetName} · {report.dataset.cases.length} 条用例</CardDescription>
-        <CardAction><AnimatedBadge size="sm" status={gateTones[gate]}>{gates[gate]}</AnimatedBadge></CardAction>
+        <CardAction><AnimatedBadge size="sm" status={gateTones[gate]}>{gateLabel}</AnimatedBadge></CardAction>
       </CardHeader>
       <CardContent className="evaluation-scoreboard" style={{ gridTemplateColumns: `repeat(${report.arms.length}, minmax(0, 1fr))` }}>
         {report.arms.map(arm => {
           const results = report.results.filter(result => result.arm === arm.key);
           const passed = results.filter(result => result.status === "passed").length;
-          const scored = passed + results.filter(result => result.status === "failed").length;
+          const failed = results.filter(result => result.status === "failed").length;
+          const scored = passed + failed;
           const completed = results.filter(result => result.status !== "queued" && result.status !== "running").length;
           return <Card key={arm.key} size="compact" variant="muted">
             <CardContent className="grid gap-1">
-              <span className="text-xs text-muted-foreground">{armNames[arm.key]}{arm.key === "control" ? "" : ` · v${arm.skillVersion ?? arm.version}`}</span>
-              <strong className="text-xl tabular-nums">{passed}<small className="text-xs font-normal text-muted-foreground"> / {scored} 通过</small></strong>
-              <span className="text-xs text-muted-foreground">{completed} / {results.length} 已完成</span>
+              <span className="text-xs text-muted-foreground">{displayArm(arm.key)}{arm.key === "control" ? "" : ` · v${arm.skillVersion ?? arm.version}`}</span>
+              <strong className="text-xl tabular-nums">{passed}<small className="text-xs font-normal text-muted-foreground"> / {single ? results.length : scored} 通过</small></strong>
+              <span className="text-xs text-muted-foreground">{single
+                ? `${failed} 条质量失败 · ${completed - scored} 条未评分 · ${results.length - completed} 条待运行或运行中`
+                : `${completed} / ${results.length} 已完成`}</span>
+              {single && arm.modelId && <span className="break-all text-xs text-muted-foreground">{arm.modelId} · {arm.outputMode === "native" ? "Mastra 结构化" : "提示词与结果校验"}</span>}
             </CardContent>
           </Card>;
         })}
       </CardContent>
     </Card>
-    <section aria-label="逐例版本对比">
+    <section aria-label={single ? "逐例验收结果" : "逐例版本对比"}>
       <Table className="rounded-xl" data={rows} columns={columns} getRowId={row => row.item.name} rowHeight={64}
         minColumnWidth={110} height={Math.min(388, (rows.length + 1) * 64 + 1)} />
     </section>
     <WorkspaceDisclosure label="数据集与版本记录"><p>评分规则 <code>{report.scorer}</code></p><p>数据集 <code>{report.datasetHash}</code></p>
-      {report.arms.map(arm => <p key={arm.key}>{armNames[arm.key]} <code>{arm.versionId}</code> <code>{arm.contentHash}</code></p>)}
+      {report.arms.map(arm => <p key={arm.key}>{displayArm(arm.key)} <code>{arm.versionId}</code> <code>{arm.contentHash}</code></p>)}
       <pre>{JSON.stringify(report.dataset, null, 2)}</pre></WorkspaceDisclosure>
     {selected && !run && <Drawer open onOpenChange={open => { if (!open) setCaseName(undefined); }}
       ariaLabel="用例详情" labels={{ close: "关闭用例详情" }} className="orbit-detail-drawer">
@@ -85,11 +99,12 @@ export function EvaluationReportView({ report }: { report: EvaluationReport }) {
       <div className="orbit-drawer-body grid gap-3" data-drawer-no-drag>
         <WorkspaceDisclosure label="用例输入"><pre>{JSON.stringify(selected.item.inputs, null, 2)}</pre></WorkspaceDisclosure>
         {selected.results.map(result => <Card size="compact" key={result.arm}>
-          <CardHeader><CardTitle as="h3">{armNames[result.arm]}</CardTitle>
-            <CardAction><AnimatedBadge size="sm" status={tones[result.status]}>{labels[result.status]}</AnimatedBadge></CardAction>
+          <CardHeader><CardTitle as="h3">{displayArm(result.arm)}</CardTitle>
+            <CardAction><AnimatedBadge size="sm" status={tones[result.status]}>{resultLabel(result)}</AnimatedBadge></CardAction>
           </CardHeader>
           {(result.error || result.checks?.length) && <CardContent className="grid gap-2">
             {result.error && <code>{result.error}</code>}
+            {Boolean(result.checks?.length) && <p className="text-sm text-muted-foreground">{result.checks?.filter(check => check.passed).length} / {result.checks?.length} 条断言通过</p>}
             {result.checks?.flatMap((check, index) => check.passed ? [] : [<div key={index}>
               <code>{check.path.join(".") || "完整输出"}</code>
               {selected.item.assertions[index]?.kind === "equals" && <p>预期 {JSON.stringify(selected.item.assertions[index].expected)}</p>}
