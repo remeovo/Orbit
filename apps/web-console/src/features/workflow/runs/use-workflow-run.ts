@@ -15,6 +15,7 @@ function versionDraft(version: WorkflowVersion): WorkflowDraft {
 
 /** Workflow 运行控制：服务端历史、SSE 与查询共同观察同一个 Runtime run。 */
 export function useWorkflowRun(input: {
+  active?: boolean;
   draft: () => WorkflowDraft;
   onEvent: (event: WorkflowRuntimeEvent) => void;
   onReset: () => void;
@@ -35,6 +36,7 @@ export function useWorkflowRun(input: {
   const callbacks = useRef(input);
   callbacks.current = input;
   const workflowId = input.draft().id;
+  const active = input.active !== false;
 
   useEffect(() => {
     let disposed = false;
@@ -46,7 +48,7 @@ export function useWorkflowRun(input: {
 
   const runId = run?.id;
   useEffect(() => {
-    if (!runId) return;
+    if (!active || !runId) return;
     let disposed = false;
     let fetching = false;
     const epoch = generation.current;
@@ -85,7 +87,7 @@ export function useWorkflowRun(input: {
     const timer = setInterval(() => { void refresh(); }, 1500);
     void refresh();
     return () => { disposed = true; stream.close(); clearInterval(timer); };
-  }, [runId]);
+  }, [active, runId]);
 
   useEffect(() => {
     if (run) setHistory((items) => [run, ...items.filter((item) => item.id !== run.id)].sort((a, b) => b.createdAt - a.createdAt).slice(0, 10));

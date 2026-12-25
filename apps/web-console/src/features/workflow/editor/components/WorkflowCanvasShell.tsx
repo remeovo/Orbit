@@ -22,6 +22,7 @@ import { WorkflowLayersPanel } from "./WorkflowLayersPanel";
 /** Workflow 编辑器外壳，负责组合画布、工具栏、节点库和检查器。 */
 export function WorkflowCanvasShell({
   initial,
+  active = true,
   onSave,
   onAutoSave,
   onRecoveryChange,
@@ -46,6 +47,7 @@ export function WorkflowCanvasShell({
       editor.selectedNode.data.node.type === "agent",
   );
   const run = useWorkflowRun({
+    active,
     draft: editor.currentDraft,
     onEvent: () => {},
     onReset: editor.clearRunState,
@@ -75,6 +77,7 @@ export function WorkflowCanvasShell({
   recoveryChangeRef.current = onRecoveryChange;
 
   useEffect(() => {
+    if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (run.open) return;
       const target = event.target as HTMLElement | null;
@@ -109,7 +112,7 @@ export function WorkflowCanvasShell({
       window.removeEventListener("keyup", release);
       window.removeEventListener("blur", blur);
     };
-  }, [flow, run.open]);
+  }, [active, flow, run.open]);
 
   useEffect(() => {
     if (editor.dirtyRevision === 0) return;

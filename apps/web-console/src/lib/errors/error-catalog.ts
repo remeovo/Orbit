@@ -289,6 +289,9 @@ export const domainErrors: Record<
     kind: "validation",
     message: "Agent 修订号无效，请刷新配置后重试。",
   },
+  WORKFLOW_RUN_RETRY_FILES_REQUIRED: { kind: "validation", message: "这次运行使用了工作区文件。请回到工作区重新选择输入文件后运行。" },
+  WORKFLOW_RUN_RETRY_UNAVAILABLE: { kind: "conflict", message: "只有失败的发布版本运行可以使用原输入重跑。" },
+  WORKFLOW_START_UNCONFIRMED: { kind: "unavailable", message: "启动结果暂未确认。请刷新运行中心，或重新提交当前确认请求以核对同一次运行。" },
   WORKFLOW_REVISION_CONFLICT: {
     kind: "conflict",
     message: "这份工作流已被更新，请加载最新版本或合并修改后再保存。",

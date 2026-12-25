@@ -48,7 +48,7 @@ export class WorkflowController {
   async start(@Body() input: StartWorkflowRequest, @Res() res: ServerResponse): Promise<void> {
     try {
       const tenant = currentServiceTenant();
-      if (input.run_id !== undefined && (!tenant || typeof input.run_id !== "string"
+      if (input.run_id !== undefined && (typeof input.run_id !== "string"
         || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(input.run_id))) {
         writeJson(res, 400, { ok: false, error: { code: "WORKFLOW_RUN_INVALID", message: "run_id 无效。" } });
         return;

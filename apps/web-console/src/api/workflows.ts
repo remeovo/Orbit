@@ -182,7 +182,8 @@ export async function exportWorkflowDraft(id: string): Promise<WorkflowDraft> {
   return workflowDraft(response.data);
 }
 
-function workflowRun(value: unknown): WorkflowRunSnapshot {
+/** 校验 BFF 返回的运行快照基本结构。 */
+export function workflowRun(value: unknown): WorkflowRunSnapshot {
   const run = asObject(value);
   if (
     !asString(run.id) ||
@@ -227,8 +228,8 @@ export async function fetchWorkflowRun(
 }
 
 /** 读取启动时固定的流程定义；null 表示旧记录没有可恢复的快照。 */
-export async function fetchWorkflowRunDefinition(runId: string): Promise<WorkflowDraft | null> {
-  const response = await requestJson<{ data: unknown }>(`/api/workflow-runs/${encodeURIComponent(runId)}/definition`);
+export async function fetchWorkflowRunDefinition(runId: string, signal?: AbortSignal): Promise<WorkflowDraft | null> {
+  const response = await requestJson<{ data: unknown }>(`/api/workflow-runs/${encodeURIComponent(runId)}/definition`, { signal });
   return response.data === null ? null : workflowDraft(response.data);
 }
 

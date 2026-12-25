@@ -7,6 +7,7 @@ export type WorkflowSaveState = "idle" | "saving" | "saved" | "error" | "conflic
 /** 正式工作流画布与宿主工作台的契约。 */
 export interface WorkflowCanvasProps {
   initial: WorkflowDraft;
+  active?: boolean;
   theme: ThemeMode;
   onThemeToggle: () => void;
   saveState: WorkflowSaveState;

@@ -60,7 +60,7 @@ function runFrom(body: Record<string, unknown>, id: string) {
   };
 }
 
-async function startMockAgent(): Promise<string> {
+async function startMockAgent(statusByWorkflow?: Map<string, string>): Promise<string> {
   let sequence = 0;
   const runs = new Map<string, ReturnType<typeof runFrom>>();
   const receipts = new Map<string, string>();
@@ -69,7 +69,7 @@ async function startMockAgent(): Promise<string> {
     const body = req.method === "GET" ? {} : await readBody(req);
     seen.push({ method: req.method ?? "GET", path: `${url.pathname}${url.search}`, body, lastEventId: typeof req.headers["last-event-id"] === "string" ? req.headers["last-event-id"] : undefined });
     if (req.method === "POST" && url.pathname === "/workflow-runs") {
-      const run = runFrom(body, `run-${++sequence}`);
+      const run = runFrom(body, typeof body.run_id === "string" ? body.run_id : `run-${++sequence}`);
       const hasApproval = ((body.workflow as { nodes?: Array<{ type?: string }> }).nodes ?? [])
         .some((node) => node.type === "human-approval");
       if (hasApproval) {
@@ -134,7 +134,11 @@ async function startMockAgent(): Promise<string> {
     }
     const detail = url.pathname.match(/^\/workflow-runs\/([^/]+)$/);
     if (req.method === "GET" && detail) {
-      json(res, 200, { ok: true, run: runs.get(detail[1]) });
+      const run = runs.get(detail[1]);
+      if (!run) { json(res, 404, { ok: false, error: { code: "WORKFLOW_RUN_NOT_FOUND" } }); return; }
+      const status = statusByWorkflow?.get(run.workflowId);
+      if (status) Object.assign(run, { status, startedAt: Date.now() - 25, finishedAt: Date.now() });
+      json(res, 200, { ok: true, run });
       return;
     }
     if (url.pathname === "/health") {
@@ -174,6 +178,48 @@ afterEach(async () => {
 });
 
 describe("workflow-runs API smoke", () => {
+  it("lists cross-workflow summaries, reconciles before filtering, and retries the same version once", async () => {
+    const statuses = new Map<string, string>();
+    const baseUrl = await startBff(await startMockAgent(statuses));
+    const list = "/api/workflow-runs/activity";
+    async function launch(id: string, mode: "production" | "draft") {
+      const draft = { ...createTestDraft(id), name: `运行 ${id}` };
+      expect((await request(baseUrl, "/api/workflows", "POST", { draft })).status).toBe(201);
+      const { data: version } = await request(baseUrl, `/api/workflows/${id}/publish`, "POST", { expectedRevision: 0 }).then(res => res.json());
+      const response = await request(baseUrl, "/api/workflow-runs", "POST", { workflowId: id, mode, versionId: version.id, inputs: { sample: "original" } });
+      expect(response.status).toBe(201);
+      return (await response.json()).data;
+    }
+    const failed = await launch("failed-flow", "production");
+    const succeeded = await launch("done-flow", "production");
+    await launch("draft-flow", "draft");
+    statuses.set(failed.workflowId, "failed");
+    statuses.set(succeeded.workflowId, "succeeded");
+    const onlyFailed = await request(baseUrl, `${list}?status=failed`);
+    expect(onlyFailed.status).toBe(200);
+    const { data: failures } = await onlyFailed.json();
+    expect(failures.items).toEqual([expect.objectContaining({ id: failed.id, workflowName: "运行 failed-flow", status: "failed", version: 1, finishedAt: expect.any(Number) })]);
+    expect(failures.items[0]).not.toHaveProperty("inputs");
+    expect(failures.items[0]).not.toHaveProperty("nodeRuns");
+    const first = (await request(baseUrl, `${list}?mode=production&limit=1`).then(res => res.json())).data;
+    const second = (await request(baseUrl, `${list}?mode=production&limit=1&cursor=${first.nextCursor}`).then(res => res.json())).data;
+    expect(new Set([first.items[0].id, second.items[0].id])).toEqual(new Set([failed.id, succeeded.id]));
+    expect((await request(baseUrl, `${list}?mode=draft&workflowId=draft-flow`).then(res => res.json())).data.items).toHaveLength(1);
+    expect((await request(baseUrl, `${list}?status=nope`)).status).toBe(400);
+
+    const retryPath = `/api/workflow-runs/${failed.id}/retry`;
+    const intent = { requestId: "00000000-0000-4000-8000-000000000001" };
+    const results = await Promise.all([request(baseUrl, retryPath, "POST", intent), request(baseUrl, retryPath, "POST", intent)]);
+    for (const result of results) expect(result.status).toBe(201);
+    const [one, two] = await Promise.all(results.map(res => res.json()));
+    expect(one.data).toMatchObject({ versionId: failed.versionId, inputs: { sample: "original" } });
+    expect(one.data.id).not.toBe(failed.id);
+    expect(two.data.id).toBe(one.data.id);
+    expect((await request(baseUrl, retryPath, "POST", intent).then(res => res.json())).data.id).toBe(one.data.id);
+    expect(seen.filter(item => item.method === "POST" && item.path === "/workflow-runs")).toHaveLength(4);
+    expect((await request(baseUrl, `/api/workflow-runs/${succeeded.id}/retry`, "POST", intent)).status).toBe(409);
+  });
+
   it("产品 CLI 导出、发布并启动 BFF 上的 Workflow，运行记录可从产品 API 查询", async () => {
     const baseUrl = await startBff(await startMockAgent());
     const draft = createTestDraft("cli-workflow");
@@ -570,6 +616,8 @@ describe("workflow-runs API smoke", () => {
     const other = (await (await request(baseUrl, "/api/agents", "POST", { name: "Other", systemPrompt: "独立测试", skills: [], skillIds: [] })).json()).agent;
     expect((await request(baseUrl, `/api/agents/${other.id}/tests`, "POST", { versionId: published.id, inputs: { task: "bad" } })).status).toBe(404);
     expect((await request(baseUrl, `/api/workflow-runs/${result.run.id}/cancel`, "POST", {})).status).toBe(202);
+    const center = await request(baseUrl, "/api/workflow-runs/activity?mode=draft");
+    expect((await center.json()).data.items).toEqual([]);
   });
 
 });

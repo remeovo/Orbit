@@ -5,6 +5,7 @@ import { OrganizationModelConnectionsRepository } from "../models/organization-m
 import { Module, type DynamicModule } from "@nestjs/common";
 import { SqliteWorkflowRunsRepository } from "./sqlite-workflow-runs.repository.js";
 import { WORKFLOW_RUNS_REPOSITORY } from "./workflow-runs.types.js";
+import { WorkflowRunCenterService } from "./workflow-run-center.service.js";
 import { WorkflowRunsController } from "./workflow-runs.controller.js";
 import { WorkflowRunsService } from "./workflow-runs.service.js";
 import { WorkflowApprovalsController } from "./workflow-approvals.controller.js";
@@ -30,6 +31,7 @@ export class WorkflowRunsModule {
         SqliteWorkflowRunsRepository,
         { provide: WORKFLOW_RUNS_REPOSITORY, useExisting: SqliteWorkflowRunsRepository },
         WorkflowRunsService,
+        WorkflowRunCenterService,
         WorkflowApprovalsService,
         ...(options.reconcileSpaceRuns ? [{ provide: SpaceWorkflowReconciliation, inject: [SpaceWorkflowData, WorkflowRunsService],
           useFactory: (data: SpaceWorkflowData, runs: WorkflowRunsService) => new SpaceWorkflowReconciliation(data, runs) }] : []),

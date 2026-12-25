@@ -37,7 +37,7 @@ import { WORKFLOWS_REPOSITORY, type WorkflowsRepository } from "../workflows/wor
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { WorkflowRunControlError } from "./workflow-runs.errors.js";
 import { WorkflowSseDecoder } from "./sse-decoder.js";
-import { WORKFLOW_RUNS_REPOSITORY, type WorkflowRunsRepository } from "./workflow-runs.types.js";
+import { AGENT_TEST_WORKFLOW_PREFIX, WORKFLOW_RUNS_REPOSITORY, type WorkflowRunsRepository } from "./workflow-runs.types.js";
 import type { ResumeWorkflowRunInput, StartWorkflowRunInput, WorkflowRunSnapshot } from "./workflow-runs.types.js";
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -135,7 +135,7 @@ export class WorkflowRunsService {
 
   private async launch(workflow: WorkflowDraft | WorkflowVersion, input: StartWorkflowRunInput, agentDependencies: AgentVersion[], reservedRunId?: string, spaceData?: SpaceWorkflowDataSelection) {
     const workflowId = "workflowId" in workflow ? workflow.workflowId : workflow.id;
-    const runId = this.storage.isTenantScoped ? reservedRunId ?? randomUUID() : undefined;
+    const runId = reservedRunId ?? (this.storage.isTenantScoped ? randomUUID() : undefined);
     return this.operations.perform("workflow.run", { type: "workflow", id: workflowId }, async (actor) => {
       const workflowDependencies = this.workflowDependencies(workflow.nodes);
       const command = {
@@ -177,7 +177,7 @@ export class WorkflowRunsService {
         }
         const run = runFrom(result, { id: runId, workflowId });
         associateWorkflowRun(run.id);
-        if (runId && !isTerminalWorkflowRunStatus(run.status)) this.runs.confirmQueued(run);
+        if (this.storage.isTenantScoped && runId && !isTerminalWorkflowRunStatus(run.status)) this.runs.confirmQueued(run);
         else {
           const definition: WorkflowDraft = isWorkflowDraft(workflow) ? workflow : {
             schemaVersion: workflow.schemaVersion, id: workflow.workflowId,
@@ -202,7 +202,7 @@ export class WorkflowRunsService {
   /** 读取独立 Agent 试跑的近期索引，状态详情仍以 Runtime 查询为准。 */
   listAgentTests(agentId: string) {
     this.operations.require("workflow.read");
-    return this.runs.listByWorkflow(`agent-test-${agentId}`);
+    return this.runs.listByWorkflow(`${AGENT_TEST_WORKFLOW_PREFIX}${agentId}`);
   }
 
   /** 历史展示只读取启动定义；旧生产记录可由不可变版本恢复。 */
@@ -323,6 +323,13 @@ export class WorkflowRunsService {
     associateWorkflowRun(run.id);
     this.runs.saveRun(run);
     return { ...(this.spaceData?.project(run) ?? run), initiatedBy: this.runs.getInitiator(runId) };
+  }
+
+  /** 专用空间运行的文件授权随原运行绑定。 */
+  assertCanRetry(id: string): void {
+    if (this.spaceData?.read(id)) {
+      throw new WorkflowRunControlError(409, "WORKFLOW_RUN_RETRY_FILES_REQUIRED", "请从工作区重新选择输入文件后再运行。");
+    }
   }
 
   /** 取消请求由 Agent 传播到 executor AbortSignal。 */

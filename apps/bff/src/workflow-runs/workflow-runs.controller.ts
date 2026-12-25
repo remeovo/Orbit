@@ -1,3 +1,4 @@
+import { WorkflowRunCenterService } from "./workflow-run-center.service.js";
 import { OrganizationModelConnectionError } from "../models/organization-model-connection-input.js";
 import { OrganizationAuthorizationError } from "../identity/organization-authorization.js";
 import { WorkflowResourceLimitError } from "@orbit/workflow-core";
@@ -26,7 +27,10 @@ async function respond(res: ServerResponse, statusCode: number, action: () => Pr
 /** 工作流启动、查询、取消和事件流的薄 REST 控制器。 */
 @Controller("/api/workflow-runs")
 export class WorkflowRunsController {
-  constructor(@Inject(WorkflowRunsService) private readonly service: WorkflowRunsService) {}
+  constructor(
+    @Inject(WorkflowRunsService) private readonly service: WorkflowRunsService,
+    @Inject(WorkflowRunCenterService) private readonly center: WorkflowRunCenterService,
+  ) {}
 
   @Post()
   start(@Body() body: StartWorkflowRunInput, @Res() res: ServerResponse): Promise<void> {
@@ -38,6 +42,16 @@ export class WorkflowRunsController {
     return respond(res, 200, async () => limit === undefined && cursor === undefined
       ? this.service.list(workflowId)
       : this.service.listPage(workflowId, limit, cursor));
+  }
+
+  @Get("activity")
+  activity(@Query() query: Record<string, unknown>, @Res() res: ServerResponse): Promise<void> {
+    return respond(res, 200, () => this.center.list(query));
+  }
+
+  @Post(":id/retry")
+  retry(@Param("id") id: string, @Body() body: { requestId?: unknown }, @Res() res: ServerResponse): Promise<void> {
+    return respond(res, 201, () => this.center.retry(id, body?.requestId));
   }
 
   @Get(":id/events")

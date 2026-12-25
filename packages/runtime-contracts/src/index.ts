@@ -30,3 +30,4 @@ export * from "./workbench-tools.js";
 export * from "./workbench-runtime.js";
 export * from "./workbench-attachments.js";
 export * from "./workbench-search.js";
+export * from "./workflow-run-center.js";
