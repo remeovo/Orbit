@@ -14,7 +14,7 @@ it("历史节点不在当前画布时仍显示失败节点、固定版本、实�
     open mode="draft" phase="terminal" draft={{ schemaVersion: 2, id: "w", name: "QA", summary: "", revision: 0, createdAt: 1, updatedAt: 1, nodes: [], edges: [] }}
     selectedNode={null} run={run} events={[{ id: 1, runId: "r", at: 2, type: "node.output", nodeId: "review", delta: '{"wrong":true}', output: {} }]}
     versions={[]} history={[run]} message="" decisionPending={false}
-    onSelectHistory={vi.fn()} onStart={vi.fn()} onCancel={vi.fn()} onResume={vi.fn()} onClose={vi.fn()}
+    onSelectHistory={vi.fn()} onEditDraftNode={vi.fn()} onStart={vi.fn()} onCancel={vi.fn()} onResume={vi.fn()} onClose={vi.fn()}
   />);
   expect(markup).toContain("Agent 固定版本");
   expect(markup).toContain("译文");
@@ -39,7 +39,7 @@ it("循环失败实例有独立 Trace 入口，不会被最后成功实例遮盖
   const markup = renderToStaticMarkup(<WorkflowRunPanel
     open mode="draft" phase="terminal" draft={{ schemaVersion: 2, id: "w", name: "QA", summary: "", revision: 0, createdAt: 1, updatedAt: 1, nodes: [], edges: [] }}
     selectedNode={null} run={run} events={[]} versions={[]} history={[run]} message="" decisionPending={false}
-    onSelectHistory={vi.fn()} onStart={vi.fn()} onCancel={vi.fn()} onResume={vi.fn()} onClose={vi.fn()}
+    onSelectHistory={vi.fn()} onEditDraftNode={vi.fn()} onStart={vi.fn()} onCancel={vi.fn()} onResume={vi.fn()} onClose={vi.fn()}
   />);
   expect(markup).toContain("第一项失败");
   expect(markup).toContain("first");
@@ -57,11 +57,25 @@ it("发布版输入使用发布定义，缺失历史快照时禁止误用当前�
   if (publishedStart.kind !== "builtin" || publishedStart.type !== "start") throw new Error("fixture");
   publishedStart.config.inputs = [{ id: "publishedText", name: "发布版本字段", dataType: "string", required: true }];
   const props = { open: true, mode: "production" as const, phase: "idle" as const, draft, selectedNode: null, run: null, events: [], versions: [], history: [], message: "", decisionPending: false,
-    versionId: "v1", onSelectHistory: vi.fn(), onStart: vi.fn(), onCancel: vi.fn(), onResume: vi.fn(), onClose: vi.fn() };
+    versionId: "v1", onSelectHistory: vi.fn(), onEditDraftNode: vi.fn(), onStart: vi.fn(), onCancel: vi.fn(), onResume: vi.fn(), onClose: vi.fn() };
   const markup = renderToStaticMarkup(<WorkflowRunPanel {...props} definition={published} />);
   expect(markup).toContain("发布版本字段");
   expect(markup).not.toContain("当前草稿字段");
   const missing = renderToStaticMarkup(<WorkflowRunPanel {...props} definition={null} />);
   expect(missing).not.toContain("当前草稿字段");
   expect(missing).toMatch(/workflow-run-start[^"]*"[^>]*disabled/);
+});
+
+it("终态 Trace 仅为当前草稿中仍存在的同类节点提供编辑入口", () => {
+  const draft = buildWorkflowFixture({ id: "w", name: "QA", updatedAt: 1, nodes: [{ id: "review", type: "template", label: "审校", position: { x: 0, y: 0 } }], edges: [] });
+  const run: WorkflowRunSnapshot = { id: "r", workflowId: "w", mode: "draft", status: "failed", createdAt: 1, inputs: {},
+    nodeRuns: { review: { nodeId: "review", status: "failed", attempt: 1, input: { text: "缺少验收条件" } } } };
+  const props = { open: true, mode: "draft" as const, phase: "terminal" as const, draft, definition: draft, selectedNode: null, run, events: [], versions: [], history: [], message: "", decisionPending: false,
+    onEditDraftNode: vi.fn(), onSelectHistory: vi.fn(), onStart: vi.fn(), onCancel: vi.fn(), onResume: vi.fn(), onClose: vi.fn() };
+  expect(renderToStaticMarkup(<WorkflowRunPanel {...props} />)).toContain("编辑草稿节点");
+  expect(renderToStaticMarkup(<WorkflowRunPanel {...props} draft={{ ...draft, nodes: [] }} />)).not.toContain("编辑草稿节点");
+  expect(renderToStaticMarkup(<WorkflowRunPanel {...props} definition={null} />)).not.toContain("编辑草稿节点");
+  expect(renderToStaticMarkup(<WorkflowRunPanel {...props} phase="running" />)).not.toContain("编辑草稿节点");
+  const nestedRun = { ...run, nodeRuns: {}, nodeInstances: { nested: { ...run.nodeRuns.review!, instanceId: "nested", containerId: "loop", executionPath: ["loop", "review"] } } };
+  expect(renderToStaticMarkup(<WorkflowRunPanel {...props} run={nestedRun} />)).not.toContain("编辑草稿节点");
 });

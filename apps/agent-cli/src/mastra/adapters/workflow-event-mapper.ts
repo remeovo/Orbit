@@ -14,6 +14,7 @@ import type {
   MastraWorkflowFrame,
   OrbitWorkflowNodeOutputEvent,
 } from "../workflows/frame.js";
+import { workflowRuntimeError } from "./workflow-result-mapper.js";
 
 type ObservedWorkflowStreamEvent = WorkflowStreamEvent extends infer Event
   ? Event extends WorkflowStreamEvent
@@ -325,6 +326,10 @@ export class MastraWorkflowEventMapper {
       const status = failure
         ? failure.nodeId === nodeId ? "failed" : "skipped"
         : productNodeStatus(chunk.payload.status);
+      // Mastra 的结果事件带有 error，但部分版本的公开类型未声明该字段。
+      const nativeError = "error" in chunk.payload ? chunk.payload.error : undefined;
+      const error = status === "failed" ? instanceError(failure, nodeId) ?? tripwireError(chunk.payload.tripwire, nodeId)
+        ?? (nativeError == null ? undefined : workflowRuntimeError(nativeError, nodeId, 1)) : undefined;
       const output = nodeOutput(nodeId, chunk.payload.output);
       const identity = eventIdentity(chunk.payload.output ?? chunk.payload.payload, nodeId);
       return this.unique([
@@ -333,7 +338,7 @@ export class MastraWorkflowEventMapper {
           nodeId,
           status,
           attempt: status === "pending" || status === "skipped" ? 0 : 1,
-          error: status === "failed" ? instanceError(failure, nodeId) ?? tripwireError(chunk.payload.tripwire, nodeId) : undefined,
+          error,
           ...identity,
         },
         ...(output ? [{ type: "node.output" as const, nodeId, output, ...identity }] : []),
@@ -431,7 +436,9 @@ export class MastraWorkflowEventMapper {
   ): WorkflowRuntimeEventInput[] {
     const events: WorkflowRuntimeEventInput[] = [];
     for (const [nodeId, node] of Object.entries(next.nodeRuns)) {
-      if (previous.nodeRuns[nodeId]?.status === node.status) continue;
+      const prior = previous.nodeRuns[nodeId];
+      // 原生事件可能先报告失败，最终结果才包含节点错误。
+      if (prior?.status === node.status && !(node.status === "failed" && node.error && !prior.error)) continue;
       const child = Object.values(previous.childRuns ?? {}).find((item) => item.parentNodeId === nodeId && !item.instanceId);
       events.push({
         type: "node.status",
@@ -447,10 +454,10 @@ export class MastraWorkflowEventMapper {
       if (node.output) events.push({ type: "node.output", nodeId, output: node.output });
     }
     if (next.status === "waiting") {
-      const waiting = Object.values(next.nodeRuns).find((node) => node.status === "waiting");
-      if (waiting) events.push({
+      const nodeId = next.waiting?.nodeId ?? Object.values(next.nodeRuns).find((node) => node.status === "waiting")?.nodeId;
+      if (nodeId) events.push({
         type: "run.waiting",
-        nodeId: waiting.nodeId,
+        nodeId,
         reason: next.waiting?.reason ?? "Mastra Workflow suspended",
         ...(next.waiting?.waiting ? { waiting: next.waiting.waiting } : {}),
       });

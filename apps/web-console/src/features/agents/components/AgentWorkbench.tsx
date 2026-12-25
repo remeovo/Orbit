@@ -1,3 +1,4 @@
+import { useReducedMotionConfig } from "motion/react";
 import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
 import { WorkspaceSelect } from "../../../components/controls/WorkspaceSelect";
 import { Button } from "../../../components/beui/components/motion/button/base";
@@ -32,6 +33,7 @@ export function AgentWorkbench({
   disabled: boolean;
   onTestStatus: (status: WorkflowRunSnapshot["status"]) => void;
 }) {
+  const reduceMotion = useReducedMotionConfig();
   const workbench = useAgentWorkbench(agentId, onTestStatus);
   const resultRef = useRef<HTMLDivElement>(null);
   const [input, setInput] = useState("");
@@ -53,7 +55,7 @@ export function AgentWorkbench({
   function runTest() {
     try {
       const parsed = parseAgentTestInput(input);
-      resultRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      resultRef.current?.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
       void workbench.test(
         parsed,
         versionId || undefined,
@@ -130,7 +132,7 @@ export function AgentWorkbench({
                 </Button>
               ) : null}
             </div>
-            {current ? <Button variant="ghost" size="sm" type="button" className="btn btn-ghost btn-sm" onClick={() => resultRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })}>查看结果 ↓</Button> : null}
+            {current ? <Button variant="ghost" size="sm" type="button" className="btn btn-ghost btn-sm" onClick={() => resultRef.current?.scrollIntoView({ block: "start", behavior: reduceMotion ? "auto" : "smooth" })}>查看结果 ↓</Button> : null}
           </div>
           <div ref={resultRef} className="agent-test-result" aria-live="polite">
             {workbench.history.length ? (

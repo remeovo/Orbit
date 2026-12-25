@@ -73,7 +73,8 @@ function resultFrame(result: NativeWorkflowResult, ir: WorkflowIR): MastraWorkfl
   return isFrame(result.input) ? result.input : undefined;
 }
 
-function runtimeError(error: unknown, nodeId?: string, attempt?: number): WorkflowRuntimeError {
+/** 将原生 Workflow 错误映射到产品运行和节点事件。 */
+export function workflowRuntimeError(error: unknown, nodeId?: string, attempt?: number): WorkflowRuntimeError {
   const value = error && typeof error === "object" ? error as Record<string, unknown> : {};
   return {
     code: typeof value.code === "string" ? value.code : "MASTRA_WORKFLOW_EXECUTION_FAILED",
@@ -117,7 +118,7 @@ function nodeStatus(
     // Agent executor 用错误结束原生 step，但取消应保留产品 cancelled 语义。
     const error = step.error;
     const aborted = error && typeof error === "object" && "name" in error && error.name === "AbortError";
-    if (status === "cancelled" && (aborted || runtimeError(error).code === "WORKFLOW_AGENT_CANCELLED")) return "cancelled";
+    if (status === "cancelled" && (aborted || workflowRuntimeError(error).code === "WORKFLOW_AGENT_CANCELLED")) return "cancelled";
     return "failed";
   }
   if (step?.status === "suspended" || step?.status === "waiting" || step?.status === "paused") return "waiting";
@@ -125,7 +126,7 @@ function nodeStatus(
   if (step?.status === "skipped") return "skipped";
   if (frame && Object.prototype.hasOwnProperty.call(frame.nodeOutputs, node.id)) return "succeeded";
   if (status === "cancelled") return "cancelled";
-  return status === "running" ? "pending" : "skipped";
+  return status === "running" || status === "waiting" ? "pending" : "skipped";
 }
 
 /** 只保留可安全写入 Mastra snapshot 的 Workflow request context 字段。 */
@@ -148,7 +149,14 @@ export function mapMastraWorkflowResult(
   const nodeRuns = Object.fromEntries(record.ir.nodes.map((node) => {
     const step = nativeStepForNode(node, result);
     const statusForNode = nodeStatus(node, result, frame, status);
-    const error = statusForNode === "failed" ? runtimeError(step?.error ?? result.error, node.id, 1) : undefined;
+    const observed = previous.nodeRuns[node.id];
+    // Mastra 的父结果只包含分支容器，分支中已执行的节点由 stream journal 记录。
+    if (statusForNode === "pending" && !step && observed && observed.status !== "pending") return [node.id, observed];
+    // 嵌套分支的原生结果可能只列出容器，节点失败由事件记录。
+    if (!step && status === "failed" && observed?.status === "failed" && observed.error) return [node.id, observed];
+    const error = statusForNode === "failed"
+      ? step?.error != null ? workflowRuntimeError(step.error, node.id, 1) : observed?.error ?? workflowRuntimeError(result.error, node.id, 1)
+      : undefined;
     return [node.id, {
       nodeId: node.id,
       status: statusForNode,
@@ -172,7 +180,7 @@ export function mapMastraWorkflowResult(
           ? result.tripwire.metadata as Record<string, unknown>
           : undefined,
       }
-      : failedNode?.error ?? runtimeError(result.error)
+      : failedNode?.error ?? workflowRuntimeError(result.error)
     : status === "cancelled"
       ? { code: "RUNTIME_CANCELLED", message: "Workflow run 已取消。" }
       : undefined;
@@ -181,7 +189,7 @@ export function mapMastraWorkflowResult(
     status,
     startedAt: previous.startedAt ?? previous.createdAt,
     finishedAt: isTerminalWorkflowRunStatus(status) ? now : undefined,
-    output: status === "succeeded" ? frame?.output ?? {} : previous.output,
+    output: status === "succeeded" ? frame?.output : previous.output,
     error,
     nodeRuns,
     waiting: status === "waiting" && waitingNode

@@ -20,8 +20,8 @@ const identity = (roles: string[], subject = "alice", tenantId = "org-a", issuer
 });
 const decision = { interruptId: "interrupt-1", action: "approve" as const, idempotencyKey: "private-key", data: { secret: "approval-body-secret" } };
 
-function setup() {
-  const database = new WorkflowDatabase({ workflowDatabasePath: ":memory:", requireTenantContext: true });
+function setup(requireTenantContext = true) {
+  const database = new WorkflowDatabase({ workflowDatabasePath: ":memory:", requireTenantContext });
   databases.push(database);
   const workflows = new SqliteWorkflowsRepository(database);
   const runs = new SqliteWorkflowRunsRepository(database);
@@ -44,11 +44,33 @@ function setup() {
     workflowEventStream: vi.fn(async () => new Response()),
   };
   const service = new WorkflowRunsService(agent, workflows, runs, { resolvePublishedVersion: () => undefined }, database, new OrganizationOperationsService(database));
-  runWithOrganizationAuthorization(identity(["editor"]), () => workflows.createDraft(createTestDraft("workflow-a")));
+  if (requireTenantContext) runWithOrganizationAuthorization(identity(["editor"]), () => workflows.createDraft(createTestDraft("workflow-a")));
+  else workflows.createDraft(createTestDraft("workflow-a"));
   return { service, agent, runs, database, snapshot };
 }
 
 describe("Workflow 控制操作授权", () => {
+  it("固定修订试跑只启动已保存的定义，过期修订不触发 Runtime", async () => {
+    const { service, agent, database } = setup();
+    const workflows = new SqliteWorkflowsRepository(database);
+    const saved = runWithOrganizationAuthorization(identity(["editor"]), () => {
+      const draft = workflows.getDraft("workflow-a")!;
+      return workflows.updateDraft(draft.id, draft.revision, { ...draft, name: "Updated draft" });
+    });
+    await runWithOrganizationAuthorization(identity(["operator"]), async () => {
+      const request = { workflowId: saved.id, mode: "draft" as const };
+      await expect(service.start({ ...request, expectedRevision: saved.revision - 1 })).rejects.toMatchObject({
+        statusCode: 409, code: "WORKFLOW_REVISION_CONFLICT", metadata: { currentRevision: saved.revision },
+      });
+      await expect(service.start({ ...request, expectedRevision: saved.revision, draft: saved })).rejects.toMatchObject({ statusCode: 400 });
+      await expect(service.start({ ...request, mode: "production", expectedRevision: saved.revision })).rejects.toMatchObject({ statusCode: 400 });
+      expect(agent.startWorkflowRun).not.toHaveBeenCalled();
+      await expect(service.start({ ...request, expectedRevision: saved.revision, inputs: { text: "Orbit" } })).resolves.toMatchObject({ workflowId: saved.id });
+      expect(agent.startWorkflowRun).toHaveBeenCalledTimes(1);
+      expect(agent.startWorkflowRun).toHaveBeenCalledWith(expect.objectContaining({ workflow: saved, inputs: { text: "Orbit" } }));
+    });
+  });
+
   it("组织运行索引需要权限与工作流归属，并只返回当前组织的可信发起人", async () => {
     const { service, runs, snapshot } = setup();
     expect(() => service.list("workflow-a")).toThrowError(expect.objectContaining({ code: "PERMISSION_DENIED" }));
@@ -121,6 +143,26 @@ describe("Workflow 控制操作授权", () => {
       await service.listPage(queued.workflowId, "10");
       expect(agent.workflowRun).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("本机历史从 Runtime 找回未同步的审批与终态，活动运行优先且不返回业务正文", async () => {
+    const { service, runs, agent, snapshot } = setup(false);
+    const active = { ...snapshot, status: "running" as const, waiting: undefined, createdAt: snapshot.createdAt - 10_000 };
+    const completed = { ...active, id: "run-completed", createdAt: active.createdAt + 1 };
+    runs.saveRun(active);
+    runs.saveRun(completed);
+    for (let i = 0; i < 10; i++) runs.saveRun({ ...snapshot, id: `new-${i}`, status: "succeeded", finishedAt: Date.now() });
+    agent.workflowRun
+      .mockResolvedValueOnce({ ok: true, status: 200, body: { ok: true, run: { ...completed, status: "succeeded", output: { text: "internal" } } } })
+      .mockResolvedValueOnce({ ok: true, status: 200, body: { ok: true, run: { ...snapshot, createdAt: active.createdAt } } });
+    const page = await service.listPage(active.workflowId, "10");
+    expect(page.items[0]).toMatchObject({ id: active.id, status: "waiting" });
+    expect(page.items[0]).not.toHaveProperty("inputs");
+    expect(page.nextCursor).toBeTruthy();
+    const older = await service.listPage(active.workflowId, "10", page.nextCursor);
+    expect(older.items.find(item => item.id === completed.id)).toMatchObject({ status: "succeeded" });
+    expect(older.items.some(item => Object.hasOwn(item, "output"))).toBe(false);
+    expect(agent.startWorkflowRun).not.toHaveBeenCalled();
   });
 
   it("Agent 不可用、运行缺失或快照归属不符时保留列表并明确提示", async () => {

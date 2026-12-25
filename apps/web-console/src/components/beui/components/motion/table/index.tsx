@@ -2,7 +2,7 @@
 // beui.dev/components/motion/table
 
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useReducedMotion } from "motion/react";
+import { useReducedMotionConfig } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox } from "../checkbox";
 import { useMessages } from "../../../lib/i18n";
@@ -106,7 +106,7 @@ export function Table<T>({
   className,
 }: TableProps<T>) {
   const t = useMessages("table", tableMessages, labels);
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   const scrollRef = useRef<HTMLDivElement>(null);
   const thRefs: HeaderCellRefs = useRef<
     Record<string, HTMLTableCellElement | null>

@@ -838,7 +838,8 @@ describe("bff server", () => {
       status: 200,
       body: {
         ok: true,
-        settings: { theme: "dark", language: "zh-CN", shortcutHints: true, markdownRendering: true },
+        themeStored: false,
+        settings: { theme: "dark", reduceMotion: false, language: "zh-CN", shortcutHints: true, markdownRendering: true },
       },
     });
     await expect(
@@ -854,6 +855,44 @@ describe("bff server", () => {
         settings: { theme: "light", language: "zh-CN", shortcutHints: false, markdownRendering: true },
       },
     });
+    await expect(requestJson(`${bffBaseUrl}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme: "dark", expectedTheme: null }),
+    })).resolves.toMatchObject({ status: 409, body: { error: { code: "SETTINGS_THEME_CONFLICT" } } });
+    await expect(requestJson(`${bffBaseUrl}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme: "system" }),
+    })).resolves.toMatchObject({ status: 400, body: { error: { code: "SETTINGS_THEME_INVALID" } } });
+    await expect(requestJson(`${bffBaseUrl}/api/settings`)).resolves.toMatchObject({
+      status: 200, body: { themeStored: true, settings: { theme: "light", shortcutHints: false } },
+    });
+    await expect(requestJson(`${bffBaseUrl}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reduceMotion: "true" }),
+    })).resolves.toMatchObject({ status: 400, body: { error: { code: "SETTINGS_MOTION_INVALID" } } });
+    await expect(requestJson(`${bffBaseUrl}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reduceMotion: true, expectedReduceMotion: false }),
+    })).resolves.toMatchObject({ status: 200, body: { settings: { reduceMotion: true, theme: "light", shortcutHints: false } } });
+    await expect(requestJson(`${bffBaseUrl}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reduceMotion: false, expectedReduceMotion: false }),
+    })).resolves.toMatchObject({ status: 409, body: { error: { code: "SETTINGS_MOTION_CONFLICT" } } });
+    await expect(requestJson(`${bffBaseUrl}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ language: "en-US", expectedLanguage: "zh-CN" }),
+    })).resolves.toMatchObject({ status: 200, body: { settings: { language: "en-US", reduceMotion: true, theme: "light" } } });
+    await expect(requestJson(`${bffBaseUrl}/api/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ language: "zh-CN", expectedLanguage: "zh-CN" }),
+    })).resolves.toMatchObject({ status: 409, body: { error: { code: "SETTINGS_LANGUAGE_CONFLICT" } } });
   });
 
   it("serves and persists local agent profile CRUD APIs", async () => {

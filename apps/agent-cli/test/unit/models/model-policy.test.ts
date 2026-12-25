@@ -42,6 +42,23 @@ describe("model policy", () => {
     });
   });
 
+  it("keeps using the chosen local model after accumulated usage passes the former limits", async () => {
+    await withWorkspace("model-policy-local-unlimited", async () => {
+      const { ModelPolicyManager, readModelUsageSnapshot } = await import("../../../src/models/model-policy.js");
+      await new ModelPolicyManager().finalizeUsage({
+        role: "coding",
+        model: "deepseek-chat",
+        promptTokens: 2_100_000,
+        completionTokens: 100,
+        latencyMs: 1,
+        fallbackUsed: false,
+      });
+      const selection = await new ModelPolicyManager().selectModel("coding", "deepseek-chat", 1_000);
+      expect(selection).toMatchObject({ model: "deepseek-chat", budgetAction: "allow", budgetReason: null });
+      expect(await readModelUsageSnapshot()).toMatchObject({ dailyPromptTokens: 2_100_000, sessionCompletionTokens: 100 });
+    });
+  });
+
   it("downgrades to fallback when session budget is exceeded", async () => {
     process.env.MODEL_CODING = "gpt-5";
     process.env.MODEL_CODING_FALLBACK = "gpt-4o-mini";

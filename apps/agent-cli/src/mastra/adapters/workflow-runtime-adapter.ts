@@ -175,7 +175,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
       }
       const mapping = await this.runMappings.get("workflow", projected.id);
       if (mapping?.mastraRunId === record.nativeRunId) {
-        const compiled = this.compiler.compile(record.ir, { targetNodeId: record.targetNodeId });
+        const compiled = this.compiler.compile(record.ir, record);
         const state = await compiled.workflow.getWorkflowRunById(record.nativeRunId, { withNestedWorkflows: true });
         const suspended = state && getWorkflowSuspendedSteps(state)[0];
         const waiting = waitingMetadataFromPayload(suspended ? suspended.suspendPayload : undefined);
@@ -409,6 +409,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     const observer = await this.observeNative(record.snapshot.id, native, mapper);
     try {
       const result = await native.start({
+        tracingOptions: { hideInput: true, hideOutput: true, metadata: { orbitRunId: record.snapshot.id } },
         inputData: createMastraWorkflowFrame({
           productRunId: record.snapshot.id,
           nativeRunId: record.nativeRunId,
@@ -456,6 +457,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     const observer = await this.observeNative(record.snapshot.id, native, mapper);
     try {
       const result = await native.resume({
+        tracingOptions: { hideInput: true, hideOutput: true, metadata: { orbitRunId: record.snapshot.id } },
         step: resumeStep,
         resumeData: command.resumeData,
         forEachIndex: command.forEachIndex,
@@ -552,8 +554,13 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
   private async projectSnapshot(snapshot: WorkflowRunSnapshot): Promise<WorkflowRunSnapshot> {
     if (snapshot.status === "failed" && isWorkflowOutputLimitError(snapshot.error)) return snapshot;
     const projected = projectWorkflowRuntimeEvents(snapshot, await this.journal.listWorkflow(snapshot.id));
-    assertWorkflowOutputBudget(projected, WORKFLOW_OUTPUT_LIMITS.snapshotBytes);
-    return projected;
+    // 早期分支审批可能只持久化了等待快照，旧 journal 没有对应的 run.waiting。
+    const current = projected.status === "waiting" && snapshot.status === "waiting" && snapshot.waiting?.waiting
+      && !projected.waiting?.waiting && (!projected.waiting || projected.waiting.nodeId === snapshot.waiting.nodeId)
+      ? { ...projected, waiting: snapshot.waiting }
+      : projected;
+    assertWorkflowOutputBudget(current, WORKFLOW_OUTPUT_LIMITS.snapshotBytes);
+    return current;
   }
 
   private eventMapper(record: StoredMastraWorkflowRun): MastraWorkflowEventMapper {
@@ -725,10 +732,16 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     const config = start.config as StartNodeConfig;
     for (const field of config.inputs) {
       const value = command.inputs?.[field.id] ?? field.defaultValue;
-      if (value === undefined && field.required) {
-        throw new RuntimePortError("RUNTIME_CAPABILITY_UNSUPPORTED", `缺少必填工作流输入 ${field.name}。`);
+      const label = field.name === field.id ? field.id : `${field.name}（${field.id}）`;
+      if (value === undefined) {
+        if (field.required) throw new RuntimePortError("RUNTIME_INPUT_INVALID", `缺少必填工作流输入 ${label}。`);
+        continue;
       }
-      if (value !== undefined) assertWorkflowValueType(field.name, field.dataType, value);
+      try { assertWorkflowValueType(label, field.dataType, value); }
+      catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        throw new RuntimePortError("RUNTIME_INPUT_INVALID", error.message);
+      }
     }
   }
 
@@ -740,7 +753,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
 
   private async restoreNativeRun(record: StoredMastraWorkflowRun, cancelling = false): Promise<NativeRun> {
     if (record.tenant) assertTenantWorkflowIsolated(record.ir, cancelling || this.tenantModelsEnabled);
-    const compiled = this.compiler.compile(record.ir, { targetNodeId: record.targetNodeId });
+    const compiled = this.compiler.compile(record.ir, record);
     return compiled.workflow.createRun({ runId: record.nativeRunId });
   }
 
@@ -751,14 +764,16 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     if (!productStepId) return undefined;
     const node = record.ir.nodes.find((candidate) => candidate.id === productStepId);
     if (!node) return productStepId;
-    if (node.kind === "subworkflow") {
-      const compiled = this.compiler.compile(record.ir, { targetNodeId: record.targetNodeId });
+    if (node.kind === "subworkflow" || node.kind === "human-approval") {
+      const compiled = this.compiler.compile(record.ir, record);
       const state = await compiled.workflow.getWorkflowRunById(record.nativeRunId, { withNestedWorkflows: true });
+      const suspendedSteps = state ? getWorkflowSuspendedSteps(state) : [];
+      if (node.kind === "human-approval") {
+        // 条件分支中的审批经由 Mastra 内部 Workflow 挂起，恢复时需要完整执行路径。
+        return suspendedSteps.find((item) => item.path.at(-1) === node.id)?.path ?? productStepId;
+      }
       const containerId = `${node.id}-container`;
-      const suspended = state
-        ? getWorkflowSuspendedSteps(state).find((item) => item.path[0] === containerId || item.path.includes(containerId))
-        : undefined;
-      return suspended?.path ?? containerId;
+      return suspendedSteps.find((item) => item.path.includes(containerId))?.path ?? containerId;
     }
     return node.kind === "loop" || node.kind === "iteration" || node.kind === "parallel"
       ? `${node.id}-container`
@@ -838,7 +853,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
         { runId: command.runId, interruptId: decision.interruptId },
       );
     }
-    const compiled = this.compiler.compile(record.ir, { targetNodeId: record.targetNodeId });
+    const compiled = this.compiler.compile(record.ir, record);
     const state = await compiled.workflow.getWorkflowRunById(record.nativeRunId, { withNestedWorkflows: true });
     const expectedPath = Array.isArray(resumeStep) ? resumeStep : resumeStep ? [resumeStep] : [node.id];
     const suspended = state
@@ -961,7 +976,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     snapshot: WorkflowRunSnapshot,
   ): Promise<WorkflowRunSnapshot> {
     if (snapshot.status !== "waiting" || snapshot.waiting?.waiting) return snapshot;
-    const compiled = this.compiler.compile(record.ir, { targetNodeId: record.targetNodeId });
+    const compiled = this.compiler.compile(record.ir, record);
     const state = await compiled.workflow.getWorkflowRunById(record.nativeRunId, { withNestedWorkflows: true });
     const suspended = state ? getWorkflowSuspendedSteps(state)[0] : undefined;
     const waiting = waitingMetadataFromPayload(suspended?.suspendPayload);

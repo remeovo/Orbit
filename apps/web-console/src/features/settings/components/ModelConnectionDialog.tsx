@@ -1,3 +1,5 @@
+import { useMessages } from "../../../components/beui/lib/i18n";
+import { modelMessages } from "../lib/model-messages";
 import { useId, useRef, useState } from "react";
 import { UnsavedChangesDialog } from "../../../components/feedback/UnsavedChangesDialog";
 import type { ModelConnectionSummary } from "../../../api/model-connections";
@@ -10,6 +12,7 @@ export function ModelConnectionDialog({ onSaved, onClose, connection }: {
   onSaved: (connection: ModelConnectionSummary) => void;
   onClose: () => void;
 }) {
+  const t = useMessages("modelConnections", modelMessages);
   const [state, setState] = useState({ dirty: false, saving: false });
   const [leaving, setLeaving] = useState(false);
   const save = useRef<() => Promise<boolean>>(async () => false);
@@ -20,15 +23,15 @@ export function ModelConnectionDialog({ onSaved, onClose, connection }: {
   }
   const descriptionId = useId();
   const portalContainer = typeof document === "undefined" ? undefined : document.querySelector<HTMLElement>(".compact-console") ?? undefined;
-  const title = connection ? "编辑模型配置" : "添加模型配置";
+  const title = t(connection ? "editTitle" : "addTitle");
   return (
     <CenterMorphModal open onOpenChange={open => { if (!open) close(); }}>
       <CenterMorphModalContent portalContainer={portalContainer} ariaLabel={title} ariaDescribedBy={descriptionId} className="model-connection-dialog"
-        closeButtonLabel="关闭模型配置">
+        closeButtonLabel={t("close")}>
         <header className="model-dialog-heading">
           <div>
             <h2>{title}</h2>
-            <p id={descriptionId}>选择接入方式，填写模型与访问凭据。</p>
+            <p id={descriptionId}>{t("dialogDescription")}</p>
           </div>
         </header>
         {leaving ? (

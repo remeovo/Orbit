@@ -1,6 +1,6 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotionConfig } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { EASE_OUT } from "../../../lib/ease";
 
@@ -11,7 +11,7 @@ const ROW_REVEAL = {
 
 /** A row label that scrolls its overflow into view while the row is active. */
 export function MarqueeLabel({ active, children }: { active: boolean; children: string }) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const viewportRef = useRef<HTMLSpanElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
   const [distance, setDistance] = useState(0);

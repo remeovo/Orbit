@@ -64,10 +64,18 @@ it("停止与重启只终止活动回合，保留任务、产物与失败记录�
 it("归档、软删除、分页与会话范围隔离，恢复不丢完整回合", async () => {
   const qa = await setup(), state = qa.state;
   const a = state.create({ modelId: "qa", title: "A" }), b = state.create({ modelId: "qa", title: "B" });
-  for (let i = 0; i < 12; i++) { state.begin(a.id, { turnId: `t${i}`, revision: state.get(a.id).revision, message: `问题${i}` }); state.complete(a.id, `t${i}`, { reply: `回答${i}` }); }
+  for (let i = 0; i < 12; i++) {
+    const turnId = `t${i}`;
+    state.begin(a.id, { turnId, revision: state.get(a.id).revision, message: `问题${i}` });
+    state.recordOperation({ id: `op${i}`, sessionId: a.id, turnId, tool: "list_agents", requestFingerprint: "hash",
+      status: "succeeded", resources: [], arguments: {}, reservedId: `r${i}`, createdAt: i, updatedAt: i });
+    state.complete(a.id, turnId, { reply: `回答${i}` });
+  }
   const view = state.get(a.id); expect(view.turns).toHaveLength(10); expect(view.history.totalTurns).toBe(12);
   const previous = state.history(a.id, { before: view.turns[0]!.ordinal, limit: 2 });
   expect(previous.items.map(turn => turn.id)).toEqual(["t0", "t1"]);
+  expect(previous.operations.map(operation => operation.turnId)).toEqual(["t0", "t1"]);
+  expect(view.operations.map(operation => operation.turnId)).toEqual(view.turns.map(turn => turn.id));
   expect(() => state.cancel(b.id, "t0")).toThrow(/不存在/);
   expect(() => state.linkResource(b.id, "t0", { type: "agent", id: "foreign" })).toThrow();
   const archived = state.lifecycle(a.id, { revision: view.revision, lifecycle: "archived" });

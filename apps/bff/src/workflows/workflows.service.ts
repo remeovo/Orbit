@@ -237,11 +237,12 @@ export class WorkflowsService {
     };
   }
 
-  importDraft(value: unknown): WorkflowDraft {
+  /** 按产品分配的 ID 或导入文件的可用 ID 创建独立草稿。 */
+  importDraft(value: unknown, targetId?: string): WorkflowDraft {
     this.operations.require("workflow.edit");
     const draft = this.parseImport(value);
     const now = Date.now();
-    const id = this.repository.getDraft(draft.id) ? randomUUID() : draft.id;
+    const id = targetId ?? (this.repository.getDraft(draft.id) ? randomUUID() : draft.id);
     return this.operations.mutate({ type: "workflow", id }, "draft.import",
       () => this.repository.createDraft({ ...draft, id, revision: 0, createdAt: now, updatedAt: now }));
   }

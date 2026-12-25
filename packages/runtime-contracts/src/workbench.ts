@@ -1,4 +1,5 @@
 import type { AgentSpaceRunSelection, SpaceWorkflowBinding } from "./agent-spaces.js";
+import type { WorkbenchFile } from "./workbench-files.js";
 import type { BuilderDesignMemory, BuilderContextSnapshot } from "./agent-builder-memory.js";
 import type { BuilderRunProgress } from "./agent-builder-run.js";
 
@@ -19,18 +20,25 @@ export type SpaceWorkflowRunSelection = { versionId: string; inputs?: Record<str
 /** BFF 在提交启动请求前记录的组织 Workflow 身份。 */
 export type SpaceWorkflowRunReference = SpaceWorkflowBinding & { runId: string };
 
+/** 右栏确认生成草稿时，以当前设计任务及用户看到的修订作为写入目标。 */
+export type WorkbenchWorkflowDraftSelection = { taskId: string; revision: number };
+
 /** 主回合保留原请求和真实终态，失败记录也可回放；模型预算复用现有共享统计。 */
 export type WorkbenchTurn = {
   id: string; sessionId: string; ordinal: number; baseRevision: number; requestFingerprint: string;
-  message: string; spaceRun?: AgentSpaceRunSelection; workflowRun?: SpaceWorkflowRunReference; modelId: string; status: "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+  message: string; files?: WorkbenchFile[]; spaceRun?: AgentSpaceRunSelection; workflowRun?: SpaceWorkflowRunReference; saveWorkflowDraft?: WorkbenchWorkflowDraftSelection; replayWorkflowRun?: string; modelId: string; status: "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
   contextSnapshot?: BuilderContextSnapshot;
   startedAt: number; finishedAt?: number; reply?: string; partialReply?: string; error?: { code: string; message: string }; progress?: BuilderRunProgress;
 };
+/** 临时只读故障的额外尝试次数，沿用同一条操作记录。 */
+export const WORKBENCH_TOOL_MAX_RETRIES = 3;
+
 /** 后续产品工具的独立执行记录；成功副作用不因聊天失败而回滚或重发。 */
 export type WorkbenchOperation = {
   id: string; sessionId: string; turnId: string; taskId?: string; tool: string; requestFingerprint: string;
   status: "pending" | "running" | "awaiting_confirmation" | "succeeded" | "failed" | "reconciliation_required";
   resources: WorkbenchResource[]; error?: { code: string; message: string };
+  retryCount?: number;
   arguments: Record<string, unknown>; result?: Record<string, unknown>; reservedId: string; createdAt: number; updatedAt: number;
 };
 /** 轻量主会话摘要，旧聊天不会被隐式转换为 workbench 类型。 */
@@ -63,12 +71,12 @@ export type PersonalWorkbenchTextInput = {
   messages: { role: "user" | "assistant"; content: string }[];
 };
 
-export type WorkbenchMessageInput = { turnId: string; revision: number; message: string; spaceRun?: AgentSpaceRunSelection; workflowRun?: SpaceWorkflowRunSelection };
+export type WorkbenchMessageInput = { turnId: string; revision: number; message: string; spaceRun?: AgentSpaceRunSelection; workflowRun?: SpaceWorkflowRunSelection; saveWorkflowDraft?: WorkbenchWorkflowDraftSelection; replayWorkflowRun?: string; fileIds?: string[] };
 /** 创建主会话不调用模型，模型是否可运行仍由 Runtime 执行前检查。 */
 export type WorkbenchCreateInput = { modelId: string; title: string; workspaceId?: string | null };
 /** 移动会话时检查当前修订，传 null 移回最近。 */
 export type WorkbenchWorkspaceInput = { revision: number; workspaceId: string | null };
 /** 主会话列表使用不透明游标，历史与事件使用所属会话内的有序位置。 */
 export type WorkbenchSessionPage = { items: WorkbenchSession[]; nextCursor?: string };
-export type WorkbenchHistoryPage = { items: WorkbenchTurn[]; nextBefore?: number; totalTurns: number };
+export type WorkbenchHistoryPage = { items: WorkbenchTurn[]; operations?: WorkbenchOperation[]; nextBefore?: number; totalTurns: number };
 export type WorkbenchEventPage = { items: WorkbenchEvent[]; nextAfter?: number; lastSequence: number };

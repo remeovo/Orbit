@@ -25,7 +25,7 @@ it("升级 v22 后隔离本地历史，并在离线备份恢复时保留各个�
       delete from schema_migrations where version>=23;`);
     local.onModuleDestroy();
     personal = new WorkflowDatabase({ ...options, requireTenantContext: true });
-    expect(personal.health().migrationVersion).toBe(29);
+    expect(personal.health().migrationVersion).toBe(30);
     const state = new WorkbenchStateService(new WorkbenchRepository(personal));
     const owner = { issuer: "https://id.example", subject: "same-subject" };
     let id = "";
@@ -79,7 +79,7 @@ it("v23 个人空间、文件和对话经 v26 升级后仍可按原权限访问"
       delete from schema_migrations where version>=24;`);
     database.onModuleDestroy();
     database = new WorkflowDatabase(options);
-    expect(database.health().migrationVersion).toBe(29);
+    expect(database.health().migrationVersion).toBe(30);
     expect(database.database.prepare("select organization_id from agent_spaces where id=?").pluck().get(space.id)).toBeNull();
     runWithTenant(tenant, () => {
       const access = new AgentSpaceAccess(database);

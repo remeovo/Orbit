@@ -6,7 +6,7 @@ import { personalTenantId } from "../identity/organization-claims.js";
 import { currentServiceTenant } from "@orbit/service-auth";
 import { AgentSpaceAccess, AgentSpaceError } from "../agent-spaces/agent-space-access.js";
 import { Inject, Injectable, Optional } from "@nestjs/common";
-import type { WorkbenchOperation, WorkbenchEvent, WorkbenchSession, WorkbenchTask, WorkbenchTurn, WorkbenchResource } from "@orbit/runtime-contracts";
+import type { WorkbenchFile, WorkbenchOperation, WorkbenchEvent, WorkbenchSession, WorkbenchTask, WorkbenchTurn, WorkbenchResource } from "@orbit/runtime-contracts";
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { WorkbenchError } from "./workbench.errors.js";
 
@@ -104,6 +104,28 @@ export class WorkbenchRepository {
     this.db.prepare("insert into workbench_turns(session_id,id,ordinal,content_json) values (?,?,?,?) on conflict(session_id,id) do update set content_json=excluded.content_json")
       .run(turn.sessionId, turn.id, turn.ordinal, JSON.stringify(turn));
   }
+  stagedFile(sessionId: string, digest: string, name: string) {
+    const row = this.db.prepare("select content_json from workbench_files where session_id=? and digest=? and name=? and turn_id is null").get(sessionId, digest, name) as JsonRow | undefined;
+    return row ? JSON.parse(row.content_json) as WorkbenchFile : undefined;
+  }
+  stageFile(sessionId: string, digest: string, file: WorkbenchFile) {
+    this.db.prepare("insert into workbench_files(session_id,id,created_at,digest,name,content_json) values (?,?,?,?,?,?)")
+      .run(sessionId, file.id, Date.now(), digest, file.name, JSON.stringify(file));
+  }
+  stagedFileCount(sessionId: string) {
+    return this.db.prepare("select count(*) from workbench_files where session_id=? and turn_id is null").pluck().get(sessionId) as number;
+  }
+  removeExpiredFiles(before: number) {
+    return this.db.prepare("delete from workbench_files where turn_id is null and created_at<? returning id").all(before) as { id: string }[];
+  }
+  messageFile(sessionId: string, id: string) {
+    const row = this.db.prepare("select turn_id,created_at,content_json from workbench_files where session_id=? and id=?").get(sessionId, id) as (JsonRow & { turn_id: string | null; created_at: number }) | undefined;
+    return row ? { turnId: row.turn_id, createdAt: row.created_at, file: JSON.parse(row.content_json) as WorkbenchFile } : undefined;
+  }
+  bindMessageFiles(sessionId: string, turnId: string, ids: string[]) {
+    const bind = this.db.prepare("update workbench_files set turn_id=? where session_id=? and id=? and turn_id is null");
+    for (const id of ids) bind.run(turnId, sessionId, id);
+  }
   tasks(sessionId: string) {
     this.assertOwner(sessionId);
     return (this.db.prepare("select content_json from workbench_tasks where session_id=? order by rowid").all(sessionId) as JsonRow[]).map(row => JSON.parse(row.content_json) as WorkbenchTask);
@@ -141,6 +163,13 @@ export class WorkbenchRepository {
   operations(sessionId: string): WorkbenchOperation[] {
     this.assertOwner(sessionId);
     return (this.db.prepare("select content_json from workbench_operations where session_id=? order by rowid").all(sessionId) as JsonRow[]).map(row => JSON.parse(row.content_json));
+  }
+  /** 读取当前历史页所属的操作，结果按原始执行顺序返回。 */
+  operationsForTurns(sessionId: string, turnIds: string[]): WorkbenchOperation[] {
+    if (!turnIds.length) return [];
+    const placeholders = turnIds.map(() => "?").join(",");
+    return (this.db.prepare(`select content_json from workbench_operations where session_id=? and turn_id in (${placeholders}) order by rowid`)
+      .all(sessionId, ...turnIds) as JsonRow[]).map(row => JSON.parse(row.content_json));
   }
   saveOperation(operation: WorkbenchOperation) {
     this.assertOwner(operation.sessionId);

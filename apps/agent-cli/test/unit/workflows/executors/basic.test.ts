@@ -38,6 +38,43 @@ describe("basic workflow executors", () => {
     await expect(executor.execute(executorContext(irNode("condition", config, { inputs: [], outputs: [] }), variables, { in: 0 }))).resolves.toMatchObject({ selectedPortIds: ["other"] });
   });
 
+  it("模板汇总保留上游 Agent 结构化输出的字段", async () => {
+    const variables = new WorkflowVariableContext({ inputs: {} });
+    const review = { approved: false, findings: [{ id: "AC-03", detail: "检查历史记录" }] };
+    variables.setNodeOutput("review", { result: review });
+    const config = {
+      template: "审校汇总\n{{review}}\n通过：{{approved}}",
+      variables: {
+        review: { kind: "variable", ref: { scope: "node-output", nodeId: "review", portId: "result" } },
+        approved: { kind: "variable", ref: { scope: "node-output", nodeId: "review", portId: "result", path: ["approved"] } },
+      },
+    };
+    const executor = createBasicWorkflowExecutors().find((item) => item.identity.id === "workflow.template")!;
+    const result = await executor.execute(executorContext(irNode("template", config, { inputs: [], outputs: [] }), variables));
+    const [title, renderedReview, approved] = String(result.outputs.text).split("\n");
+    expect(title).toBe("审校汇总");
+    expect(renderedReview).toBe(JSON.stringify(review));
+    expect(approved).toBe("通过：false");
+  });
+
+  it("结束节点按声明返回活动分支的文本，拒绝把汇合对象当字符串输出", async () => {
+    const variables = new WorkflowVariableContext({ inputs: {} });
+    const executors = new Map(createBasicWorkflowExecutors().map(executor => [executor.identity.id, executor]));
+    const ports = { inputs: [], outputs: [] };
+    const text = "Orbit 已发出 120 件商品。";
+    const join = irNode("variable", { assignments: [] }, ports);
+    const collected = await executors.get("workflow.variable")!.execute(executorContext(join, variables, { in: text }));
+    variables.setNodeOutput("collect", collected.outputs);
+    const result = { scope: "node-output", nodeId: "collect", portId: "result" };
+    const executeEnd = (value: unknown, dataType?: string) => executors.get("workflow.end")!.execute(executorContext(
+      irNode("end", { outputs: [{ id: "text", name: "处理结果", value, dataType }] }, ports), variables,
+    ));
+    await expect(executeEnd(result, "string")).rejects.toThrow("end.text 应为 string，实际为 object");
+    await expect(executeEnd({ ...result, path: ["missing"] }, "string")).rejects.toThrow("end.text 应为 string，实际为 undefined");
+    await expect(executeEnd({ ...result, path: ["in"] }, "string")).resolves.toEqual({ outputs: { text } });
+    await expect(executeEnd(result)).resolves.toEqual({ outputs: { text: { in: text } } });
+  });
+
   it("执行 Start、Template、Variable、Condition 和 End 节点", async () => {
     const executors = new Map(createBasicWorkflowExecutors().map((item) => [item.identity.id, item]));
     const variables = new WorkflowVariableContext({ inputs: { name: "Orbit", score: 9 } });

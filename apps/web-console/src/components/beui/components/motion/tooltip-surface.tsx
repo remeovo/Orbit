@@ -1,6 +1,6 @@
 "use client";
 
-import { motion, useReducedMotion, type Variants } from "motion/react";
+import { motion, useReducedMotionConfig, type Variants } from "motion/react";
 import type { ComponentProps, ReactNode, Ref } from "react";
 import { EASE_OUT } from "../../lib/ease";
 import { cn } from "../../lib/utils";
@@ -47,7 +47,7 @@ export function TooltipSurface({
   instant?: boolean;
   ref?: Ref<HTMLSpanElement>;
 }) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   return (
     <motion.span
       ref={ref}

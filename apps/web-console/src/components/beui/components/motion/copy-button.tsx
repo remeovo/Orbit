@@ -6,7 +6,7 @@ import {
   AnimatePresence,
   type HTMLMotionProps,
   motion,
-  useReducedMotion,
+  useReducedMotionConfig,
 } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { TextMorph } from "./text-morph";
@@ -82,7 +82,7 @@ export function CopyButton({
   ...rest
 }: CopyButtonProps) {
   const t = useMessages("CopyButton", copyButtonMessages, labels);
-  const reduce = Boolean(useReducedMotion());
+  const reduce = Boolean(useReducedMotionConfig());
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const play = useSound(copySound, { enabled: sound });

@@ -3,7 +3,7 @@ import { Button } from "../../../../components/beui/components/motion/button/bas
 import { WorkspaceSelect } from "../../../../components/controls/WorkspaceSelect";
 import { getErrorMessage, UserInputError, createAppError } from "../../../../lib/errors/error-factory";
 import { useEffect, useMemo, useState } from "react";
-import { Ban, Braces, CircleStop, Clock3, FlaskConical, ListTree, Play, Radio, RotateCcw, X } from "lucide-react";
+import { Ban, Braces, CircleStop, Clock3, FlaskConical, ListTree, Pencil, Play, Radio, RotateCcw, X } from "lucide-react";
 import type {
   WorkflowDraft,
   WorkflowNode,
@@ -15,7 +15,6 @@ import type { WorkflowVersionSummary } from "../../../../api/index";
 import type { WorkflowRunPhase } from "../use-workflow-run";
 import { selectRunTraces } from "../run-trace";
 import { WorkflowRunInterruptCard, type WorkflowRunInterruptDecision } from "./WorkflowRunInterruptCard";
-
 import { collectWorkflowInputs, WorkflowInputControl, workflowInputFields } from "./WorkflowInputControl";
 
 const statusLabel: Record<string, string> = {
@@ -63,6 +62,7 @@ export function WorkflowRunPanel(props: {
   versions: WorkflowVersionSummary[];
   history: WorkflowRunSnapshot[];
   onSelectHistory: (id: string) => void;
+  onEditDraftNode: (id: string) => void;
   message: string;
   decisionPending: boolean;
   onStart: (input: { inputs: Record<string, unknown>; nodeInputs: Record<string, unknown>; targetNodeId?: string; versionId?: string }) => void;
@@ -99,6 +99,11 @@ export function WorkflowRunPanel(props: {
     ?? traces.find((item) => item.status === "failed" || item.status === "running" || item.status === "waiting")
     ?? traces[0];
   const failedResponse = trace?.status === "failed" ? trace.events.flatMap((event) => event.type === "node.output" && event.delta ? [event.delta] : []).join("") : "";
+  // 历史快照和容器实例可能与当前草稿同名，只有对应的顶层节点可以直接编辑。
+  const snapshotNode = trace && (!trace.containerId || trace.containerId === trace.nodeId) && (trace.executionPath?.length ?? 0) <= 1
+    ? definition?.nodes.find(node => node.id === trace.nodeId) : undefined;
+  const draftNode = props.phase === "terminal" && props.run?.workflowId === props.draft.id && snapshotNode
+    ? props.draft.nodes.find(node => node.id === snapshotNode.id && node.kind === snapshotNode.kind && node.type === snapshotNode.type) : undefined;
   const canStart = Boolean(definition) && (props.phase === "idle" || props.phase === "terminal" || props.phase === "error")
     && (props.mode !== "production" || Boolean(versionId))
     && (props.mode !== "node-test" || Boolean(props.selectedNode));
@@ -182,6 +187,7 @@ export function WorkflowRunPanel(props: {
           {!trace ? <div className="workflow-run-empty">选择画布节点可查看本次输入、输出、日志、耗时与错误。</div> : (
             <>
               <div className="workflow-run-trace-title"><strong>{trace.nodeId}</strong><span className={trace.status}>{statusLabel[trace.status] ?? trace.status}</span></div>
+              {draftNode ? <Button variant="ghost" size="sm" type="button" onClick={() => props.onEditDraftNode(draftNode.id)}><Pencil size={14} aria-hidden="true" />编辑草稿节点</Button> : null}
               <div className="workflow-run-trace-meta"><span>attempt {trace.attempt}</span><span>{trace.durationMs === undefined ? "耗时 —" : `${trace.durationMs} ms`}</span></div>
               {trace.agentVersion ? <label>Agent 固定版本<pre>{json(trace.agentVersion)}</pre></label> : null}
               <label>输入<pre>{json(trace.input)}</pre></label>

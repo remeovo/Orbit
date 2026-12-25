@@ -1,7 +1,7 @@
 "use client";
 
 import { BookOpenText, ChevronDown, ExternalLink, Globe2 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import {
   type ReactNode,
   useCallback,
@@ -250,7 +250,7 @@ export function CitationList({
   highlightedId,
   className,
 }: CitationListProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const baseId = useId();
   const resolvedPrefix =
     idPrefix ?? `citation-list-${baseId.replace(/:/g, "")}`;
@@ -299,7 +299,7 @@ export function Citations({
   labels,
 }: CitationsProps) {
   const t = useMessages("citations", citationsMessages, labels);
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const baseId = useId();
   const contentId = `${baseId}-content`;
   const resolvedPrefix =

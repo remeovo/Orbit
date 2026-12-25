@@ -362,6 +362,12 @@ describe("web-console api client", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ displayName: "控制台用户", description: "BFF 已接入" }),
     });
+    await updateProfile({ displayName: "控制台用户" }, { displayName: "花忆" });
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/profile", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ displayName: "控制台用户", expected: { displayName: "花忆" } }),
+    });
   });
 
   it("calls BFF agent profile CRUD endpoints", async () => {

@@ -11,6 +11,7 @@ export class WorkspaceModule {
       module: WorkspaceModule,
       imports: [store],
       controllers: [WorkspaceController],
+      exports: [ProfileService, SettingsService],
       providers: [
         ProfileService,
         SettingsService,

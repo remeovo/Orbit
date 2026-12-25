@@ -1,0 +1,27 @@
+.workbench-layout {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.workbench-chat {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workbench-workflow-panel {
+  display: flex;
+  flex: 0 0 min(50%, clamp(300px, 36%, 470px));
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-inline-start: 1px solid var(--border-subtle);
+  background: var(--app-bg);
+}
+
+.orbit-studio .workbench-workflow-panel .workflow-run-field { margin-bottom: 0; }
+.orbit-studio .workbench-workflow-panel .workflow-run-field > span { font-size: 13px; }
+.orbit-studio .workbench-workflow-panel .workflow-run-field code { font-size: 11px; }
+.orbit-studio .workbench-workflow-panel .workflow-run-field textarea { font-size: 13px; }

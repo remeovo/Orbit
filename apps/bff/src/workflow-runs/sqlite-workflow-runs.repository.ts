@@ -298,6 +298,7 @@ export class SqliteWorkflowRunsRepository implements WorkflowRunsRepository {
         values (?, ?, ?, ?, ?, ?, ?)
       `).run(issuer, tenantId, event.runId, event.id, event.type, JSON.stringify(event), event.at);
       if (inserted.changes === 0) return false;
+      if (event.type === "node.output" && event.delta !== undefined) return true;
       const current = this.getRun(event.runId);
       if (!current) return true;
       const newer = this.storage.database.prepare("select event_json from workflow_events where issuer = ? and tenant_id = ? and run_id = ? and event_id > ?")
@@ -312,7 +313,8 @@ export class SqliteWorkflowRunsRepository implements WorkflowRunsRepository {
       if (event.type === "node.status" || event.type === "node.output" || event.type === "node.input") {
         const nodeEvent = event;
         const sameNode = later.filter((item) => (item.type === "node.status" || item.type === "node.output" || item.type === "node.input") && item.nodeId === nodeEvent.nodeId);
-        const sameField = sameNode.filter((item) => item.type === nodeEvent.type);
+        // 增量事件只保留给回放，较新的片段不能挡住迟到的最终输出。
+        const sameField = sameNode.filter((item) => item.type === nodeEvent.type && (item.type !== "node.output" || item.delta === undefined));
         if (sameField.length > 0) projected = { ...projected, nodeRuns: current.nodeRuns };
         if (sameField.some((item) => (item.type === "node.status" || item.type === "node.output" || item.type === "node.input") && item.instanceId === nodeEvent.instanceId)) {
           projected = { ...projected, nodeInstances: current.nodeInstances, childRuns: current.childRuns };

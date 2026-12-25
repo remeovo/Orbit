@@ -2,7 +2,7 @@
 // beui.dev/components/motion/alert
 
 import { AlertCircle, CheckCircle2, Info, TriangleAlert, X } from "lucide-react";
-import { AnimatePresence, type HTMLMotionProps, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, type HTMLMotionProps, motion, useReducedMotionConfig } from "motion/react";
 import {
   type ComponentProps,
   createContext,
@@ -104,7 +104,7 @@ export function Alert({
   const t = useMessages("alert", alertMessages, labels);
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const open = controlledOpen ?? internalOpen;
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef({ open, controlled: controlledOpen !== undefined, onOpenChange });
 

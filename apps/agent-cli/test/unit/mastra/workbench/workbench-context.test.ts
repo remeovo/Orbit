@@ -36,3 +36,61 @@ it("多轮操作索引保留近期结果和待核对项，省略完成项显式�
   expect(index).toContain('"omittedCompleted":23'); expect(index).toContain('"id":"op0"'); expect(index).toContain('"id":"op29"');
   expect(index).not.toContain('"id":"op1"'); expect(index).not.toContain("reserved29"); expect(operations).toHaveLength(30);
 });
+
+
+it("双附件试跑在上下文吃紧时省略成功回执，保留待核对项与文件引用", async () => {
+  const files = ["requirements.md", "checklist.md"].map((name, i) => ({ id: `current-file-${i}`, name, kind: "text" as const, mediaType: "text/plain", bytes: 8_000, textChunks: 2 }));
+  const recent = { ...files[0]!, id: "previous-requirements-file" };
+  const operations = Array.from({ length: 6 }, (_, i) => ({
+    id: `operation-${i}`, tool: "run_workflow", status: i === 0 ? "reconciliation_required" as const : "succeeded" as const,
+    reservedId: `reserved-${i}`, resources: [{ type: "run" as const, id: `run-${i}` }],
+  }));
+  const request = { ...input, message: "用两份附件独立试跑审校角色。", history: [], files, recentFiles: [files[0]!, recent], operations, resources: [operations[5]!.resources[0]!] };
+  const signal = new AbortController().signal;
+  const baseline = await prepareWorkbenchContext(request, budget, vi.fn(), signal);
+  const limited = { ...budget, contextWindow: baseline.snapshot.estimatedInputTokens + baseline.snapshot.outputReserveTokens + baseline.snapshot.toolReserveTokens - 20 };
+  const result = await prepareWorkbenchContext(request, limited, vi.fn(), signal);
+  const context = result.messages.map(({ content }) => String(content)).join("\n");
+  expect(context).toContain('"omittedCompleted":5');
+  expect(context).toContain('"id":"operation-0"');
+  expect(context).not.toContain('"id":"operation-5"');
+  expect(context).toContain('"id":"run-5"');
+  expect(context.match(/current-file-0/g)).toHaveLength(1);
+  expect(context).toContain('"id":"current-file-1"');
+  expect(context).toContain('"id":"previous-requirements-file"');
+  expect(result.messages.at(-1)?.content).toBe(request.message);
+  expect(result.snapshot.estimatedInputTokens).toBeLessThanOrEqual(result.snapshot.inputBudgetTokens);
+  expect(request.operations).toHaveLength(6);
+});
+
+it("短试跑对话先省略可查询的已完成回执，保留前两轮和本轮附件", async () => {
+  const request: WorkbenchRuntimeInput = { ...input,
+    history: [{ ordinal: 1, message: "出货复核用固定翻译和复核版本，仅同意后交付。", reply: "方案已保存，请查看右栏。" },
+      { ordinal: 2, message: "生成可编辑 Workflow 草稿", reply: "已生成，可在右栏打开。" }],
+    message: "请试跑 draft-shipping，把 shipping-note.txt 原文作为 text。",
+    files: [{ id: "shipping-file", name: "shipping-note.txt", kind: "text", mediaType: "text/plain", bytes: 45, textChunks: 1 }],
+    resources: [{ type: "workflow", id: "draft-shipping", revision: 0 }],
+    operations: [{ id: "design-receipt", tool: "design_workflow", status: "succeeded", resources: [] },
+      { id: "save-receipt", tool: "save_workflow_design", status: "succeeded", resources: [{ type: "workflow", id: "draft-shipping", revision: 0 }] }],
+  };
+  const summarize = vi.fn().mockRejectedValue(new Error("短会话无需模型归纳"));
+  const signal = new AbortController().signal;
+  const baseline = await prepareWorkbenchContext(request, budget, summarize, signal);
+  const limited = { ...budget, contextWindow: baseline.snapshot.estimatedInputTokens + baseline.snapshot.outputReserveTokens + baseline.snapshot.toolReserveTokens - 50 };
+  const result = await prepareWorkbenchContext(request, limited, summarize, signal);
+  expect(summarize).not.toHaveBeenCalled();
+  expect(result.snapshot.includedMessageIds).toEqual(baseline.snapshot.includedMessageIds);
+  const content = result.messages.map(message => message.content).join("\n");
+  expect(content).toContain('"omittedCompleted":2');
+  expect(content).toContain('"id":"draft-shipping"');
+  expect(content).toContain('"id":"shipping-file"');
+  expect(content).not.toContain("先用 get_workflow 取 workflow.revision");
+  const authorized = await prepareWorkbenchContext({ ...request, toolIds: ["get_workflow", "run_workflow"] }, budget, summarize, signal);
+  const fileIndex = authorized.messages.find(message => String(message.content).startsWith("消息附件索引"));
+  expect(fileIndex?.content).toContain("直接传 inputFiles（fileId、inputKey），服务端原样读取全文");
+  const tighter = await prepareWorkbenchContext(request, { ...limited, contextWindow: limited.contextWindow - 300 }, summarize, signal);
+  expect(tighter.snapshot.includedMessageIds).toEqual(baseline.snapshot.includedMessageIds);
+  expect(tighter.snapshot.toolReserveTokens).toBeLessThan(result.snapshot.toolReserveTokens);
+  expect(tighter.snapshot.estimatedInputTokens).toBeLessThanOrEqual(tighter.snapshot.inputBudgetTokens);
+  expect(summarize).not.toHaveBeenCalled();
+});

@@ -8,7 +8,7 @@ export const defaultWorkspaceSidebarWidth = 336;
 const keyboardStep = 16;
 
 /** 桌面侧栏的分隔线支持拖动与键盘调宽，单击仍可收起。 */
-export function WorkspaceSidebarResize() {
+export function WorkspaceSidebarResize({ label = "调整侧栏宽度" }: { label?: string }) {
   const { isMobile, open, toggleSidebar } = useAnimatedSidebar();
   const drag = useRef<{ pointer: number; startX: number; startWidth: number; moved: boolean } | null>(null);
   const ignoreClick = useRef(false);
@@ -31,7 +31,7 @@ export function WorkspaceSidebarResize() {
       ref={syncValue}
       className="workspace-sidebar-resize hidden md:block"
       role="separator"
-      aria-label="调整侧栏宽度"
+      aria-label={label}
       aria-orientation="vertical"
       aria-valuemin={minimumWidth}
       aria-valuemax={maximumWidth}

@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/motion/checkbox
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { useId } from "react";
 import { EASE_OUT, SPRING_PRESS } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";
@@ -62,7 +62,7 @@ export function Checkbox({
   const t = useMessages("checkbox", checkboxMessages, labels);
   const autoId = useId();
   const id = idProp ?? autoId;
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   const showMark = checked || indeterminate;
   const path = indeterminate ? INDETERMINATE_PATH : CHECK_PATH;
   const descriptionId = description ? `${id}-description` : undefined;

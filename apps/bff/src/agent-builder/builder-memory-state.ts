@@ -18,8 +18,9 @@ export function validateBuilderMemoryResult(session: AgentBuilderSession, result
   if (memory) {
     if (index < oldIndex || index < 0 || index % 2 !== 1 || session.messages[index]?.role !== "assistant" || memory.basedOnSessionRevision > session.revision) throw new Error("设计记忆不能覆盖未完成回合或回退历史。");
     const changed = JSON.stringify(memory) !== JSON.stringify(session.memory);
-    if (changed && (index <= oldIndex || memory.basedOnSessionRevision !== session.revision || memory.revision !== (session.memory?.revision ?? 0) + snapshot.summaryCalls || snapshot.summaryCalls < 1)) throw new Error("设计记忆来源或版本无效。");
-    if (!changed && snapshot.summaryCalls !== 0) throw new Error("设计记忆归纳记录无效。");
+    const revisionDelta = memory.revision - (session.memory?.revision ?? 0);
+    if (changed && (index <= oldIndex || memory.basedOnSessionRevision !== session.revision
+      || revisionDelta < 1 || revisionDelta > snapshot.summaryCalls || revisionDelta > (index - oldIndex) / 2)) throw new Error("设计记忆来源或版本无效。");
     for (const [key, role] of [["confirmedConstraints", "user"], ["openQuestions", "assistant"]] as const) {
       for (const fact of memory[key]) {
         const sourceIndex = session.messages.findIndex(m => m.id === fact.sourceMessageId);
@@ -27,7 +28,7 @@ export function validateBuilderMemoryResult(session: AgentBuilderSession, result
         if (sourceIndex < 0 || sourceIndex > index || source?.role !== role || !source.content.includes(fact.text)) throw new Error("设计记忆要点缺少本会话原文依据。");
       }
     }
-  } else if (snapshot.summaryCalls !== 0) throw new Error("设计记忆归纳记录缺失。");
+  }
   const expectedIds = session.messages.slice(index + 1).map(m => m.id);
   if (snapshot.coveredThroughMessageId !== memory?.coveredThroughMessageId || JSON.stringify(snapshot.includedMessageIds) !== JSON.stringify(expectedIds) || expectedIds.length % 2 !== 0) throw new Error("上下文存在未归纳的历史缺口，方案未保存。");
   return { ...(memory ? { memory } : {}), contextSnapshot: snapshot };

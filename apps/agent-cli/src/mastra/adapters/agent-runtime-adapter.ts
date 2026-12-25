@@ -1,3 +1,4 @@
+import { workflowStepTracing } from "../workflows/step-tracing-context.js";
 import { randomUUID } from "node:crypto";
 import {
   RuntimePortError,
@@ -202,6 +203,13 @@ export class MastraAgentRuntimeAdapter implements AgentRuntimePort {
     const resolution = await this.resolver.resolve(command, identity);
     try {
       resolution.executionOptions.requestContext.set(ORBIT_PRODUCT_RUN_ID_KEY, runId);
+      const parent = workflowStepTracing.getStore();
+      resolution.executionOptions.tracingOptions = {
+        ...parent,
+        hideInput: true,
+        hideOutput: true,
+        metadata: { orbitRunId: runId, orbitAgentVersion: command.agentVersion },
+      };
       await this.runMappings.bind({
         domain: "agent",
         productRunId: runId,

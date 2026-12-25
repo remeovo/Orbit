@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/agents/message
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotionConfig } from "motion/react";
 import {
   type ComponentPropsWithRef,
   createContext,
@@ -93,7 +93,7 @@ export function Message({
   labels,
   ...props
 }: MessageProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const t = useMessages("message", messageMessages, labels);
 
   return (
@@ -263,7 +263,7 @@ export function MessageTyping({
   className,
   ...props
 }: MessageTypingProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const t = useMessages("message", messageMessages);
 
   return (

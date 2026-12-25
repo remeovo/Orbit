@@ -192,6 +192,18 @@ describe("mastra/adapters/workflow-event-mapper", () => {
     ]);
   });
 
+  it("发布同状态节点在最终快照获得的失败原因", () => {
+    const mapper = new MastraWorkflowEventMapper({ nativeRunId: "native-run" });
+    const node = { nodeId: "template", status: "failed", attempt: 1 } as const;
+    const error = { code: "WORKFLOW_NODE_FAILED", message: "复核条款失败。" };
+    const previous: WorkflowRunSnapshot = { ...initial, status: "running", nodeRuns: { template: node } };
+    const next: WorkflowRunSnapshot = { ...previous, status: "failed", error, nodeRuns: { template: { ...node, error } } };
+    expect(mapper.mapSnapshotDelta(previous, next)).toEqual([
+      { type: "node.status", nodeId: "template", status: "failed", attempt: 1, error },
+      { type: "run.status", status: "failed", error },
+    ]);
+  });
+
   it("拒绝其他 Mastra run 的原生 chunk", () => {
     const mapper = new MastraWorkflowEventMapper({ nativeRunId: "native-run" });
 
