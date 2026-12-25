@@ -26,3 +26,19 @@ it("Workflow 草稿微调只接受非空的白名单字段和单个节点 ID", (
     expect(() => update(patch)).toThrow();
   }
 });
+
+it("流程启动只接受显式输入或原运行 ID 中的一项", () => {
+  const run = (input: Record<string, unknown>) => parseWorkbenchToolCall({
+    operationId: "run", tool: "run_workflow", arguments: { workflowId: "flow", revision: 2, ...input },
+  });
+  expect(run({ inputs: {} }).arguments).toMatchObject({ inputs: {} });
+  expect(run({ sourceRunId: "original" }).arguments).toMatchObject({ sourceRunId: "original" });
+  const replay = (extra = {}) => parseWorkbenchToolCall({ operationId: "replay", tool: "run_workflow", arguments: { sourceRunId: "original", ...extra } });
+  expect(replay().arguments).toEqual({ sourceRunId: "original" });
+  for (const extra of [{ revision: 2 }, { workflowId: "flow" }, { inputs: {} }, { inputFiles: [{ fileId: "doc", inputKey: "text" }] }]) {
+    expect(() => replay(extra)).toThrow();
+  }
+  for (const input of [{}, { inputs: {}, sourceRunId: "original" }, { sourceRunId: " " }, { sourceRunId: "a".repeat(201) }]) {
+    expect(() => run(input)).toThrow();
+  }
+});

@@ -83,10 +83,10 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
     if (!fileRun) return wb.send(message);
     if (fileHint || !space.version) return false;
     let sessionId = wb.id;
-    const accepted = await wb.send(message, { versionId: space.version.versionId, inputIds: space.selection.inputIds }, id => {
+    const accepted = await wb.send(message, { spaceRun: { versionId: space.version.versionId, inputIds: space.selection.inputIds }, onCreated: id => {
       sessionId = id;
       space.carrySelection(id);
-    });
+    } });
     if (accepted) {
       space.clearFiles(sessionId);
       setSpaceTabs(previous => ({ ...previous, [`${workspaceId ?? ""}:${sessionId ?? "draft"}`]: "runs" }));
@@ -192,7 +192,11 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
     {!spaceName ? workflowPanel : null}
 
     </div>
-    {runId && wb.session?.resources.some(resource => resource.type === "run" && resource.id === runId) ? <WorkbenchRunDrawer key={runId} runId={runId} active={active} onClose={() => setRunId(undefined)} /> : null}
+    {runId && wb.session?.resources.some(resource => resource.type === "run" && resource.id === runId) ? <WorkbenchRunDrawer key={runId} runId={runId} active={active} onClose={() => setRunId(undefined)}
+      replayDisabled={Boolean(wb.busy || wb.posting || dirty)}
+      onReplay={wb.session.operations.some(operation => operation.tool === "run_workflow" && operation.resources.some(resource => resource.type === "run" && resource.id === runId))
+        ? () => { void wb.send(`按原输入复跑运行 ${runId}`, { replayWorkflowRun: runId }).then(accepted => { if (accepted) setRunId(current => current === runId ? undefined : current); }); }
+        : undefined} /> : null}
     {task?.designSessionId && task.kind === "agent-design" ? <WorkbenchDesignDrawer key={task.designSessionId} designSessionId={task.designSessionId} active={active} busy={Boolean(wb.busy)} sequence={wb.session?.lastSequence ?? 0} onDirtyChange={setDirty}
       onClose={() => { setTaskId(undefined); setDirty(false); }} onSaveToAgent={() => wb.send(`请先读取本会话配置任务 ${task.id} 的最新方案，再按其 revision 保存到 Agent 卡片，保留全部偏好与技能，不重新创建另一份方案。`)} onOpenAgent={id => { setTaskId(undefined); onAgent(id); }} /> : null}
   </>;

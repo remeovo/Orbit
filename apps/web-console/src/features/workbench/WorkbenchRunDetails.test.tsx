@@ -80,9 +80,9 @@ const snapshot: WorkflowRunSnapshot = {
   id: "run-a", workflowId: "flow-a", mode: "draft", status: "running", createdAt: 1, inputs: {}, nodeRuns: {},
 };
 
-function render(run: WorkflowRunSnapshot, error = "") {
+function render(run: WorkflowRunSnapshot, error = "", onReplay?: () => void) {
   vi.mocked(useWorkbenchRun).mockReturnValue({ run, error, refresh: vi.fn(), applySnapshot: vi.fn() });
-  return renderToStaticMarkup(<WorkbenchRunDetails runId={run.id} active />);
+  return renderToStaticMarkup(<WorkbenchRunDetails runId={run.id} active onReplay={onReplay} />);
 }
 
 describe("工作台运行控制", () => {
@@ -95,6 +95,16 @@ describe("工作台运行控制", () => {
       },
     } });
     for (const text of ["同意并继续", "拒绝并继续", "取消本次运行", "ORBIT-57", "核验意见"]) expect(html).toContain(text);
+  });
+
+  it("只在提供复跑操作的终态草稿显示按原输入复跑按钮", () => {
+    const finished = { ...snapshot, status: "succeeded" as const };
+    const onReplay = vi.fn();
+    expect(render(finished, "", onReplay)).toContain("按原输入复跑");
+    expect(render(finished, "读取失败", onReplay)).toMatch(/<button[^>]*disabled=""[^>]*>按原输入复跑/);
+    expect(render(finished)).not.toContain("按原输入复跑");
+    expect(render(snapshot, "", onReplay)).not.toContain("按原输入复跑");
+    expect(render({ ...finished, mode: "production" }, "", onReplay)).not.toContain("按原输入复跑");
   });
 
   it("只允许对活动运行取消，状态读取失败时停用操作", () => {

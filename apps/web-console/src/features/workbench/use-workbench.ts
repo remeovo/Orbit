@@ -117,8 +117,11 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>, wor
       return created.id;
     } finally { locked.current = false; if (mounted.current) setPosting(false); }
   }
-  async function send(message = draft, spaceRun?: AgentSpaceRunSelection, onCreated?: (sessionId: string) => void) {
-    const withDraft = message === draft;
+  async function send(message = draft, { spaceRun, onCreated, replayWorkflowRun }: {
+    spaceRun?: AgentSpaceRunSelection; onCreated?: (sessionId: string) => void; replayWorkflowRun?: string;
+  } = {}) {
+    const manual = replayWorkflowRun !== undefined;
+    const withDraft = !manual && message === draft;
     const sentFiles = withDraft && !spaceRun ? draftFiles : [];
     if ((!message.trim() && (spaceRun || !sentFiles.length)) || designDirty || busy || locked.current || (id && state.session?.id !== id) || state.loading || state.session?.lifecycle !== undefined && state.session.lifecycle !== "active") return false;
     const selected = modelId;
@@ -153,9 +156,10 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>, wor
       const previousRequest = retryable.current;
       const reuse = previousRequest?.sessionId === target.id && previousRequest.input.message === prompt && previousRequest.input.revision === target.revision
         && JSON.stringify(previousRequest.input.spaceRun) === JSON.stringify(spaceRun)
+        && previousRequest.input.replayWorkflowRun === replayWorkflowRun
         && JSON.stringify(previousRequest.input.fileIds ?? []) === JSON.stringify(fileIds);
-      const input = reuse ? previousRequest.input : { turnId: crypto.randomUUID(), revision: target.revision, message: prompt, ...(spaceRun ? { spaceRun } : {}), ...(fileIds.length ? { fileIds } : {}) };
-      const request = { sessionId: target.id, input, draftText, sentFiles }; pending.current = request;
+      const input = reuse ? previousRequest.input : { turnId: crypto.randomUUID(), revision: target.revision, message: prompt, ...(spaceRun ? { spaceRun } : {}), ...(replayWorkflowRun ? { replayWorkflowRun } : {}), ...(fileIds.length ? { fileIds } : {}) };
+      const request = { sessionId: target.id, input, draftText: manual ? "" : draftText, sentFiles }; pending.current = request;
       await api.send(target.id, input);
       if (!mounted.current || epoch !== generation.current) return false;
       pending.current = undefined; retryable.current = undefined;

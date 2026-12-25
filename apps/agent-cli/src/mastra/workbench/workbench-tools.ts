@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createTool } from "@mastra/core/tools";
 import { toStandardSchema, type PublicSchema } from "@mastra/core/schema";
-import { WORKBENCH_TOOLS, WORKBENCH_RUN_LIMITS, parseWorkbenchToolCall, type WorkbenchOperation, type WorkbenchRuntimeInput, type WorkbenchToolId } from "@orbit/runtime-contracts";
+import { WORKBENCH_TOOLS, WORKBENCH_WORKFLOW_REPLAY_SCHEMA, WORKBENCH_RUN_LIMITS, parseWorkbenchToolCall, type WorkbenchOperation, type WorkbenchRuntimeInput, type WorkbenchToolId } from "@orbit/runtime-contracts";
 import { resolveAgentServiceToken, resolveServiceEndpoint } from "@orbit/service-auth";
 import { workbenchToolOutput } from "./workbench-tool-output.js";
 import { WorkbenchRuntimeError } from "./workbench-runtime-error.js";
@@ -56,13 +56,29 @@ export function createWorkbenchToolClient(input: WorkbenchRuntimeInput, signal: 
   };
 }
 
-/** 设计入口由原生子 Agent 调用，其余产品操作使用普通工具。 */
-export function createWorkbenchTools(toolIds: readonly WorkbenchToolId[], invoke: ReturnType<typeof createWorkbenchToolClient>) {
-  return Object.fromEntries(toolIds.filter(name => name !== "design_agent" && name !== "design_workflow").map(name => {
-    const definition = WORKBENCH_TOOLS[name];
+/** 为模型区分新输入与原输入复跑，两种入口仍使用相同产品操作和授权。 */
+export function createWorkbenchTools(input: Pick<WorkbenchRuntimeInput, "toolIds">, invoke: ReturnType<typeof createWorkbenchToolClient>) {
+  const workflowSchema = WORKBENCH_TOOLS.run_workflow.schema;
+  const { sourceRunId: _sourceRunId, ...newInputs } = workflowSchema.properties!;
+  return Object.fromEntries(input.toolIds.filter(name => name !== "design_agent" && name !== "design_workflow").map(name => {
+    const { description, schema } = WORKBENCH_TOOLS[name];
     return [name, createTool({
-      id: name, description: definition.description, inputSchema: toStandardSchema<Record<string, unknown>>(definition.schema as PublicSchema<Record<string, unknown>>),
+      id: name, description, inputSchema: toStandardSchema<Record<string, unknown>>((name === "run_workflow" ? { ...workflowSchema, properties: newInputs } : schema) as PublicSchema<Record<string, unknown>>),
       execute: (args, context) => invoke(name, args, context.agent?.toolCallId),
     })];
   }));
+}
+
+/** 复跑只允许已选中的来源，同一回合重复调用共享产品操作及回执。 */
+export function createWorkbenchReplayTool(sourceRunId: string, invoke: ReturnType<typeof createWorkbenchToolClient>) {
+  let receipt: ReturnType<typeof invoke> | undefined;
+  return createTool({
+    id: "rerun_workflow",
+    description: "复用这次运行保存的完整输入，在最新 Workflow 草稿上创建独立运行。仅在当前用户明确要求执行时调用。",
+    inputSchema: toStandardSchema<Record<string, unknown>>(WORKBENCH_WORKFLOW_REPLAY_SCHEMA as PublicSchema<Record<string, unknown>>),
+    execute: args => {
+      if (args.sourceRunId !== sourceRunId) throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", "复跑工具指定的来源与本轮原运行不一致。");
+      return receipt ??= invoke("run_workflow", { sourceRunId }, "workflow-replay");
+    },
+  });
 }

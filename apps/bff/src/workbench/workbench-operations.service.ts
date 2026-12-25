@@ -50,6 +50,11 @@ export class WorkbenchOperations implements OnModuleInit {
     const operationId = `space-${createHash("sha256").update(scope.turnId).digest("hex")}`;
     return this.execute(scope, { operationId, tool: "run_space_csv", arguments: {} }, true);
   }
+  /** 从右栏复跑已关联运行，沿用原输入校验和操作记录。 */
+  replaySelectedWorkflowRun(scope: WorkbenchGrant, sourceRunId: string) {
+    const operationId = `replay-${createHash("sha256").update(scope.turnId).digest("hex")}`;
+    return this.execute(scope, { operationId, tool: "run_workflow", arguments: { sourceRunId } });
+  }
   private async execute(scope: WorkbenchGrant, value: unknown, allowSpaceRun = false) {
     let call;
     try { call = parseWorkbenchToolCall(value); } catch { throw new WorkbenchError("WORKBENCH_INPUT_INVALID", "产品调用不在允许目录或参数无效。"); }

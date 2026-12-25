@@ -13,12 +13,13 @@ import { BuilderRun } from "../builder/builder-run.js";
 import { builderTokens } from "../builder/builder-context.js";
 import { BuilderTextRedactor } from "../builder/builder-text-redactor.js";
 import { redactMastraBoundaryValue } from "../adapters/redaction.js";
-import { createWorkbenchToolClient, createWorkbenchTools } from "./workbench-tools.js";
+import { createWorkbenchReplayTool, createWorkbenchToolClient, createWorkbenchTools } from "./workbench-tools.js";
 import { prepareWorkbenchContext } from "./workbench-context.js";
 import { summarizeBuilderHistory } from "../builder/builder-summary.js";
 import { createWorkbenchDesignDelegation } from "./workbench-design-delegation.js";
 import { WorkbenchRuntimeError } from "./workbench-runtime-error.js";
 import { loadWorkbenchImages } from "./workbench-images.js";
+import { workbenchReplayInstructions, workbenchReplayRequest } from "./workbench-replay.js";
 import { fitWorkbenchStep } from "./workbench-step-context.js";
 
 /** Mastra 主助手适配：仅装配身份、有限上下文和产品工具，不包含产品业务写入。 */
@@ -44,7 +45,9 @@ export class MastraWorkbenchAdapter {
       if (modelKey) secrets.push(modelKey);
       let delegated = { calls: 0, reservedTokens: 0, toolCalls: 0 };
       let rejectedTool = false;
-      let launchedRun = false;
+      let launchReply: string | undefined;
+      const replay = workbenchReplayRequest(input);
+      const sourceRunId = replay && "sourceRunId" in replay ? replay.sourceRunId : undefined;
       let workflowActionError: WorkbenchRuntimeError | undefined;
       const failedReads = new Map<string, string>();
       const execute = createWorkbenchToolClient(input, signal, { ...this.options, onDelegation: usage => { delegated = { calls: Math.max(delegated.calls, usage.calls), reservedTokens: Math.max(delegated.reservedTokens, usage.reservedTokens), toolCalls: Math.max(delegated.toolCalls, usage.toolCalls) }; } });
@@ -63,15 +66,22 @@ export class MastraWorkbenchAdapter {
           workflowActionError = new WorkbenchRuntimeError(receipt.error.code, message);
         }
         if ((tool === "test_agent" || tool === "run_workflow") && receipt.status === "succeeded"
-          && typeof receipt.result?.runId === "string" && receipt.resources.some(resource => resource?.type === "run" && resource.id === receipt.result?.runId)) {
-          launchedRun = true;
+          && typeof receipt.result?.runId === "string" && receipt.result.runId
+          && (!sourceRunId || receipt.result.sourceRunId === sourceRunId && receipt.result.runId !== sourceRunId)
+          && receipt.resources.some(resource => resource?.type === "run" && resource.id === receipt.result?.runId)) {
+          launchReply = sourceRunId
+            ? "已按原输入发起新的运行。你可以打开「查看结果」跟踪进度。"
+            : "已启动运行。你可以打开「查看结果」跟踪进度。";
         }
         return receipt;
       };
-      const tools = createWorkbenchTools(input.toolIds, invoke);
+      const tools = {
+        ...(replay ? {} : createWorkbenchTools(input, invoke)),
+        ...(sourceRunId ? { rerun_workflow: createWorkbenchReplayTool(sourceRunId, invoke) } : {}),
+      };
       let delegationError: string | undefined;
       const rejectedNames = new Set<string>();
-      const designDelegation = createWorkbenchDesignDelegation(input.toolIds, invoke, signal, (tool, message) => {
+      const designDelegation = createWorkbenchDesignDelegation(replay ? [] : input.toolIds, invoke, signal, (tool, message) => {
         delegationError ??= message;
         rejectedTool = true;
         rejectedNames.add(tool);
@@ -111,7 +121,14 @@ export class MastraWorkbenchAdapter {
           if (next.messages !== messages) return { messages: next.messages };
         } catch (error) { budgetError = error instanceof Error ? error : new Error("预算无效"); abort(budgetError.message); }
       } } satisfies Processor);
-      const context = await prepareWorkbenchContext(input, { contextWindow, outputReserveTokens: outputTokens, toolTokens: toolCost + imageTokens, imageCount: images.length }, (previous, messages, signal, summaryOptions) => summarizeBuilderHistory({ resolver, modelId: input.modelId, sessionId: input.sessionId, previous, messages, signal, ...summaryOptions, compactWorkbench: true, secrets, processors: [guard("summary")], onUsage: usage => run.complete("summary", usage) }), signal);
+      const context = await prepareWorkbenchContext(input, { contextWindow, outputReserveTokens: outputTokens, toolTokens: toolCost + imageTokens, imageCount: images.length }, (previous, messages, signal, summaryOptions) => summarizeBuilderHistory({ resolver, modelId: input.modelId, sessionId: input.sessionId, previous, messages, signal, ...summaryOptions, compactWorkbench: true, secrets, processors: [guard("summary")], onUsage: usage => run.complete("summary", usage) }), signal, sourceRunId ? workbenchReplayInstructions(sourceRunId) : undefined);
+      if (replay && "reply" in replay) {
+        signal.throwIfAborted();
+        const progress = run.snapshot();
+        emit({ type: "progress", progress });
+        emit({ type: "text", delta: replay.reply });
+        return { text: replay.reply, progress, memory: context.memory, contextSnapshot: context.snapshot };
+      }
       const command: AgentExecutionContext = { agentId: `orbit-workbench-${input.turnId}`, agentVersion: "1.0.0", modelId: input.modelId,
         sessionId: input.sessionId, resourceId: `workbench:${input.sessionId}`, threadId: `workbench:${input.sessionId}:${input.turnId}`,
         skillBindings: [], requestContext: { ownerId: "local-workbench" }, policy: { allowedToolIds: Object.keys(tools), allowedSkillIds: [] }, memory: false,
@@ -120,7 +137,7 @@ export class MastraWorkbenchAdapter {
       const resolution = await resolver.resolve(command, { mastraResourceId: command.resourceId, mastraThreadId: command.threadId });
       const started = Date.now(), redactor = new BuilderTextRedactor(secrets.filter(Boolean));
       // 按产品回执结束已启动的后台运行及需要用户处理的流程操作。
-      const output = await resolution.executor.stream(command.messages, { ...resolution.executionOptions, images, activeTools, delegation: designDelegation.delegation, maxSteps: limits.maxSteps, stopWhen: () => launchedRun || workflowActionError !== undefined || failedReads.size > 0, inputProcessors: [guard("generation")], modelSettings: { maxOutputTokens: outputTokens, maxRetries: 0 }, runId: randomUUID(), abortSignal: signal });
+      const output = await resolution.executor.stream(command.messages, { ...resolution.executionOptions, images, activeTools, delegation: designDelegation.delegation, maxSteps: replay ? 1 : limits.maxSteps, stopWhen: () => launchReply !== undefined || workflowActionError !== undefined || failedReads.size > 0, inputProcessors: [guard("generation")], modelSettings: { maxOutputTokens: outputTokens, maxRetries: 0 }, runId: randomUUID(), abortSignal: signal });
       const completion = Promise.allSettled([output.text, output.finishReason, output.totalUsage]);
       let chars = 0;
       for await (const chunk of output.fullStream) {
@@ -141,7 +158,8 @@ export class MastraWorkbenchAdapter {
         if (chunk.type === "text-delta" && typeof chunk.payload?.text === "string") {
           chars += chunk.payload.text.length;
           if (chars > limits.maxOutputChars) throw new WorkbenchRuntimeError("WORKBENCH_OUTPUT_LIMIT", "主助手回复超过长度限制。");
-          const delta = redactor.push(chunk.payload.text); if (delta) emit({ type: "text", delta });
+          // 复跑只展示经过核对的回执，避免模型先声明运行已启动。
+          if (!replay) { const delta = redactor.push(chunk.payload.text); if (delta) emit({ type: "text", delta }); }
         }
       }
       const [text, finish, usage] = await completion;
@@ -149,13 +167,17 @@ export class MastraWorkbenchAdapter {
       if (workflowActionError) throw workflowActionError;
       if (budgetError) throw budgetError;
       if (rejectedTool) throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", `本轮包含未完成的工具调用${delegationError ? `（${delegationError}）` : ""}${rejectedNames.size ? `：${[...rejectedNames].join("、")}` : ""}，请核对操作记录。`);
-      const receipt = [launchedRun ? "已启动运行。你可以打开「查看结果」跟踪进度。" : "",
+      const receipt = [launchReply ?? "",
         ...[...failedReads].map(([tool, message]) => `查询 ${tool} 未完成${message}`)].filter(Boolean).join("\n\n");
-      if (!receipt && (text.status !== "fulfilled" || finish.status !== "fulfilled" || output.error || output.tripwire || !text.value.trim() || ["error", "length", "tool-calls"].includes(finish.value ?? ""))) throw new WorkbenchRuntimeError("WORKBENCH_MODEL_FAILED", "主助手未完整完成本轮，请查询已产生的操作和资源。");
+      if (!receipt && (text.status !== "fulfilled" || finish.status !== "fulfilled" || output.error || output.tripwire
+        || ["error", "length"].includes(finish.value ?? "") || !replay && (!text.value.trim() || finish.value === "tool-calls"))) {
+        throw new WorkbenchRuntimeError("WORKBENCH_MODEL_FAILED", "主助手未完整完成本轮，请查询已产生的操作和资源。");
+      }
       if (usage.status === "fulfilled") await resolution.finalizeUsage(usage.value, Date.now() - started);
       const tail = redactor.push("", true); if (tail) emit({ type: "text", delta: tail });
-      const finalText = String(redactMastraBoundaryValue(receipt || (text.status === "fulfilled" ? text.value : ""), secrets));
-      if (receipt) emit({ type: "text", delta: finalText });
+      const reply = receipt || (replay ? "本轮未收到 Workflow 复跑的启动回执。请在右栏核对操作记录。" : text.status === "fulfilled" ? text.value : "");
+      const finalText = String(redactMastraBoundaryValue(reply, secrets));
+      if (receipt || replay) emit({ type: "text", delta: finalText });
       return { text: finalText, progress: run.snapshot(), memory: context.memory, contextSnapshot: context.snapshot };
     } catch (error) {
       if (timeout.signal.aborted) throw new WorkbenchRuntimeError("WORKBENCH_TIMEOUT", "本轮主助手执行超时，已产生资源保留。");

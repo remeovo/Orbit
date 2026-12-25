@@ -23,7 +23,7 @@ export type SpaceWorkflowRunReference = SpaceWorkflowBinding & { runId: string }
 /** 主回合保留原请求和真实终态，失败记录也可回放；模型预算复用现有共享统计。 */
 export type WorkbenchTurn = {
   id: string; sessionId: string; ordinal: number; baseRevision: number; requestFingerprint: string;
-  message: string; files?: WorkbenchFile[]; spaceRun?: AgentSpaceRunSelection; workflowRun?: SpaceWorkflowRunReference; modelId: string; status: "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+  message: string; files?: WorkbenchFile[]; spaceRun?: AgentSpaceRunSelection; workflowRun?: SpaceWorkflowRunReference; replayWorkflowRun?: string; modelId: string; status: "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
   contextSnapshot?: BuilderContextSnapshot;
   startedAt: number; finishedAt?: number; reply?: string; partialReply?: string; error?: { code: string; message: string }; progress?: BuilderRunProgress;
 };
@@ -68,7 +68,7 @@ export type PersonalWorkbenchTextInput = {
   messages: { role: "user" | "assistant"; content: string }[];
 };
 
-export type WorkbenchMessageInput = { turnId: string; revision: number; message: string; spaceRun?: AgentSpaceRunSelection; workflowRun?: SpaceWorkflowRunSelection; fileIds?: string[] };
+export type WorkbenchMessageInput = { turnId: string; revision: number; message: string; spaceRun?: AgentSpaceRunSelection; workflowRun?: SpaceWorkflowRunSelection; replayWorkflowRun?: string; fileIds?: string[] };
 /** 创建主会话不调用模型，模型是否可运行仍由 Runtime 执行前检查。 */
 export type WorkbenchCreateInput = { modelId: string; title: string; workspaceId?: string | null };
 /** 移动会话时检查当前修订，传 null 移回最近。 */

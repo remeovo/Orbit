@@ -11,7 +11,7 @@ import { useWorkbenchRun, workbenchRunStatuses as statuses } from "./use-workben
 import "./workbench-run.css";
 
 /** 展示运行的固定定义，并在侧栏和抽屉里处理本次运行的审批或取消。 */
-export function WorkbenchRunDetails({ runId, active }: { runId: string; active: boolean }) {
+export function WorkbenchRunDetails({ runId, active, onReplay, replayDisabled }: { runId: string; active: boolean; onReplay?: () => void; replayDisabled?: boolean }) {
   const { run, error, refresh, applySnapshot } = useWorkbenchRun(runId, active);
   const submitting = useRef(false);
   const [request, setRequest] = useState<"approval" | "cancel">();
@@ -62,6 +62,8 @@ export function WorkbenchRunDetails({ runId, active }: { runId: string; active: 
         <p role="status" className="font-medium">{detail}{run && definition ? <span className="ml-2 text-xs font-normal text-muted-foreground">{run.mode === "production" ? "版本" : "修订"} {definition.revision}</span> : null}</p>
         {canCancel ? <Button variant="outline" size="sm" disabled={Boolean(error || request)}
           onClick={() => void control("cancel", () => cancelWorkflowRun(runId))}>{request === "cancel" ? "正在取消…" : "取消本次运行"}</Button> : null}
+        {active && onReplay && run?.mode === "draft" && isTerminalWorkflowRunStatus(run.status) ? <Button variant="outline" size="sm"
+          disabled={Boolean(error || request || replayDisabled)} onClick={onReplay}>按原输入复跑</Button> : null}
       </div>
       <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <p className="min-w-0">运行 ID <code className="ml-1 font-mono [overflow-wrap:anywhere]">{runId}</code></p>

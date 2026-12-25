@@ -7,6 +7,15 @@ it("主会话显式输入拒绝越权字段、空模型和浏览器伪造执行�
   expect(parseWorkbenchMessage({ turnId: "turn-1", revision: 0, message: "  创建译者  " })).toEqual({ turnId: "turn-1", revision: 0, message: "创建译者" });
   for (const value of [{ turnId: "t", revision: -1, message: "x" }, { turnId: "t", revision: 0, message: "" }, { turnId: "t", revision: 0, message: "x", status: "succeeded" }, { turnId: "../other", revision: 0, message: "x" }]) expect(() => parseWorkbenchMessage(value)).toThrow();
 });
+it("右栏复跑只接受原运行标识，不允许同时选附件、空间任务或生成草稿", () => {
+  const request = { turnId: "turn", revision: 1, message: "按原输入复跑", replayWorkflowRun: "past-run" };
+  expect(parseWorkbenchMessage(request)).toEqual(request);
+  for (const input of [{ replayWorkflowRun: "../past-run" }, { replayWorkflowRun: { id: "past-run" } },
+    { fileIds: ["new-file"] }, { workflowRun: { versionId: "published" } },
+    { spaceRun: { versionId: "published", inputIds: ["csv"] } }, { saveWorkflowDraft: { taskId: "task", revision: 2 } }]) {
+    expect(() => parseWorkbenchMessage({ ...request, ...input })).toThrow();
+  }
+});
 it("空间 Workflow 只接受固定版本和有限的显式参数", () => {
   const request = { turnId: "turn", revision: 1, message: "私有备注" };
   const workflowRun = { versionId: "published", inputs: { period: "2026-12" } };

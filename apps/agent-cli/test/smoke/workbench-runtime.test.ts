@@ -387,3 +387,40 @@ it.each([
     expect(provider.requests).toHaveLength(1);
   } finally { await mastra.shutdown(); await provider.close(); }
 });
+
+it.each([
+  { scenario: "原对话", message: "刚拒绝的那次出货复核，用它当时保存的完整输入，按这个 Workflow 的最新草稿再跑一次。我这次没有上传新文件，走到人工审批就等我。", launch: true },
+  { scenario: "先启动再等待审批", message: "请按原输入复跑，如果走到人工审批就等我。", launch: true },
+  { scenario: "显式指定运行", message: "请按原输入复跑运行 run-source。", multiple: true, launch: true },
+  { scenario: "模型只回复成功", message: "请按原输入复跑。", textOnly: true },
+  { scenario: "启动回执指向原运行", message: "请按原输入复跑。", invalidReceipt: true },
+  { scenario: "多个候选", message: "请按原输入复跑。", multiple: true },
+  { scenario: "否定请求", message: "先不要按原输入复跑，等我确认。" },
+  { scenario: "询问能力", message: "能不能按原输入复跑？我先了解一下。" },
+  { scenario: "同轮夹带修改", message: "请按原输入复跑，顺便修改草稿。" },
+  { scenario: "条件请求", message: "如果我明天确认，再按原输入复跑。" },
+])("主对话复跑以产品回执为准（$scenario）", async ({ message, launch, textOnly, multiple, invalidReceipt }) => {
+  const provider = await startModelProvider({ tool: { name: "rerun_workflow", input: { sourceRunId: "run-source" } }, textOnly, text: () => "已成功复跑。" });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }), logger: new ConsoleLogger({ name: "workbench", level: LogLevel.ERROR }) });
+  const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+    const { operationId, tool } = JSON.parse(String(init?.body));
+    const runId = invalidReceipt ? "run-source" : "run-replay";
+    return Response.json({ ok: true, data: { id: operationId, tool, sessionId: "s", turnId: "t", status: "succeeded",
+      resources: [{ type: "run", id: runId }], result: { runId, sourceRunId: "run-source" } } });
+  });
+  const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["run_workflow", "design_workflow", "get_run"],
+    message, sessionRevision: 1, history: [], tasks: [], operations: [], resources: [{ type: "run", id: "run-source" }, ...(multiple ? [{ type: "run" as const, id: "run-other" }] : [])] };
+  try {
+    const events: WorkbenchRuntimeEvent[] = [];
+    const result = await new MastraWorkbenchAdapter({ mastra, catalog, fetchImpl, env: {} }).turn(input, event => events.push(event), new AbortController().signal);
+    if (launch || invalidReceipt) {
+      expect(fetchImpl).toHaveBeenCalledOnce();
+      expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toMatchObject({ tool: "run_workflow", arguments: { sourceRunId: "run-source" } });
+      expect(provider.requests[0]!.body.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(["rerun_workflow"]);
+    } else expect(fetchImpl).not.toHaveBeenCalled();
+    expect(result.text).toContain(launch ? "已按原输入发起新的运行" : "未");
+    expect(events.filter(event => event.type === "text").map(event => event.delta).join("")).toBe(result.text);
+    expect(result.text).not.toContain("已成功复跑");
+  } finally { await mastra.shutdown(); await provider.close(); }
+});

@@ -57,6 +57,15 @@ export class WorkbenchExecution implements OnModuleDestroy {
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, WORKBENCH_RUN_LIMITS.timeoutMs + 5000);
     try {
       const view = this.state.get(id), turn = view.turns.find(item => item.id === turnId)!;
+      if (turn.replayWorkflowRun) {
+        const operation = await this.operations.replaySelectedWorkflowRun(grant, turn.replayWorkflowRun);
+        controller.signal.throwIfAborted();
+        if (operation.status !== "succeeded" || !operation.resources.some(resource => resource.type === "run")) {
+          throw new WorkbenchError(operation.error?.code ?? "WORKBENCH_TOOL_FAILED", operation.error?.message ?? "未能复跑 Workflow。", 409);
+        }
+        this.state.complete(id, turnId, { reply: "已按原输入发起新的运行。你可以打开「查看结果」跟踪进度。" });
+        return;
+      }
       if (turn.spaceRun) {
         const operation = await this.operations.runSelectedSpace(grant);
         controller.signal.throwIfAborted();
@@ -83,7 +92,8 @@ export class WorkbenchExecution implements OnModuleDestroy {
         if (event.type === "progress") { progress = validateBuilderProgress(event.progress, progress); this.state.progress(id, turnId, progress); this.grants.progress(token, progress); }
         if (event.type === "result") {
           const final = validateBuilderProgress(event.progress, progress);
-          if (!progress || JSON.stringify(final) !== JSON.stringify(progress) || final.generation.calls < 1 || final.generation.calls !== final.generation.completedCalls) throw new WorkbenchError("WORKBENCH_RESULT_INVALID", "主助手最终统计不完整。", 502);
+          // 澄清可以不调用模型，仍须提交匹配的进度和完整的统计。
+          if (!progress || JSON.stringify(final) !== JSON.stringify(progress) || final.generation.calls !== final.generation.completedCalls) throw new WorkbenchError("WORKBENCH_RESULT_INVALID", "主助手最终统计不完整。", 502);
           result = event;
         }
       }

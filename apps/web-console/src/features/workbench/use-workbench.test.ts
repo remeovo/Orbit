@@ -152,7 +152,7 @@ it("发起空间 CSV 时只提交空间选择，保留待发的消息附件", as
   render().setDraft("汇总本轮 CSV");
   const spaceRun = { versionId: "fixed", inputIds: ["space-csv"] };
   vi.mocked(api.send).mockResolvedValue({ turn: {} as never, replayed: false });
-  expect(await render().send(undefined, spaceRun)).toBe(true);
+  expect(await render().send(undefined, { spaceRun })).toBe(true);
   expect(api.send).toHaveBeenCalledWith("s", expect.objectContaining({ message: "汇总本轮 CSV", spaceRun }));
   expect(vi.mocked(api.send).mock.calls[0]?.[1].fileIds).toBeUndefined();
   expect(api.uploadFile).not.toHaveBeenCalled();

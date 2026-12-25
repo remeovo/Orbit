@@ -46,7 +46,7 @@ export class WorkbenchWorkflowTools {
       return { data: { attachmentId: id, workflowId: draft.id, name: draft.name.slice(0, 120), revision: draft.revision, ...validation },
         resources: [{ type: "workflow", id: draft.id, revision: draft.revision }] as WorkbenchResource[] };
     }
-    if ((call.tool === "save_workflow_design" && linked.length >= 100) || call.tool === "run_workflow" && linked.length + (linked.some(r => r.type === "workflow" && r.id === args.workflowId) ? 1 : 2) > 100) throw new WorkbenchError("WORKBENCH_LIMIT", "主会话产物引用已满，请开始新会话。", 429);
+    if (call.tool === "save_workflow_design" && linked.length >= 100) throw new WorkbenchError("WORKBENCH_LIMIT", "主会话产物引用已满，请开始新会话。", 429);
     if (call.tool === "list_workflows") {
       const query = String(args.search ?? "").toLowerCase(), rows = this.workflows.listDrafts().filter(draft => `${draft.name} ${draft.summary}`.toLowerCase().includes(query));
       return { data: { workflows: rows.slice(0, 20).map(({ id, revision, name, summary }) => ({ id, revision, name, summary })), total: rows.length }, resources: empty };
@@ -66,20 +66,45 @@ export class WorkbenchWorkflowTools {
       const saved = this.workflows.saveDraft(id, { expectedRevision: draft.revision, draft: { ...draft, name: name ?? draft.name, summary, nodes } });
       return { data: { workflow: { id, name: saved.name, summary: saved.summary, revision: saved.revision }, ...(node ? { node: { id: node.id, label: node.label.trim() } } : {}) }, resources: [{ type: "workflow", id, revision: saved.revision }] as WorkbenchResource[] };
     }
-    if (call.tool === "get_workflow" || call.tool === "run_workflow") {
+    if (call.tool === "get_workflow") {
       const draft = this.workflows.getDraft(String(args.workflowId));
-      if (call.tool === "get_workflow") return { data: { workflow: { id: draft.id, revision: draft.revision, name: draft.name, summary: draft.summary, nodes: draft.nodes.map(({ id, label, type }) => ({ id, label, type })), inputs: draft.nodes.flatMap(node => node.kind === "builtin" && node.type === "start" ? node.config.inputs : []), diagnostics: this.workflows.previewImport(draft).diagnostics } }, resources: empty };
-      if (draft.revision !== args.revision) throw new WorkbenchError("WORKBENCH_CONFLICT", "画布已修改，请重新读取最新修订后运行。", 409);
-      scope.controller.signal.throwIfAborted();
+      return { data: { workflow: { id: draft.id, revision: draft.revision, name: draft.name, summary: draft.summary, nodes: draft.nodes.map(({ id, label, type }) => ({ id, label, type })), inputs: draft.nodes.flatMap(node => node.kind === "builtin" && node.type === "start" ? node.config.inputs : []), diagnostics: this.workflows.previewImport(draft).diagnostics } }, resources: empty };
+    }
+    if (call.tool === "run_workflow") {
+      let draft = typeof args.workflowId === "string" ? this.workflows.getDraft(args.workflowId) : undefined;
+      if (draft && draft.revision !== args.revision) throw new WorkbenchError("WORKBENCH_CONFLICT", "画布已修改，请重新读取最新修订后运行。", 409);
+      const signal = scope.controller.signal;
+      const sourceRunId = typeof args.sourceRunId === "string" ? args.sourceRunId : undefined;
+      let inputs = args.inputs as Record<string, unknown>;
+      if (sourceRunId) {
+        if (!linked.some(resource => resource.type === "run" && resource.id === sourceRunId)) {
+          throw new WorkbenchError("WORKBENCH_FORBIDDEN", "原运行不属于当前主会话。", 403);
+        }
+        const source = await this.runs.get(sourceRunId, signal);
+        if (source.mode !== "draft" || draft && source.workflowId !== draft.id) {
+          throw new WorkbenchError("WORKBENCH_WORKFLOW_INPUT_INVALID", "原运行须为同一 Workflow 的完整草稿试跑。");
+        }
+        // 由原运行锁定 Workflow，启动仍校验本次读取的草稿修订。
+        draft ??= this.workflows.getDraft(source.workflowId);
+        inputs = source.inputs;
+      }
+      if (!draft) throw new WorkbenchError("WORKBENCH_INPUT_INVALID", "缺少试跑的 Workflow 草稿。");
+      const workflowId = draft.id;
+      const workflowLinked = linked.some(resource => resource.type === "workflow" && resource.id === workflowId);
+      if (linked.length + (workflowLinked ? 1 : 2) > 100) throw new WorkbenchError("WORKBENCH_LIMIT", "主会话产物引用已满，请开始新会话。", 429);
+      signal.throwIfAborted();
       let run;
-      try { run = await this.runs.start({ workflowId: draft.id, mode: "draft", draft, inputs: args.inputs as Record<string, unknown> }); }
+      try { run = await this.runs.start({ workflowId: draft.id, mode: "draft", expectedRevision: draft.revision, inputs }); }
       catch (error) {
+        if (error instanceof WorkflowRunControlError && error.code === "WORKFLOW_REVISION_CONFLICT") {
+          throw new WorkbenchError("WORKBENCH_CONFLICT", "画布已修改，请重新读取最新修订后运行。", 409);
+        }
         if (error instanceof WorkflowRunControlError && error.statusCode === 400 && error.code === "WORKFLOW_RUN_INPUT_INVALID") {
           throw new WorkbenchError("WORKBENCH_WORKFLOW_INPUT_INVALID", error.message.slice(0, 380));
         }
         throw error;
       }
-      return { data: { runId: run.id, status: run.status, workflowId: draft.id, revision: draft.revision }, resources: [{ type: "workflow", id: draft.id, revision: draft.revision }, { type: "run", id: run.id }] as WorkbenchResource[] };
+      return { data: { runId: run.id, status: run.status, workflowId: draft.id, revision: draft.revision, ...(sourceRunId ? { sourceRunId } : {}) }, resources: [{ type: "workflow", id: draft.id, revision: draft.revision }, { type: "run", id: run.id }] as WorkbenchResource[] };
     }
     if (call.tool === "cancel_run") {
       if (!this.state.get(sessionId).resources.some(resource => resource.type === "run" && resource.id === args.runId)) throw new WorkbenchError("WORKBENCH_FORBIDDEN", "运行不属于当前主会话。", 403);

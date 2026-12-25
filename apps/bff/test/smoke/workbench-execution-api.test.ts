@@ -18,6 +18,12 @@ it("主会话 HTTP 启动幂等、真实工具回调授权、刷新查询与停�
     const input: WorkbenchRuntimeInput = JSON.parse(String(init?.body)); grant = input.grant;
     expect(input.toolIds).toEqual(expect.arrayContaining(["create_agent", "design_agent", "run_workflow", "import_skill_attachment", "list_models"]));
     const activeMode = mode;
+    const contextSnapshot = { sessionRevision: input.sessionRevision, memoryRevision: 0, includedMessageIds: input.history.flatMap(pair => [`w${pair.ordinal}-user`, `w${pair.ordinal}-assistant`]), estimatedInputTokens: 2000, inputBudgetTokens: 7808, contextWindowTokens: 16000, outputReserveTokens: 4096, toolReserveTokens: 4096, estimator: "tokenx-1.3-margin-20pct", summaryCalls: 0 };
+    if (activeMode === "clarify") {
+      const noGeneration = { ...progress, generation: { calls: 0, completedCalls: 0, knownUsageCalls: 0 }, reservedTokens: 0 };
+      const events = [{ type: "progress", progress: noGeneration }, { type: "result", text: "请提供要复跑的原运行 ID。", progress: noGeneration, contextSnapshot }];
+      return new Response(events.map(event => JSON.stringify(event) + "\n").join(""));
+    }
     if (activeMode === "hold") {
       let ended = false;
       return new Response(new ReadableStream({ start(controller) { init?.signal?.addEventListener("abort", () => { aborts++; if (!ended) { ended = true; controller.close(); } }, { once: true }); }, cancel() { ended = true; } }));
@@ -28,7 +34,7 @@ it("主会话 HTTP 启动幂等、真实工具回调授权、刷新查询与停�
     }
     const invoke = () => fetch(`${base}/api/workbench/internal/tools`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: auth, "X-Orbit-Workbench-Grant": grant }, body: JSON.stringify(operation) }).then(response => response.json());
     const first = await invoke(), duplicate = await invoke(); expect(first).toEqual(duplicate); expect(first.data.status).toBe("succeeded");
-    const events = activeMode === "incomplete" ? [{ type: "text", delta: "半轮" }] : [{ type: "progress", progress }, { type: "result", text: "已创建草稿", progress, contextSnapshot: { sessionRevision: input.sessionRevision, memoryRevision: 0, includedMessageIds: input.history.flatMap(pair => [`w${pair.ordinal}-user`, `w${pair.ordinal}-assistant`]), estimatedInputTokens: 2000, inputBudgetTokens: 7808, contextWindowTokens: 16000, outputReserveTokens: 4096, toolReserveTokens: 4096, estimator: "tokenx-1.3-margin-20pct", summaryCalls: 0 } }];
+    const events = activeMode === "incomplete" ? [{ type: "text", delta: "半轮" }] : [{ type: "progress", progress }, { type: "result", text: "已创建草稿", progress, contextSnapshot }];
     return new Response(events.map(event => JSON.stringify(event) + "\n").join(""));
   };
   const server = await createBffHttpServer({ agentBaseUrl: "http://127.0.0.1:9999", agentServiceToken: token, fetchImpl, filePath: join(root, "state.json"), workflowDataRoot: join(root, "workflows"), skillDataRoot: join(root, "skills"), skillsRoot: join(root, "builtin"), registryServiceUrl: "", remoteRegistryUrl: join(root, "registry.json") });
@@ -71,6 +77,12 @@ it("主会话 HTTP 启动幂等、真实工具回调授权、刷新查询与停�
     expect((await api("/api/workbench/sessions")).data.items).toContainEqual(expect.objectContaining({ id: created.id, workspaceId: space.id }));
     expect((await api(path + "/workspace", { revision: stopped.revision, workspaceId: null }, "PATCH")).status).toBe(409);
     expect((await api(path + "/workspace", { revision: moved.revision, workspaceId: null }, "PATCH")).data.workspaceId).toBeNull();
+    mode = "clarify";
+    const latest = (await api(path)).data as WorkbenchSessionView;
+    await api(path + "/messages", { turnId: "clarification", revision: latest.revision, message: "请按原输入复跑。" });
+    const clarified = await done(created.id);
+    expect(clarified.turns.at(-1)).toMatchObject({ status: "succeeded", reply: "请提供要复跑的原运行 ID。", progress: { generation: { calls: 0 } } });
+    expect(clarified.operations).toEqual(latest.operations);
     expect((await api("/api/agents")).agents).toHaveLength(2);
   } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); }
 }, 15000);

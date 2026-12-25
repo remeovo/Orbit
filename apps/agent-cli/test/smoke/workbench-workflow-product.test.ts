@@ -30,11 +30,17 @@ for (const shape of ["serial", "parallel", "condition"] as const) it(`${shape}�
     expect(design.workflowDesign!.roles.every(role => role.agentVersionId && !role.plan)).toBe(true);
     const saved = await qa.call(scope.token, "save_workflow_design", { taskId: task.id, revision: design.revision }); expect(saved.status).toBe("succeeded");
     const draft = qa.workflows.getDraft(saved.resources[0]!.id);
-    const run = await qa.call(scope.token, "run_workflow", { workflowId: draft.id, revision: draft.revision, inputs: { text: "Orbit shipped 120 items." } }); expect(run.status).toBe("succeeded");
+    const text = "Orbit shipped 120 items.\r\nReference: ORB-0037.\r\n";
+    const run = await qa.call(scope.token, "run_workflow", { workflowId: draft.id, revision: draft.revision, inputs: { text } }); expect(run.status).toBe("succeeded");
     const runId = run.resources.find(r => r.type === "run")!.id;
     await vi.waitFor(async () => expect((await qa.runs.get(runId)).status).toBe("succeeded"), { timeout: 10000 });
     expect(JSON.stringify((await qa.runs.get(runId)).output)).toContain("Orbit");
     expect((await qa.call(scope.token, "get_run", { runId })).status).toBe("succeeded");
+    const foreign = qa.state.create({ modelId: "qa" });
+    qa.state.begin(foreign.id, { turnId: "foreign-inspection", revision: 0, message: "查询他人的运行" });
+    const unauthorized = qa.grants.open(foreign.id, "foreign-inspection");
+    expect(await qa.call(unauthorized.token, "run_workflow", { sourceRunId: runId })).toMatchObject({ status: "failed", resources: [], error: { code: "WORKBENCH_FORBIDDEN" } });
+    qa.grants.close(unauthorized.token);
     expect(qa.versions.list()).toHaveLength(2); expect(await qa.agents.listAgents()).toHaveLength(2);
     qa.state.complete(qa.session.id, scope.turnId, { reply: "流程验证完成" });
     qa.grants.close(scope.token);
@@ -45,6 +51,22 @@ for (const shape of ["serial", "parallel", "condition"] as const) it(`${shape}�
     expect(qa.workflows.getDraft(draft.id)).toEqual(modified);
     const staleRun = await qa.call(next.token, "run_workflow", { workflowId: draft.id, revision: draft.revision, inputs: { text: "stale" } }); expect(staleRun.status).toBe("failed");
     expect((await qa.call(next.token, "get_workflow", { workflowId: draft.id })).result).toMatchObject({ workflow: { revision: modified.revision, name: "人工画布名称" } });
+    if (shape === "serial") {
+      const replayArgs = { workflowId: draft.id, revision: modified.revision, sourceRunId: runId };
+      const otherDraft = qa.workflows.createDraft({ ...modified, id: "other-draft" });
+      expect(await qa.call(next.token, "run_workflow", { ...replayArgs, workflowId: otherDraft.id, revision: otherDraft.revision })).toMatchObject({
+        status: "failed", resources: [], error: { code: "WORKBENCH_WORKFLOW_INPUT_INVALID" },
+      });
+      expect(await qa.call(next.token, "run_workflow", { ...replayArgs, revision: draft.revision })).toMatchObject({
+        status: "failed", resources: [], error: { code: "WORKBENCH_CONFLICT" },
+      });
+      const replay = await qa.call(next.token, "run_workflow", { sourceRunId: runId });
+      expect(replay).toMatchObject({ status: "succeeded", result: { sourceRunId: runId, revision: modified.revision } });
+      const replayId = replay.resources.find(resource => resource.type === "run")!.id;
+      expect(replayId).not.toBe(runId);
+      await vi.waitFor(async () => expect(await qa.runs.get(replayId)).toMatchObject({ status: "succeeded", inputs: { text } }), { timeout: 10000 });
+      expect(qa.runs.definition(replayId)).toMatchObject({ revision: modified.revision, name: modified.name });
+    }
   } finally { await qa.close(); }
 }, 30000);
 

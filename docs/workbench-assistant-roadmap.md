@@ -396,6 +396,20 @@ Langfuse 找回全部 15 条运行 Trace。单 Agent 与三角色 Workflow 的�
 
 `pnpm build`、结构检查和 Workflow 边界检查通过。Workflow Core 72 项、Runtime 专项 52 项、BFF 专项 87 项、Web 专项 47 项通过。最终真实主对话通过普通并行、严格条件输出与输入恢复、待定条件方案续接、并行部分失败四项验收。使用 `ORBIT_WORKBENCH_WORKFLOW_LIVE=1` 及 `ORBIT_WORKBENCH_WORKFLOW_SHAPE=parallel-collect` 可单独复跑故障演练。
 
+#### 拒绝后按原输入复跑
+
+出货流程被拒绝后，主对话的运行详情可点「按原输入复跑」。本地工作台提交原运行 ID。BFF 校验原运行属于当前会话，由原运行找回对应 Workflow 和完整输入，再按最新已保存草稿建立独立运行。新运行仍需单独审批。对话工具 `rerun_workflow` 复用同一项产品操作 `run_workflow`，和新输入试跑使用不同的模型参数。
+
+Chrome 使用真实 Qwen3 4B Instruct 完成设计、附件试跑与拒绝。随后按修订 1 在右栏复跑，通过新运行的审批并交付。验收确认保留附件 CRLF 和末尾换行、两个固定角色各执行一次、新审批标识独立、原拒绝快照保持一致。重放同一主对话请求只读取原回执。Langfuse 在复跑中记录两次模型生成。[复跑 Trace](http://127.0.0.1:3300/project/orbit-runtime/traces/de148930d30aa9e4b21c55d3979806cd)
+
+纯对话的原始出货复核请求在 Chrome 复现了模型只说「已按要求复跑」而未调用工具的问题。识别到按历史输入复跑时，主助手使用单一复跑工具，模型判断本轮是否要求启动，BFF 仍按原产品操作校验来源、输入及最新草稿。只有回执确认新旧运行 ID 不同并对应本轮来源，才播报已发起新运行。来源无法唯一确定时提示选择原运行，独立 Agent 试跑记录不参与已知 Workflow 候选筛选。咨询、明确暂缓和带有启动条件的请求只给出操作指引。
+
+相同原话在 Chrome 和真实 Qwen3 4B Instruct 连续两轮通过，耗时约 131 秒和 53 秒。两轮均从右栏打开新运行，核对原附件内容、最新草稿修订、独立审批标识和原拒绝快照，再批准新运行并验证交付。Langfuse 按新运行 ID 各查到两次模型生成。这两轮来自包含前序 Workflow 联调改动的验收工作树。[第一轮 Trace](http://127.0.0.1:3300/project/orbit-runtime/traces/fe0027097efa55806ce229e9450b9621) · [第二轮 Trace](http://127.0.0.1:3300/project/orbit-runtime/traces/f204806a1de3245153cee83bb0ee83d0)
+
+右栏复跑首次验收时，共享契约 43 项、Runtime 45 项、Web 36 项、BFF 与浏览器 60 项通过。本轮 `pnpm build`、`pnpm check:structure`、`pnpm check:workflow-boundaries` 和 `git diff --check` 通过。Runtime 57 项、BFF 与浏览器 63 项、Web 7 项通过，另有 1 项纯对话 Chrome 协议用例和两轮真实模型 Chrome 用例通过。HTTP 额外核对多个 Workflow 运行时只澄清来源，记录零次生成调用，并验证旧输入与新草稿不兼容时不会产生运行。
+
+独立提交快照另行通过构建、结构与 Workflow 边界检查，以及 Runtime 51 项、共享契约 10 项、BFF 与浏览器 58 项、Web 19 项回归。BFF 的零生成澄清用例单独复验通过。
+
 ## 4. 关键数据与接口
 
 W1 已实现会话、回合、任务、资源引用与有序事件的基础契约，W2 已接入操作记录与主助手预算；后续摘要、子任务和实时展示在 W3–W4 接入，不新增一套近似 Agent/Workflow 运行协议。

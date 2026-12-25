@@ -101,7 +101,8 @@ export class WorkbenchStateService implements OnModuleInit {
         return staged.file;
       });
       const turn: WorkbenchTurn = { ...(files?.length ? { files } : {}), id: input.turnId, sessionId: id, ordinal: count + 1, baseRevision: input.revision, requestFingerprint: fingerprint,
-        message: input.message, ...(input.spaceRun && { spaceRun: input.spaceRun }), ...(workflowRun && { workflowRun }), modelId: session.modelId, status: "running", startedAt: Date.now() };
+        message: input.message, ...(input.spaceRun && { spaceRun: input.spaceRun }), ...(workflowRun && { workflowRun }),
+        ...(input.replayWorkflowRun && { replayWorkflowRun: input.replayWorkflowRun }), modelId: session.modelId, status: "running", startedAt: Date.now() };
       this.repository.saveTurn(turn);
       if (input.fileIds?.length) this.repository.bindMessageFiles(id, turn.id, input.fileIds);
       this.repository.append(id, { type: "turn.updated", turn }); this.touch(session);
