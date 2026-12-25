@@ -10,6 +10,7 @@ import { _electron as electron } from "playwright";
 import { startModelProvider } from "../../agent-cli/test/fixtures/model-provider.ts";
 import { verifyProductActions } from "./product-actions.mjs";
 import { verifyDesktopBackup } from "./backup-smoke.mjs";
+import { launchRunCenterFixtures, runCenterModelPrompt, verifyWorkflowRunCenter } from "./workflow-run-center-smoke.mjs";
 
 const executablePath = fileURLToPath(new URL(`../dist/Orbit-darwin-${process.arch}/Orbit.app/Contents/MacOS/Orbit`, import.meta.url));
 const profile = await mkdtemp(join(tmpdir(), "orbit-desktop-release-"));
@@ -18,8 +19,15 @@ const backgroundPrompt = "关闭窗口后继续执行";
 const backgroundReply = "后台任务已完成";
 const backgroundStarted = Promise.withResolvers();
 const finishBackground = Promise.withResolvers();
+const runCenterStarted = Promise.withResolvers();
+const finishRunCenter = Promise.withResolvers();
 const provider = await startModelProvider({ textOnly: true, async text(body) {
   const messages = JSON.stringify(body.messages);
+  if (messages.includes(runCenterModelPrompt)) {
+    runCenterStarted.resolve();
+    await finishRunCenter.promise;
+    return "Workflow 后台任务已完成";
+  }
   if (messages.includes(backgroundPrompt)) {
     backgroundStarted.resolve();
     await finishBackground.promise;
@@ -110,12 +118,15 @@ try {
   await input.fill(backgroundPrompt);
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await Promise.race([backgroundStarted.promise, delay(10_000, undefined, { ref: false }).then(() => assert.fail("后台模型请求未到达"))]);
+  const failedRun = await launchRunCenterFixtures(page, reference);
+  await Promise.race([runCenterStarted.promise, delay(10_000, undefined, { ref: false }).then(() => assert.fail("Workflow 后台模型请求未到达"))]);
   const windowClosed = page.waitForEvent("close");
   await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
   await windowClosed;
   assert.deepEqual(servicePids(), runtimePids);
   assert.equal((await fetch(`${origin}/api/healthz`)).status, 403);
   finishBackground.resolve();
+  finishRunCenter.resolve();
   const reopenedWindow = app.waitForEvent("window", { timeout: 10_000 });
   await app.evaluate(({ app: desktop, BrowserWindow }) => {
     if (BrowserWindow.getAllWindows().length !== 0) throw new Error("窗口应已关闭");
@@ -131,6 +142,7 @@ try {
   assert.deepEqual(servicePids(), runtimePids);
   assert.equal(await page.evaluate(async () => (await window.orbitDesktopDiagnostics.locations()).workspace), join(profile, "workspace"));
   console.log("关闭窗口与重开验收通过。后台模型请求完成，窗口重开后可读到结果，服务进程保持不变。");
+  await verifyWorkflowRunCenter(page, failedRun);
 
   // 记录调用的原生对话框，实际杀掉本次启动的子进程，避免人工关闭测试对话框。
   const resultPath = join(profile, "failure.json");
@@ -165,6 +177,7 @@ try {
   if (log) console.error(log);
   throw error;
 } finally {
+  finishRunCenter.resolve();
   finishBackground.resolve();
   await app?.close();
   await provider.close();

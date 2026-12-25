@@ -246,7 +246,7 @@ describe("SaaS identity and shared database boundary", () => {
     const switched = await authorized("/api/profile");
     expect(await switched.json()).toMatchObject({ profile: { displayName: "本地用户" } });
     expect((await write("/api/profile", "PUT", { displayName: "Beta" }, { Origin: "https://evil.example" })).status).toBe(403);
-    for (const path of ["/api/workbench/capabilities", "/api/workbench/sessions", "/api/workbench/sessions/s/events", "/api/agent-builder/profile", "/api/agent-builder/catalog", "/api/agent-builder/sessions", "/api/agent-builder/sessions/s/turns/t", "/api/sessions", "/api/workflows", "/api/workflows/validations", "/api/skills", "/api/workflow-runs/run/events", "/api/events/stream", "/api/audit/events", "/api/profile/", "/api/%70rofile"]) {
+    for (const path of ["/api/workbench/capabilities", "/api/workbench/sessions", "/api/workbench/sessions/s/events", "/api/agent-builder/profile", "/api/agent-builder/catalog", "/api/agent-builder/sessions", "/api/agent-builder/sessions/s/turns/t", "/api/sessions", "/api/workflows", "/api/workflows/validations", "/api/skills", "/api/workflow-runs/run/events", "/api/workflow-runs/activity", "/api/events/stream", "/api/audit/events", "/api/profile/", "/api/%70rofile"]) {
       const response = await authorized(path);
       expect(response.status, path).toBe(403);
       expect(await response.json()).toMatchObject({ error: { code: "SAAS_CAPABILITY_NOT_ISOLATED" } });
@@ -254,6 +254,7 @@ describe("SaaS identity and shared database boundary", () => {
     expect((await write("/api/workbench/sessions/s/messages", "POST", { turnId: "t", revision: 0, message: "x" })).status).toBe(403);
     expect((await write("/api/workbench/internal/tools", "POST", {})).status).toBe(403);
     expect((await write("/api/search/query", "POST", { query: "private" })).status).toBe(403);
+    expect((await write("/api/workflow-runs/run/retry", "POST", {})).status).toBe(403);
     expect((await write("/api/agent-builder/sessions/s/plan/undo", "POST", {})).status).toBe(403);
     expect((await write("/api/agent-builder/sessions/s/profile", "POST", {})).status).toBe(403);
     expect((await write("/api/agent-builder/sessions", "POST", { modelId: "qa" })).status).toBe(403);

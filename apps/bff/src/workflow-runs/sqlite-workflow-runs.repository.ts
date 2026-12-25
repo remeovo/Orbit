@@ -1,3 +1,5 @@
+import { AGENT_TEST_WORKFLOW_PREFIX } from "./workflow-runs.types.js";
+import type { WorkflowRunCenterFilter, WorkflowRunCenterItem } from "@orbit/runtime-contracts";
 import { currentOrganizationAccess } from "../identity/organization-authorization.js";
 import { requireTenantContext } from "../identity/tenant-context.js";
 import type { BrowserWorkflowRunSummary } from "@orbit/runtime-contracts";
@@ -214,6 +216,49 @@ export class SqliteWorkflowRunsRepository implements WorkflowRunsRepository {
       order by terminal, createdAt desc, id desc limit @limit
     `).all({ issuer, tenantId, workflowId, limit, ...this.spaceViewer(), terminal: after?.terminal ?? null, createdAt: after?.createdAt ?? null, id: after?.id ?? null });
     return rows as (BrowserWorkflowRunSummary & { terminal: 0 | 1 })[];
+  }
+
+  /** 本地运行中心读取按活动状态和时间排序的轻量索引。 */
+  listLocalCenterActivity(filter: WorkflowRunCenterFilter, limit: number, after?: WorkflowRunActivityPosition) {
+    this.cleanupExpired();
+    return this.storage.database.prepare(`
+      with activity as (
+        select r.id, r.workflow_id as workflowId, r.version_id as versionId, r.mode, r.status,
+          r.created_at as createdAt, r.started_at as startedAt, r.finished_at as finishedAt, v.version,
+          coalesce(nullif(json_extract(v.content_json, '$.metadata.name'), ''), w.name,
+            json_extract(r.definition_json, '$.name'), r.workflow_id) as workflowName,
+          case when r.status in ('succeeded', 'failed', 'cancelled') then 1 else 0 end as terminal
+        from workflow_runs r
+        left join workflow_versions v on v.issuer=r.issuer and v.tenant_id=r.tenant_id and v.id=r.version_id
+        left join workflow_drafts w on w.issuer=r.issuer and w.tenant_id=r.tenant_id and w.id=r.workflow_id
+        where r.issuer='' and r.tenant_id=''
+          and (w.id is not null or r.version_id is not null
+            or (r.workflow_id not glob @agentTest and r.definition_json is not null))
+          and (@workflowId is null or r.workflow_id=@workflowId)
+          and (@mode is null or r.mode=@mode)
+          and (@status is null or r.status=@status)
+      )
+      select * from activity
+      where @terminal is null or terminal > @terminal or (terminal = @terminal and (createdAt, id) < (@createdAt, @id))
+      order by terminal, createdAt desc, id desc limit @limit
+    `).all({ workflowId: filter.workflowId ?? null, mode: filter.mode ?? null, status: filter.status ?? null, limit,
+      agentTest: `${AGENT_TEST_WORKFLOW_PREFIX}*`,
+      terminal: after?.terminal ?? null, createdAt: after?.createdAt ?? null, id: after?.id ?? null,
+    }) as (Omit<WorkflowRunCenterItem, "versionId" | "startedAt" | "finishedAt"> & {
+      versionId: string | null; startedAt: number | null; finishedAt: number | null; terminal: 0 | 1;
+    })[];
+  }
+
+  /** 用稳定的 SQLite 行号分批核对活动记录，避免一个长期等待的运行占据所有刷新配额。 */
+  listLocalRefreshCandidates(limit: number, after: number) {
+    return this.storage.database.prepare(`
+      select r.id, r.rowid as position from workflow_runs r
+      where r.issuer='' and r.tenant_id='' and r.rowid>@after and r.status in ('queued','running','waiting')
+        and (r.workflow_id not glob @agentTest or r.version_id is not null or exists (
+          select 1 from workflow_drafts w where w.issuer=r.issuer and w.tenant_id=r.tenant_id and w.id=r.workflow_id
+        ))
+      order by r.rowid limit @limit
+    `).all({ after, limit, agentTest: `${AGENT_TEST_WORKFLOW_PREFIX}*` }) as { id: string; position: number }[];
   }
 
   /** 扫描当前审批人有权读取的活动运行，同时拾取本地投影滞后的等待状态。 */

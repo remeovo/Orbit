@@ -2,7 +2,7 @@ import { AgentBuilderDialog } from "../features/agent-builder/AgentBuilderDialog
 import { Button } from "../components/beui/components/motion/button/base";
 import { ErrorNotice } from "../components/feedback/ErrorNotice";
 import { getErrorMessage, UserInputError } from "../lib/errors/error-factory";
-import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import {
   ApiRequestError,
   autoSaveWorkflowDraft,
@@ -25,6 +25,10 @@ import type { WorkflowDraft } from "../features/workflow/lib/workflow-types";
 import { WorkflowLifecyclePanel } from "../features/workflow/versions/components/WorkflowLifecyclePanel";
 import type { WorkflowSaveState } from "../features/workflow/editor/workflow-editor-types";
 import type { ThemeMode } from "../features/settings/lib/theme";
+import "../features/workflow/runs/workflow-run-center.css";
+
+const WorkflowRunCenter = lazy(() => import("../features/workflow/runs/components/WorkflowRunCenter").then(({ WorkflowRunCenter }) => ({ default: WorkflowRunCenter })));
+const workflowTabs = [{ id: "workflows", label: "工作流" }, { id: "runs", label: "运行中心" }] as const;
 
 const WorkflowCanvas = lazy(() => import("../features/workflow/components/WorkflowCanvas").then(({ WorkflowCanvas }) => ({ default: WorkflowCanvas })));
 
@@ -56,9 +60,24 @@ type WorkflowBuilderProps = {
 export const WorkflowBuilderView = forwardRef<WorkflowBuilderHandle, WorkflowBuilderProps>(function WorkflowBuilderView({
   active, query, theme, onThemeToggle, chatRequest, onConsumeChatRequest, onAgentsChanged, requestedWorkflowId, onConsumeWorkflow,
 }, ref) {
+  const tabsId = useId();
+  const tabsBar = useRef<HTMLElement>(null);
+  const [tab, setTab] = useState<typeof workflowTabs[number]["id"]>("workflows");
+  const [centerVisited, setCenterVisited] = useState(false);
+  const editorActive = active && tab === "workflows";
+  useLayoutEffect(() => {
+    if (active) tabsBar.current?.closest(".view")?.scrollTo({ top: 0 });
+  }, [active, tab]);
+
+  function chooseTab(value: typeof tab) {
+    if (value === "runs") setCenterVisited(true);
+    setTab(value);
+  }
+
   const [composition, setComposition] = useState<{ requirement: string }>();
   useEffect(() => {
     if (chatRequest === undefined) return;
+    setTab("workflows");
     setComposition({ requirement: chatRequest });
     onConsumeChatRequest?.();
   }, [chatRequest, onConsumeChatRequest]);
@@ -77,7 +96,7 @@ export const WorkflowBuilderView = forwardRef<WorkflowBuilderHandle, WorkflowBui
   const [lifecycleMessage, setLifecycleMessage] = useState("");
   const [releaseNotes, setReleaseNotes] = useState("");
   const [versions, setVersions] = useState<WorkflowVersionSummary[]>([]);
-  const listValidation = useWorkflowListValidation(active && mode === "list" && loadState === "ready", drafts);
+  const listValidation = useWorkflowListValidation(editorActive && mode === "list" && loadState === "ready", drafts);
   const editingRef = useRef<WorkflowDraft | null>(null);
   const unsavedDraftRef = useRef<WorkflowDraft | null>(null);
   const manualSaveInFlightRef = useRef(false);
@@ -135,11 +154,11 @@ export const WorkflowBuilderView = forwardRef<WorkflowBuilderHandle, WorkflowBui
   async function openDraft(id: string, signal?: AbortSignal) {
     signal?.throwIfAborted();
     const previousId = editingRef.current?.id;
-    if (previousId === id) return;
+    if (previousId === id) { setTab("workflows"); return; }
     assertCanSwitchDraft();
     const serverDraft = await fetchWorkflowDraft(id, signal);
     signal?.throwIfAborted();
-    if (editingRef.current?.id === id) return;
+    if (editingRef.current?.id === id) { setTab("workflows"); return; }
     assertCanSwitchDraft();
     if (editingRef.current?.id !== previousId) throw new UserInputError("画布已切换，请重新打开此流程。");
     const recovery = readWorkflowRecovery(window.localStorage, serverDraft);
@@ -153,6 +172,7 @@ export const WorkflowBuilderView = forwardRef<WorkflowBuilderHandle, WorkflowBui
     setRequestedRunId(undefined);
     setCanvasGeneration(value => value + 1);
     setMode("canvas");
+    setTab("workflows");
   }
 
   useImperativeHandle(ref, () => ({ openDraft }));
@@ -406,7 +426,7 @@ export const WorkflowBuilderView = forwardRef<WorkflowBuilderHandle, WorkflowBui
     }
   }
 
-  const compositionPanel = composition && active ? <AgentBuilderDialog
+  const compositionPanel = composition && editorActive ? <AgentBuilderDialog
     mode="workflow" chatRequest={composition.requirement}
     onClose={() => { setComposition(undefined); void loadDrafts(); void onAgentsChanged?.(); }}
     onApplied={loadDrafts} onOpenAgent={async () => {}}
@@ -417,9 +437,29 @@ export const WorkflowBuilderView = forwardRef<WorkflowBuilderHandle, WorkflowBui
     }}
   /> : null;
 
-  if (mode === "canvas" && editing) {
-    return (
-      <section className={`view-pad builder-canvas ${active ? "" : "view-hide"}`} data-view="builder" data-mode="canvas">
+  const editorPanelId = `${tabsId}-workflows-panel`;
+  const centerPanelId = `${tabsId}-runs-panel`;
+  const tabs = <nav ref={tabsBar} role="tablist" aria-label="Workflow 工作区" className={`workflow-workspace-tabs ${active ? "" : "view-hide"}`}>
+    {workflowTabs.map(item => <button key={item.id} type="button" role="tab" id={`${tabsId}-${item.id}`}
+      aria-controls={`${tabsId}-${item.id}-panel`} aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1}
+      onClick={() => chooseTab(item.id)} onKeyDown={event => {
+        const next = event.key === "Home" ? "workflows" : event.key === "End" ? "runs"
+          : event.key === "ArrowLeft" || event.key === "ArrowRight" ? (item.id === "runs" ? "workflows" : "runs") : undefined;
+        if (!next) return;
+        event.preventDefault();
+        chooseTab(next);
+        document.getElementById(`${tabsId}-${next}`)?.focus();
+      }}>{item.label}</button>)}
+  </nav>;
+  const centerPanel = <section role="tabpanel" data-view="workflow-run-center" id={centerPanelId} aria-labelledby={`${tabsId}-runs`}
+    className={`view-pad ${active && tab === "runs" ? "" : "view-hide"}`}>
+    {centerVisited && <Suspense fallback={<p role="status">正在加载运行中心…</p>}>
+      <WorkflowRunCenter active={active && tab === "runs"} workflows={drafts} />
+    </Suspense>}
+  </section>;
+
+  return <>{tabs}{mode === "canvas" && editing ? (
+      <section role="tabpanel" id={editorPanelId} aria-labelledby={`${tabsId}-workflows`} className={`view-pad builder-canvas ${editorActive ? "" : "view-hide"}`} data-view="builder" data-mode="canvas">
         {conflict ? (
           <div className={`workflow-sync-banner ${saveState}`} role={saveState === "error" || saveState === "conflict" ? "alert" : "status"}>
             <span>{message || "草稿同步状态"}</span>
@@ -436,6 +476,7 @@ export const WorkflowBuilderView = forwardRef<WorkflowBuilderHandle, WorkflowBui
           <WorkflowCanvas
             key={`${editing.id}:${canvasGeneration}`}
             initial={editing}
+            active={editorActive}
             theme={theme}
             onThemeToggle={onThemeToggle}
             saveState={saveState}
@@ -451,7 +492,7 @@ export const WorkflowBuilderView = forwardRef<WorkflowBuilderHandle, WorkflowBui
         </Suspense>
         {compositionPanel}
         <WorkflowLifecyclePanel
-          open={lifecycleOpen && active}
+          open={lifecycleOpen && editorActive}
           draft={editing}
           versions={versions}
           releaseNotes={releaseNotes}
@@ -466,15 +507,12 @@ export const WorkflowBuilderView = forwardRef<WorkflowBuilderHandle, WorkflowBui
           onClose={() => setLifecycleOpen(false)}
         />
       </section>
-    );
-  }
-
-  return (
-    <section className={`view-pad ${active ? "" : "view-hide"}`} data-view="builder">
+  ) : (
+    <section role="tabpanel" id={editorPanelId} aria-labelledby={`${tabsId}-workflows`} className={`view-pad ${editorActive ? "" : "view-hide"}`} data-view="builder">
       {loadState === "loading" ? <div className="workflow-list-status">正在加载服务端 Workflow 草稿…</div> : null}
       {message ? loadState === "error" ? <ErrorNotice message={message} onRetry={() => void loadDrafts()} /> : <div className="workflow-list-status">{message}</div> : null}
       {compositionPanel}
       <WorkflowList onCompose={() => setComposition({ requirement: "" })} validations={listValidation.items} validationState={listValidation.state} validationMessage={listValidation.message} onRefreshValidation={listValidation.refresh} drafts={drafts} query={query} onEdit={(draft) => { void handleEdit(draft.id); }} onNew={() => { void handleNew(); }} onDelete={(id) => { void handleDelete(id); }} />
     </section>
-  );
+  )}{centerPanel}</>;
 });

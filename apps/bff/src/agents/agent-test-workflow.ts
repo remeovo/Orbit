@@ -1,3 +1,4 @@
+import { AGENT_TEST_WORKFLOW_PREFIX } from "../workflow-runs/workflow-runs.types.js";
 import {
   builtinNodeRegistry,
   WORKFLOW_SCHEMA_VERSION,
@@ -42,7 +43,7 @@ export function createAgentTestWorkflow(
   const now = Date.now();
   return {
     schemaVersion: WORKFLOW_SCHEMA_VERSION,
-    id: `agent-test-${version.agentProfileId}`,
+    id: `${AGENT_TEST_WORKFLOW_PREFIX}${version.agentProfileId}`,
     name: `${version.name} 独立试跑`,
     summary: "Agent 独立试跑",
     revision: 0,

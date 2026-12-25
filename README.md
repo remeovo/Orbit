@@ -103,6 +103,10 @@ pnpm dev:web
 
 运行 `pnpm build:desktop` 后可在 Finder 双击 `Orbit.app`。构建步骤、服务边界和数据位置见 [Orbit for macOS](apps/desktop/README.md)。
 
+### Workflow 运行中心
+
+在本地工作台左侧打开「Workflow → 运行中心」，跨流程查看发布版运行、处理人工审批、查看节点和输出。筛选器也能查看草稿及单节点试跑。发布版失败后可用原版本和输入创建新运行。启动时选用了工作区文件的运行需要回原工作区重新选择文件。Web 与 macOS 桌面端使用同一个入口。
+
 ### Orbit 产品 CLI
 
 在仓库根目录运行 `pnpm dev` 打开命令帮助。连接到正在运行的 BFF 后，可以在终端操作 Web 工作台里的 Agent、会话和 Workflow。

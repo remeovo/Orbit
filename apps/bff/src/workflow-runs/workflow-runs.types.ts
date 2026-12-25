@@ -8,6 +8,9 @@ import type {
   WorkflowRuntimeEvent,
 } from "@orbit/workflow-core";
 
+/** 独立 Agent 试跑沿用 Workflow Runtime 时使用的持久化 ID 前缀。 */
+export const AGENT_TEST_WORKFLOW_PREFIX = "agent-test-";
+
 /** Web 启动运行时使用的权威工作流引用。 */
 export type StartWorkflowRunInput = {
   workflowId: string;
