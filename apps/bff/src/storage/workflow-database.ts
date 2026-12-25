@@ -1,3 +1,4 @@
+import { migrateEvaluations } from "./migrations/evaluations.js";
 import { migrateWorkflowScheduleDispatches } from "./migrations/workflow-schedule-dispatches.js";
 import { migrateSpaceWorkflowData } from "./migrations/space-workflow-data.js";
 import { isLegacyAgentSpaceDatabase, migrateWorkspaceIntegration, workspaceIntegrationVersion } from "./migrations/workspace-integration.js";
@@ -28,7 +29,7 @@ export type WorkflowDatabaseOptions = {
   requireTenantContext?: boolean;
 };
 
-const latestMigrationVersion = 29;
+const latestMigrationVersion = 30;
 
 function readPragmaValue(row: unknown, key: string): string {
   if (!row || typeof row !== "object") return "";
@@ -564,6 +565,7 @@ export class WorkflowDatabase implements OnModuleDestroy {
     if (current.version < 27) migrateSpaceWorkflowData(database);
     if (current.version < 28) migrateOrganizationSkillDrafts(database);
     if (current.version < 29) migrateWorkflowScheduleDispatches(database);
+    if (current.version < 30) migrateEvaluations(database);
     const after = database.prepare("select coalesce(max(version), 0) as version from schema_migrations").get() as { version: number };
     if (after.version !== latestMigrationVersion) throw new WorkflowStorageError(`不支持的 Workflow 数据库迁移版本：${after.version}。`);
   }

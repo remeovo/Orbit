@@ -16,10 +16,11 @@ import { WorkflowRunInterruptCard } from "./WorkflowRunInterruptCard";
 const nodeLabels = { pending: "等待", ready: "就绪", running: "运行中", waiting: "等待处理", succeeded: "成功", failed: "失败", skipped: "已跳过", cancelled: "已取消" };
 
 /** 打开详情只观察这一条运行，控制动作继续走已有的 BFF 和 Runtime。 */
-export function WorkflowRunCenterDetail({ item, onClose, onChanged }: {
+export function WorkflowRunCenterDetail({ item, onClose, onChanged, readOnly = false }: {
   item: WorkflowRunCenterItem;
   onClose: () => void;
   onChanged: (run: WorkflowRunSnapshot) => void;
+  readOnly?: boolean;
 }) {
   const id = item.id;
   const [run, setRun] = useState<WorkflowRunSnapshot>();
@@ -132,14 +133,14 @@ export function WorkflowRunCenterDetail({ item, onClose, onChanged }: {
       {!run && !error && <p role="status">正在读取运行详情…</p>}
       {run && <>
         {run.error && <p role="status" className="orbit-run-center-error">{run.error.message} <code>{run.error.code}</code></p>}
-        <WorkflowRunInterruptCard run={run} decisionPending={working} onResume={decision => void act(() => resumeWorkflowRun(id, decision))} />
+        {!readOnly && <WorkflowRunInterruptCard run={run} decisionPending={working} onResume={decision => void act(() => resumeWorkflowRun(id, decision))} />}
         {status === "waiting" && run.waiting?.waiting?.kind !== "approval" && <p role="status">{run.waiting?.reason ?? "运行正在等待输入。"}</p>}
         {traces.length > 0 && <section aria-label="节点执行"><h3>节点执行</h3><ul className="orbit-run-center-nodes">
           {traces.map(trace => <li key={trace.key}><span>{trace.label}</span><span>{nodeLabels[trace.status] ?? trace.status}</span>{trace.error && <p>{trace.error.message}</p>}</li>)}
         </ul></section>}
         <WorkspaceDisclosure label="运行输入"><pre>{JSON.stringify(run.inputs, null, 2)}</pre></WorkspaceDisclosure>
         {run.output !== undefined && <WorkspaceDisclosure label="运行输出" defaultOpen><pre>{JSON.stringify(run.output, null, 2)}</pre></WorkspaceDisclosure>}
-        {confirming ? <section className="orbit-run-center-confirm" aria-label={confirming === "retry" ? "确认重跑" : "确认取消运行"}>
+        {!readOnly && (confirming ? <section className="orbit-run-center-confirm" aria-label={confirming === "retry" ? "确认重跑" : "确认取消运行"}>
           <p>{confirming === "retry" ? `使用 ${item.version === null ? "原发布版本" : `v${item.version}`} 和下方原输入启动一次新运行。` : "取消后，本次运行将停止。"}</p>
           {confirming === "retry" && <pre>{JSON.stringify(run.inputs, null, 2)}</pre>}
           <div className="orbit-run-center-actions"><Button size="sm" variant="outline" disabled={working} onClick={() => { setConfirming(undefined); setActionError(""); }}>返回详情</Button>
@@ -147,7 +148,7 @@ export function WorkflowRunCenterDetail({ item, onClose, onChanged }: {
         </section> : <div className="orbit-run-center-actions">
           {canRetry && <Button size="sm" variant="outline" onClick={() => setConfirming("retry")}>使用原输入重跑</Button>}
           {!terminal && <Button size="sm" variant="outline" disabled={working} onClick={() => setConfirming("cancel")}>取消运行</Button>}
-        </div>}
+        </div>)}
       </>}
     </div>
   </Drawer>;

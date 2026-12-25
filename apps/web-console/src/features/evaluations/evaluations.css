@@ -1,0 +1,17 @@
+.evaluation-view { max-width: 1180px; margin: 0 auto; padding: clamp(16px, 3vw, 36px); }
+.evaluation-view > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.evaluation-view h1 { font-size: 1.55rem; font-weight: 670; margin: 0; }
+.evaluation-view header p, .evaluation-hint { color: var(--text-muted); margin: 4px 0 0; }
+.evaluation-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 22px; }
+.evaluation-workspace:has(nav) { grid-template-columns: minmax(145px, 205px) minmax(0, 1fr); }
+.evaluation-history { display: grid; gap: 4px; max-height: min(60vh, 620px); overflow: auto; }
+.evaluation-form, .evaluation-report { display: grid; gap: 16px; min-width: 0; }
+.evaluation-form { margin-top: 22px; max-width: 690px; }
+.evaluation-form fieldset, .evaluation-pair > div { display: grid; gap: 8px; min-width: 0; }
+.evaluation-form label { font-size: .82rem; font-weight: 600; }
+.evaluation-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 6px 0; }
+.evaluation-field-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.evaluation-scoreboard { display: grid; gap: 8px; }
+.evaluation-report :is(pre, code), .evaluation-report p { overflow-wrap: anywhere; }
+.evaluation-report pre { white-space: pre-wrap; }
+@media (max-width: 700px) { .evaluation-workspace:has(nav) { grid-template-columns: minmax(0, 1fr); } .evaluation-history { max-height: 155px; } }

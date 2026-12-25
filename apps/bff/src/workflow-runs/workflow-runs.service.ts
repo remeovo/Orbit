@@ -125,12 +125,12 @@ export class WorkflowRunsService {
   }
 
   /** 只允许服务端组装的 Agent 测试快照进入普通草稿执行路径。 */
-  async startAgentTest(workflow: WorkflowDraft, version: AgentVersion, inputs: Record<string, unknown>): Promise<WorkflowRunSnapshot> {
+  async startAgentTest(workflow: WorkflowDraft, version: AgentVersion, inputs: Record<string, unknown>, reservedRunId?: string): Promise<WorkflowRunSnapshot> {
     this.operations.require("workflow.run");
     if (this.storage.isTenantScoped) throw new WorkflowRunControlError(403, "SAAS_CAPABILITY_NOT_ISOLATED", "Agent 试跑尚未完成执行隔离。");
     assertWorkflowDefinitionBudget(workflow);
     assertWorkflowInputBudget(inputs);
-    return this.launch(workflow, { workflowId: workflow.id, mode: "draft", inputs }, [version]);
+    return this.launch(workflow, { workflowId: workflow.id, mode: "draft", inputs }, [version], reservedRunId);
   }
 
   private async launch(workflow: WorkflowDraft | WorkflowVersion, input: StartWorkflowRunInput, agentDependencies: AgentVersion[], reservedRunId?: string, spaceData?: SpaceWorkflowDataSelection) {

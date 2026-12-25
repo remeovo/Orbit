@@ -33,3 +33,5 @@ export * from "./workbench-search.js";
 export * from "./workflow-run-center.js";
 
 export * from "./workflow-schedules.js";
+
+export * from "./evaluations.js";

@@ -61,6 +61,23 @@ export const commands = {
     args: ["session-id", "message"],
     run: (api, [id, message]) => api(`sessions/${pathId(id)}/messages`, "POST", { message }),
   },
+  "eval start": {
+    summary: "从 JSON 启动版本对照评测",
+    usage: "--file <json>",
+    options: file,
+    run: async (api, _, { file }) => api("evaluations", "POST", await readJsonObject(file)),
+  },
+  "eval show": {
+    summary: "查看版本评测报告",
+    args: ["evaluation-id"],
+    run: (api, [id]) => api(`evaluations/${pathId(id)}`),
+  },
+  "eval gate": {
+    summary: "检查评测门禁，返回 JSON 和对应退出码",
+    args: ["evaluation-id"],
+    run: (api, [id]) => api(`evaluations/${pathId(id)}/gate`),
+    exitCode: ({ data }) => data?.gate === "passed" ? 0 : data?.gate === "blocked" ? 3 : 4,
+  },
   "workflow list": { summary: "列出 Workflow 草稿", run: (api) => api("workflows") },
   "workflow show": {
     summary: "查看 Workflow 草稿",

@@ -1,0 +1,147 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
+import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { EVALUATION_SCORER, parseEvaluationInput, scoreEvaluationCase, type EvaluationCase } from "@orbit/runtime-contracts";
+import { createContentHash, isTerminalWorkflowRunStatus, type WorkflowRunSnapshot } from "@orbit/workflow-core";
+import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
+import { WorkflowRunsService } from "../workflow-runs/workflow-runs.service.js";
+import { EvaluationRepository, type EvaluationTaskRow } from "./evaluation-repository.js";
+import { EvaluationTargets } from "./evaluation-targets.js";
+
+import { AGENT_TEST_WORKFLOW_PREFIX } from "../workflow-runs/workflow-runs.types.js";
+
+const runTimeoutMs = 120_000;
+
+/** Runs one evaluation case at a time and reconciles the same run ID after restart. */
+@Injectable()
+export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
+  private timer?: ReturnType<typeof setTimeout>;
+  private active?: Promise<void>;
+  private stopping = false;
+  private lastFailure = "";
+  private readonly runInWorkerScope = AsyncLocalStorage.snapshot();
+
+  constructor(
+    @Inject(EvaluationRepository) private readonly repository: EvaluationRepository,
+    @Inject(EvaluationTargets) private readonly targets: EvaluationTargets,
+    @Inject(WorkflowRunsService) private readonly runs: Pick<WorkflowRunsService, "get" | "cancel">,
+  ) {}
+
+  onModuleInit() {
+    this.wake();
+  }
+
+  async onModuleDestroy() {
+    this.stopping = true;
+    clearTimeout(this.timer);
+    await this.active;
+  }
+
+  async create(body: unknown) {
+    let input;
+    try { input = parseEvaluationInput(body); }
+    catch (error) { throw new WorkflowRunControlError(400, "EVALUATION_INPUT_INVALID", error instanceof Error ? error.message : "评测配置无效。"); }
+    const arms = await this.targets.resolve(input.target);
+    const hash = await createContentHash(input.dataset);
+    const id = randomUUID();
+    this.repository.create(id, input, hash, arms);
+    const report = this.repository.get(id);
+    this.wake();
+    return report;
+  }
+
+  cancel(id: string) { this.repository.requestCancel(id); this.wake(); return this.repository.get(id); }
+
+  list() { return this.repository.list(); }
+  get(id: string) { return this.repository.get(id); }
+
+  private wake() {
+    if (this.stopping || this.active) return;
+    clearTimeout(this.timer);
+    let busy = true;
+    // A batch can outlive its HTTP submission, so it starts outside the request trace.
+    this.active = this.runInWorkerScope(async () => {
+      const task = this.repository.next();
+      busy = Boolean(task);
+      if (task) await this.tick(task);
+      this.lastFailure = "";
+    }).catch(error => {
+      const message = String(error);
+      if (this.lastFailure !== message) console.error("Evaluation worker failed", message);
+      this.lastFailure = message;
+    }).finally(() => {
+      this.active = undefined;
+      if (this.stopping || (!busy && !this.lastFailure)) return;
+      this.timer = setTimeout(() => this.wake(), 750);
+      this.timer.unref();
+    });
+  }
+
+  private async tick(task: EvaluationTaskRow) {
+    const id = task.run_id;
+    if (task.status === "queued") {
+      if (!this.repository.claim(id, Date.now())) return;
+      const { target, arms, item, scorer } = this.repository.specification(task.experiment_id, task.case_index);
+      let run: WorkflowRunSnapshot;
+      try { run = await this.targets.start(target, arms.find(arm => arm.key === task.arm)!, item.inputs, id); }
+      catch (error) {
+        if (error instanceof WorkflowRunControlError && error.code === "WORKFLOW_START_UNCONFIRMED") return;
+        this.repository.finish(id, "execution_error", { error: error instanceof WorkflowRunControlError ? error.code : "EVALUATION_START_FAILED" });
+        return;
+      }
+      this.record(run, item, scorer);
+      return;
+    }
+    const expired = Date.now() - task.started_at! >= runTimeoutMs;
+    let run: WorkflowRunSnapshot;
+    try { run = await this.runs.get(id, AbortSignal.timeout(3_000)); }
+    catch {
+      if (expired) this.repository.finish(id, "execution_error", { error: "EVALUATION_RUN_UNCONFIRMED" });
+      return;
+    }
+    if (isTerminalWorkflowRunStatus(run.status)) { this.recordPersisted(task, run); return; }
+    if (expired || task.cancel_requested || run.status === "waiting") {
+      // Never submit the same logical case again after an ambiguous start.
+      if (run.error?.code === "WORKFLOW_START_UNCONFIRMED") {
+        if (!expired) return;
+        this.repository.finish(id, "execution_error", { error: run.error.code });
+        return;
+      }
+      try {
+        const cancelled = await this.runs.cancel(id);
+        if (cancelled.status === "succeeded" || cancelled.status === "failed") { this.recordPersisted(task, cancelled); return; }
+        if (task.cancel_requested && cancelled.status === "cancelled") this.repository.finish(id, "cancelled", { runStatus: cancelled.status });
+        else this.repository.finish(id, "execution_error", { error: cancelled.status === "cancelled" ? "EVALUATION_RUN_TIMEOUT_OR_WAITING" : "EVALUATION_CANCEL_UNCONFIRMED", runStatus: cancelled.status });
+      } catch {
+        this.repository.finish(id, "execution_error", { error: "EVALUATION_CANCEL_UNCONFIRMED" });
+      }
+    }
+  }
+
+  private recordPersisted(task: EvaluationTaskRow, run: WorkflowRunSnapshot) {
+    const { item, scorer } = this.repository.specification(task.experiment_id, task.case_index);
+    this.record(run, item, scorer);
+  }
+
+  private record(run: WorkflowRunSnapshot, item: EvaluationCase, scorer: string) {
+    if (!isTerminalWorkflowRunStatus(run.status)) return;
+    const durationMs = run.startedAt !== undefined && run.finishedAt !== undefined ? Math.max(0, run.finishedAt - run.startedAt) : undefined;
+    const execution = { runStatus: run.status, durationMs };
+    if (run.status !== "succeeded") {
+      // Schema violations are attributable to the candidate output, unlike provider errors.
+      const code = run.error?.code ?? (run.status === "cancelled" ? "EVALUATION_RUN_CANCELLED" : "EVALUATION_RUN_FAILED");
+      const invalidOutput = code === "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID"
+        || Object.values(run.nodeRuns).some(node => node.error?.code === "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID");
+      this.repository.finish(run.id, invalidOutput ? "failed" : run.status === "cancelled" ? "cancelled" : "execution_error", { error: code, ...execution });
+      return;
+    }
+    try {
+      if (scorer !== EVALUATION_SCORER) throw new Error("Unknown scorer version");
+      const output = run.workflowId.startsWith(AGENT_TEST_WORKFLOW_PREFIX) ? run.output?.result : run.output;
+      const checks = scoreEvaluationCase(item, output);
+      this.repository.finish(run.id, checks.every(check => check.passed) ? "passed" : "failed", { checks, ...execution });
+    } catch {
+      this.repository.finish(run.id, "scoring_error", { error: "EVALUATION_SCORING_FAILED", ...execution });
+    }
+  }
+}

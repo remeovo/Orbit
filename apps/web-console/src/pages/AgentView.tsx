@@ -9,10 +9,11 @@ import type { AgentProfile } from "../api/index";
 import "../features/agents/styles/collection.css";
 
 /** Agent 目录提供创建入口、只读详情和对话导航。 */
-export function AgentView({ requestedAgentId, onCloseRequestedAgent, onChat, ...props }: Omit<AgentListProps, "onOpen"> & {
+export function AgentView({ requestedAgentId, onCloseRequestedAgent, onChat, onEvaluate, ...props }: Omit<AgentListProps, "onOpen"> & {
   requestedAgentId?: string | null;
   onCloseRequestedAgent: () => void;
   onChat: (agent: AgentProfile) => void;
+  onEvaluate?: (id: string) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = props.agents.find(agent => agent.id === (requestedAgentId ?? selectedId));
@@ -52,6 +53,7 @@ export function AgentView({ requestedAgentId, onCloseRequestedAgent, onChat, ...
               </Card>
             </div>
             <footer className="orbit-drawer-footer">
+              {onEvaluate && <Button variant="outline" size="sm" onClick={() => { close(); onEvaluate(selected.id); }}>版本评测</Button>}
               <Button variant="primary" size="sm" onClick={() => { close(); onChat(selected); }}>
                 <MessageSquare size={16} aria-hidden="true" />在对话中打开
               </Button>

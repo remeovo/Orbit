@@ -57,7 +57,8 @@ function validateStageECapabilities(
   }
 }
 
-function collectVariableRefs(value: unknown, refs: VariableRef[] = []): VariableRef[] {
+/** Collect explicit variable references in a JSON workflow configuration. */
+export function collectVariableRefs(value: unknown, refs: VariableRef[] = []): VariableRef[] {
   if (!value || typeof value !== "object") return refs;
   const record = value as Record<string, unknown>;
   if (record.kind === "variable" && record.ref && typeof record.ref === "object") {

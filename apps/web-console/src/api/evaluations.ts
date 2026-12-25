@@ -1,0 +1,20 @@
+import type { EvaluationInput, EvaluationReport, EvaluationSummary } from "@orbit/runtime-contracts";
+import { jsonRequest, requestJson } from "./client";
+
+const path = "/api/evaluations";
+
+/** Local evaluation experiments and case reports. */
+export const evaluationsApi = {
+  async list(signal: AbortSignal) {
+    return (await requestJson<{ data: EvaluationSummary[] }>(path, { signal })).data;
+  },
+  async get(id: string, signal: AbortSignal) {
+    return (await requestJson<{ data: EvaluationReport }>(`${path}/${encodeURIComponent(id)}`, { signal })).data;
+  },
+  async cancel(id: string) {
+    return (await requestJson<{ data: EvaluationReport }>(`${path}/${encodeURIComponent(id)}/cancel`, { method: "POST" })).data;
+  },
+  async create(input: EvaluationInput) {
+    return (await requestJson<{ data: EvaluationReport }>(path, jsonRequest("POST", input))).data;
+  },
+};

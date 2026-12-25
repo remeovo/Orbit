@@ -103,6 +103,10 @@ try {
   const profileUsed = await app.evaluate(({ app: desktop }) => desktop.getPath("userData"));
   assert.equal(profileUsed, profile);
   await verifyDesktopDiagnostics(app, page, profile);
+  await page.getByRole("button", { name: "评测", exact: true }).click();
+  await page.getByText("还没有评测。发布两个版本后，创建第一份对照报告。", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "主页", exact: true }).click();
+  await input.waitFor();
   const clipboardRead = await page.evaluate(async () => (await navigator.permissions.query({ name: "clipboard-read" })).state);
   assert.equal(clipboardRead, "denied");
   const processes = execFileSync("ps", ["-axo", "pid=,ppid=,rss="], { encoding: "utf8" }).trim().split("\n")

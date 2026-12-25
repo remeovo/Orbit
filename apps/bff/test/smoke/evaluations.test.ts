@@ -1,0 +1,235 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer, request as forward, type Server } from "node:http";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { evaluationGate, type EvaluationReport } from "@orbit/runtime-contracts";
+import { chromium } from "playwright";
+import { createStaticWebFixture } from "../helpers/static-web-fixture.mjs";
+import { expect, it } from "vitest";
+import { createBffHttpServer } from "../../src/server.js";
+import { createTestDraft } from "../unit/workflows/test-fixtures.js";
+
+async function listen(server: Server) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Test server did not bind");
+  return `http://127.0.0.1:${address.port}`;
+}
+
+it("runs published Agent, Skill and Workflow comparisons through Mastra and resumes the same run after a BFF restart", async () => {
+  const root = await mkdtemp(join(tmpdir(), "orbit-evaluation-"));
+  const model = "evaluation-provider";
+  const calls: string[] = [];
+  const hold = Promise.withResolvers<void>();
+  const cancellationHold = Promise.withResolvers<void>();
+  let pauseModel = false;
+  const modelServer = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    const raw = Buffer.concat(chunks).toString("utf8");
+    if (req.url !== "/v1/chat/completions") { res.writeHead(404).end(); return; }
+    const skill = raw.includes("EVAL_KEEP_UNKNOWN") ? "v1" : raw.includes("EVAL_GUESS_OWNER") ? "v2" : "none";
+    calls.push(skill);
+    if (calls.length === 1) await hold.promise;
+    if (pauseModel) await cancellationHold.promise;
+    if (res.destroyed) return;
+    const content = JSON.stringify({ owner: skill === "v1" ? null : "李明", evidence: "整理台账" });
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    for (const choice of [{ delta: { role: "assistant", content }, finish_reason: null }, { delta: {}, finish_reason: "stop" }]) {
+      res.write(`data: ${JSON.stringify({ id: "eval", object: "chat.completion.chunk", created: 1, model, choices: [{ index: 0, ...choice }] })}\n\n`);
+    }
+    res.end("data: [DONE]\n\n");
+  });
+  const provider = await listen(modelServer);
+  const entry = new URL("../../../agent-cli/src/entrypoints/server.ts", import.meta.url).href;
+  const child = spawn(process.execPath, ["--import", createRequire(import.meta.url).resolve("tsx"), "--input-type=module", "--eval", `
+    import { runServer } from ${JSON.stringify(entry)};
+    const server = await runServer({ mode: "local", port: 0 });
+    console.log("EVAL_READY:" + server.address().port);
+  `], { cwd: root, env: { ...process.env, NODE_ENV: "test", AGENT_MODE: "local", AGENT_SERVICE_TOKEN: undefined, AGENT_PRIVACY_PERSISTENCE_MODE: "default",
+    AGENT_SKILLHUB_ROOTS: join(root, "skills"), SKILLHUB_DATA_ROOT: join(root, "skills"),
+    TSX_TSCONFIG_PATH: fileURLToPath(new URL("../../../agent-cli/tsconfig.json", import.meta.url)),
+    MODEL_ID: model, MODEL_PROVIDER: "", MODEL_CONFIG_FILE: "", MODEL_CODING: "", OPENAI_BASE_URL: `${provider}/v1`, OPENAI_API_KEY: "fixture-key" },
+  stdio: ["ignore", "pipe", "pipe"] });
+  let bff: Server | undefined;
+  let down: Promise<void> | undefined;
+  async function closeBff() {
+    bff?.close();
+    bff?.closeAllConnections();
+    await down;
+    bff = undefined;
+  }
+  try {
+    const agent = await new Promise<string>((resolve, reject) => {
+      let diagnostics = "";
+      const timer = setTimeout(() => reject(new Error(`Runtime startup timeout: ${diagnostics}`)), 25_000);
+      child.stderr!.on("data", data => { diagnostics += data; });
+      child.stdout!.on("data", data => {
+        diagnostics += data;
+        const ready = /EVAL_READY:(\d+)/.exec(diagnostics);
+        if (ready) { clearTimeout(timer); resolve(`http://127.0.0.1:${ready[1]}`); }
+      });
+      child.once("error", error => { clearTimeout(timer); reject(error); });
+      child.once("exit", () => { clearTimeout(timer); reject(new Error(diagnostics)); });
+    });
+    let url = "";
+    async function startBff() {
+      const closed = Promise.withResolvers<void>();
+      bff = await createBffHttpServer({ agentBaseUrl: agent, identity: { mode: "local" }, filePath: join(root, "state.json"), workflowDataRoot: join(root, "workflows"),
+        skillDataRoot: join(root, "skills"), registryServiceUrl: "", remoteRegistryUrl: join(root, "registry.json"),
+        onShutdown: error => error ? closed.reject(error) : closed.resolve() });
+      down = closed.promise;
+      url = await listen(bff);
+    }
+    await startBff();
+    async function request(path: string, method = "GET", body?: unknown, status?: number) {
+      const response = await fetch(`${url}/api/${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const payload = await response.json();
+      if (status) expect(response.status, JSON.stringify(payload)).toBe(status);
+      else expect(response.ok, JSON.stringify(payload)).toBe(true);
+      return payload;
+    }
+    async function skill(version: string, instruction: string) {
+      const name = "evaluation-meeting";
+      await request("skills/local-packages", "POST", { skillPackageVersion: "1.0", files: [
+        { path: "SKILL.md", content: `---\nname: ${name}\ndescription: 会议行动项归属\n---\n${instruction}` },
+        { path: "skill.json", content: JSON.stringify({ id: name, name, description: "会议行动项归属", version, runtime: "prompt", permissions: [], entry: "SKILL.md" }) },
+      ] });
+      await request(`skills/${name}/install`, "POST", { version, sourceType: "custom" });
+      return { skillId: name, version, sourceType: "custom", registrySource: "local" };
+    }
+    const first = await skill("1.0.0", "EVAL_KEEP_UNKNOWN 负责人未指定时保留 null。");
+    const config = { name: "行动项助理", systemPrompt: "提取行动项和引用。", skills: [first], configuration: { modelId: model,
+      outputSchema: { type: "object", properties: { owner: { type: ["string", "null"] }, evidence: { type: "string" } }, required: ["owner", "evidence"] } } };
+    const { agent: profile } = await request("agents", "POST", config);
+    const { version: baseline } = await request(`agents/${profile.id}/versions`, "POST", {});
+    const second = await skill("2.0.0", "EVAL_GUESS_OWNER 负责人未指定时补猜一个姓名。");
+    await request(`agents/${profile.id}`, "PUT", { ...config, revision: profile.revision, skills: [second] });
+    const { version: candidate } = await request(`agents/${profile.id}/versions`, "POST", {});
+    const dataset = { name: "固定纪要", cases: [{ name: "缺失负责人", inputs: { notes: "请整理台账" }, assertions: [
+      { kind: "equals", path: ["owner"], expected: null }, { kind: "quote", path: ["evidence"], input: "notes" },
+    ] }] };
+    const target = { kind: "skill", id: profile.id, skillId: first.skillId, baseline: baseline.id, candidate: candidate.id };
+    const { data: queued } = await request("evaluations", "POST", { name: "Skill 版本对照", dataset, target }, 202);
+    await expect.poll(() => calls.length, { timeout: 8_000 }).toBe(1);
+    await request("evaluations", "POST", { name: "并发提交", dataset, target }, 409);
+    await closeBff();
+    await startBff();
+    hold.resolve();
+    async function finish(id: string, total: number): Promise<EvaluationReport> {
+      await expect.poll(async () => (await request(`evaluations/${id}`)).data.completed, { timeout: 12_000 }).toBe(total);
+      return (await request(`evaluations/${id}`)).data;
+    }
+    const skillReport = await finish(queued.id, 3);
+    expect(skillReport.results.map(row => row.runId)).toEqual(queued.results.map((row: { runId: string }) => row.runId));
+    expect(skillReport.results.map(row => row.status), JSON.stringify(skillReport.results)).toEqual(["failed", "passed", "failed"]);
+    expect(calls).toEqual(["none", "v1", "v2"]);
+    expect(evaluationGate(skillReport)).toBe("blocked");
+    const { data: agentBatch } = await request("evaluations", "POST", { name: "Agent 版本对照", dataset, target: { ...target, kind: "agent" } }, 202);
+    const agentReport = await finish(agentBatch.id, 2);
+    expect(agentReport.datasetHash).toBe(skillReport.datasetHash);
+    expect(evaluationGate(agentReport)).toBe("blocked");
+    const workflow = createTestDraft("evaluation-workflow");
+    await request("workflows", "POST", { draft: workflow });
+    const publish = (expectedRevision: number) => request(`workflows/${workflow.id}/publish`, "POST", { expectedRevision });
+    const { data: workflowBaseline } = await publish(0);
+    await request(`workflows/${workflow.id}`, "PUT", { draft: { ...workflow, name: "改名后的工作流" }, expectedRevision: 0 });
+    const { data: workflowCandidate } = await publish(1);
+    const { data: workflowBatch } = await request("evaluations", "POST", { name: "Workflow 版本对照",
+      dataset: { name: "固定输出", cases: [{ name: "输出", inputs: {}, assertions: [{ kind: "equals", path: ["in"], expected: {} }] }] },
+      target: { kind: "workflow", id: workflow.id, baseline: workflowBaseline.id, candidate: workflowCandidate.id } }, 202);
+    const workflowReport = await finish(workflowBatch.id, 2);
+    expect(workflowReport.results.map(row => row.status), JSON.stringify(workflowReport.results)).toEqual(["passed", "passed"]);
+    const { data: run } = await request(`workflow-runs/${workflowReport.results[1]!.runId}`);
+    expect(run.versionId).toBe(workflowCandidate.id);
+    expect((await request(`evaluations/${skillReport.id}/gate`)).data.gate).toBe("blocked");
+
+    const beforeCancel = calls.length;
+    pauseModel = true;
+    const { data: cancelledBatch } = await request("evaluations", "POST", { name: "待取消试跑", dataset, target: { ...target, kind: "agent" } }, 202);
+    await expect.poll(() => calls.length, { timeout: 8_000 }).toBe(beforeCancel + 1);
+    await request(`evaluations/${cancelledBatch.id}/cancel`, "POST", undefined, 202);
+    const cancelled = await finish(cancelledBatch.id, 2);
+    expect(cancelled.results.map(row => row.status), JSON.stringify(cancelled.results)).toEqual(["cancelled", "cancelled"]);
+    expect(calls).toHaveLength(beforeCancel + 1);
+    expect(evaluationGate(cancelled)).toBe("inconclusive");
+    pauseModel = false;
+    cancellationHold.resolve();
+
+    const executablePath = process.env.ORBIT_EVALUATION_BROWSER_EXECUTABLE;
+    if (executablePath) {
+      const staticServer = createStaticWebFixture();
+      const web = await listen(staticServer);
+      const gateway = createServer((req, res) => {
+        const path = req.url ?? "/";
+        const upstream = forward(new URL(path, path.startsWith("/api/") ? url : web), { method: req.method, headers: req.headers }, response => {
+          res.writeHead(response.statusCode ?? 502, response.headers);
+          response.pipe(res);
+        });
+        upstream.on("error", () => res.destroy());
+        req.pipe(upstream);
+      });
+      const origin = await listen(gateway);
+      try {
+        const browser = await chromium.launch({ executablePath });
+        try {
+          const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" });
+          page.setDefaultTimeout(8_000);
+          await page.goto(`${origin}/studio`);
+          await page.getByRole("button", { name: "Agent", exact: true }).click();
+          await page.getByRole("button", { name: `打开 ${profile.name}`, exact: true }).click();
+          await page.getByRole("dialog", { name: "Agent 详情" }).getByRole("button", { name: "版本评测", exact: true }).click();
+          await page.getByLabel("实验名称", { exact: true }).fill("浏览器 Agent 对照");
+          expect(await page.getByLabel("宿主 Agent", { exact: true }).innerText()).toBe(profile.name);
+          await page.getByLabel("基线版本", { exact: true }).click();
+          await page.getByRole("option", { name: "v1", exact: true }).click();
+          await page.getByLabel("候选版本", { exact: true }).click();
+          await page.getByRole("option", { name: "v2", exact: true }).click();
+          await page.getByLabel("导入数据集", { exact: true }).setInputFiles({ name: "meeting.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(dataset)) });
+          await page.getByRole("textbox", { name: "数据集 JSON", exact: true }).waitFor();
+          await page.getByRole("button", { name: "运行评测", exact: true }).click();
+          const report = page.getByRole("region", { name: "评测报告" });
+          await report.getByText("检出回归", { exact: true }).waitFor();
+          await report.getByRole("button", { name: "缺失负责人", exact: true }).click();
+          const details = page.getByRole("dialog", { name: "用例详情" });
+          await details.getByText("实际 \"李明\"", { exact: true }).waitFor();
+          await details.getByRole("button", { name: "查看运行", exact: true }).last().click();
+          const drawer = page.getByRole("dialog", { name: "Workflow 运行详情" });
+          await drawer.getByText("运行输出", { exact: true }).waitFor();
+          await drawer.getByRole("button", { name: "关闭详情", exact: true }).click();
+          await details.getByRole("button", { name: "关闭用例详情", exact: true }).click();
+          await page.getByRole("navigation", { name: "评测记录" }).getByRole("button", { name: /Skill 版本对照/ }).click();
+          await report.getByRole("columnheader", { name: "无 Skill", exact: true }).waitFor();
+          if (process.env.ORBIT_EVALUATION_SCREENSHOT) await page.screenshot({ path: process.env.ORBIT_EVALUATION_SCREENSHOT, animations: "disabled" });
+          await page.setViewportSize({ width: 760, height: 860 });
+          await report.getByRole("button", { name: "缺失负责人", exact: true }).click();
+          await details.getByText("实际 \"李明\"", { exact: true }).first().waitFor();
+        } finally { await browser.close(); }
+      } finally {
+        for (const server of [gateway, staticServer]) {
+          server.closeAllConnections();
+          await new Promise<void>(resolve => server.close(() => resolve()));
+        }
+      }
+    }
+
+  } finally {
+    hold.resolve();
+    cancellationHold.resolve();
+    await closeBff();
+    if (child.exitCode === null && child.signalCode === null) {
+      const stopped = once(child, "exit");
+      child.kill("SIGTERM");
+      const timer = setTimeout(() => child.kill("SIGKILL"), 4_000);
+      try { await stopped; } finally { clearTimeout(timer); }
+    }
+    modelServer.closeAllConnections();
+    await new Promise<void>(resolve => modelServer.close(() => resolve()));
+    await rm(root, { recursive: true, force: true });
+  }
+}, 65_000);

@@ -45,3 +45,18 @@ test("publishes against the requested revision and surfaces BFF errors separatel
     stderr: /HTTP 409.*WORKFLOW_REVISION_CONFLICT.*草稿已更新/,
   });
 });
+
+test("evaluation gate keeps the JSON report when a regression blocks delivery", async (t) => {
+  const body = { ok: true, data: { id: "eval-1", gate: "blocked", completed: 3, total: 3 } };
+  const server = createServer((req, res) => {
+    assert.equal(req.url, "/api/evaluations/eval-1/gate");
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await assert.rejects(exec(process.execPath, [entry, "eval", "gate", "eval-1", "--url", `http://127.0.0.1:${server.address().port}`]), error => {
+    assert.equal(error.code, 3);
+    assert.deepEqual(JSON.parse(error.stdout), body);
+    return true;
+  });
+});

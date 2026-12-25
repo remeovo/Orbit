@@ -1,3 +1,4 @@
+import type { EvaluationSeed } from "../features/evaluations/EvaluationForm";
 import type { WorkbenchSearchHit } from "@orbit/runtime-contracts";
 import { WorkbenchSearchDialog } from "../features/search/WorkbenchSearchDialog";
 import { isSessionHidden } from "../features/chat/lib/session-metadata";
@@ -32,6 +33,7 @@ import { WorkflowBuilderView, type WorkflowBuilderHandle } from "../pages/Workfl
 import { SettingsView } from "../pages/SettingsView";
 
 const WorkbenchView = lazy(() => import("../features/workbench/WorkbenchView").then(({ WorkbenchView }) => ({ default: WorkbenchView })));
+const EvaluationsView = lazy(() => import("../features/evaluations/EvaluationsView").then(({ EvaluationsView }) => ({ default: EvaluationsView })));
 const ChatView = lazy(() => import("../pages/ChatView").then(({ ChatView }) => ({ default: ChatView })));
 
 /** 装配工作台页面、路由和各领域状态。 */
@@ -40,6 +42,7 @@ export function App() {
     typeof window === "undefined"
       ? null
       : settingsSectionFromHash(window.location.hash);
+  const [evaluationSeed, setEvaluationSeed] = useState<EvaluationSeed>();
   const [view, setView] = useState<AppView>(
     initialSettingsSection ? "settings" : "chat",
   );
@@ -299,6 +302,7 @@ export function App() {
 
   function navigate(view: AppView): void {
     setView(view);
+    setEvaluationSeed(undefined);
     if (view === "chat") setBuilderMode(mode => mode === "active" ? "parked" : mode);
     setAgentCreating(false);
     setConfigTarget(null);
@@ -307,6 +311,11 @@ export function App() {
     if (window.location.hash.startsWith("#settings")) {
       window.history.pushState("", document.title, window.location.pathname + window.location.search);
     }
+  }
+
+  function openEvaluation(seed: EvaluationSeed) {
+    navigate("evaluations");
+    setEvaluationSeed(seed);
   }
 
   function openChatTask(task: "agent" | "builder", requirement: string) {
@@ -376,6 +385,7 @@ export function App() {
     },
     builder: { title: "Workflow", search: "搜索工作流…" },
     settings: { title: "设置" },
+    evaluations: { title: "评测" },
   };
 
   return (
@@ -491,6 +501,7 @@ export function App() {
               }}
               requestedAgentId={requestedAgentId}
               onCloseRequestedAgent={() => setRequestedAgentId(null)}
+              onEvaluate={id => openEvaluation({ kind: "agent", id })}
               onChat={agent => {
                 if (chatLocked) return;
                 setDraftWorkspaceId(undefined);
@@ -506,7 +517,7 @@ export function App() {
               onClearQuery={() => setTopQuery("")}
               onRefresh={() => refreshAgentsSafely(true)}
             />
-            <SkillsView requestedSkillId={requestedSkillId} onConsumeSkill={() => setRequestedSkillId(undefined)}
+            <SkillsView onEvaluate={skillId => openEvaluation({ kind: "skill", skillId })} requestedSkillId={requestedSkillId} onConsumeSkill={() => setRequestedSkillId(undefined)}
               active={view === "skills"}
               skills={skillRegistry}
               agents={agents}
@@ -519,7 +530,8 @@ export function App() {
               onUploadPackage={handleUploadSkillPackage}
               onRefreshRegistry={() => void handleRefreshSkillRegistry()}
             />
-            <WorkflowBuilderView ref={workflowBuilder} requestedWorkflowId={requestedWorkflowId} onConsumeWorkflow={() => setRequestedWorkflowId(undefined)} onAgentsChanged={refreshAgentsSafely} chatRequest={workflowRequest} onConsumeChatRequest={() => setWorkflowRequest(undefined)} active={view === "builder"} query={topQuery} theme={theme} onThemeToggle={handleThemeToggle} />
+            {view === "evaluations" && <Suspense fallback={<p role="status">正在打开评测…</p>}><EvaluationsView seed={evaluationSeed} /></Suspense>}
+            <WorkflowBuilderView onEvaluate={id => openEvaluation({ kind: "workflow", id })} ref={workflowBuilder} requestedWorkflowId={requestedWorkflowId} onConsumeWorkflow={() => setRequestedWorkflowId(undefined)} onAgentsChanged={refreshAgentsSafely} chatRequest={workflowRequest} onConsumeChatRequest={() => setWorkflowRequest(undefined)} active={view === "builder"} query={topQuery} theme={theme} onThemeToggle={handleThemeToggle} />
             <SettingsView
               onModelCatalogChanged={() => void workbench.refreshCatalog()}
               onOpenAgent={id => {

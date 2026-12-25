@@ -1,4 +1,4 @@
-import { Bot, Boxes, House, Moon, Search, Settings, SquarePen, Sun, Workflow } from "lucide-react";
+import { FlaskConical, Bot, Boxes, House, Moon, Search, Settings, SquarePen, Sun, Workflow } from "lucide-react";
 import type { AppView } from "../../app/types";
 import type { ThemeMode } from "../../features/settings/lib/theme";
 import {
@@ -32,6 +32,7 @@ const destinations = [
   { view: "agent", label: "Agent", icon: Bot },
   { view: "builder", label: "Workflow", icon: Workflow },
   { view: "skills", label: "Skills", icon: Boxes },
+  { view: "evaluations", label: "评测", icon: FlaskConical },
 ] as const;
 
 /** BeUI 侧栏中的图标导航与会话历史。 */
