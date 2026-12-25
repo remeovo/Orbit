@@ -7,7 +7,14 @@ export const workbenchSearchQueryLimit = 120;
 /** 可按类型筛选，也可重新确认某条结果仍然可打开。 */
 export type WorkbenchSearchInput = { query: string; kind?: WorkbenchSearchKind; targetId?: string };
 /** 打开结果只依赖类型和原始 ID，详情仍由资源页面读取。 */
-export type WorkbenchSearchHit = { kind: WorkbenchSearchKind; id: string; title: string; updatedAt: number };
+export type WorkbenchSearchHit = {
+  kind: WorkbenchSearchKind;
+  id: string;
+  title: string;
+  updatedAt: number;
+  workspaceId?: string | null;
+  agentName?: string;
+};
 /** 返回有上限的候选项及是否可以进一步缩小范围。 */
 export type WorkbenchSearchPage = { items: WorkbenchSearchHit[]; hasMore: boolean };
 /** 单个来源失败时，已完成的查询结果仍可使用。 */

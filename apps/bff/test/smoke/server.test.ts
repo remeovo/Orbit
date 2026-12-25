@@ -1919,7 +1919,7 @@ describe("bff server", () => {
         return;
       }
       req.resume();
-      json(res, 200, { ok: true, items: [{ kind: "session", id: "s1", title: "周报", updatedAt: 1 }], hasMore: false });
+      json(res, 200, { ok: true, items: [{ kind: "session", id: "s1", title: "周报", updatedAt: 1, agentName: "周报助手" }], hasMore: false });
     });
     const base = await startBff(await listen(upstream));
     const post = (path: string, input: unknown, headers: HeadersInit = {}) => fetch(`${base}${path}`, {
@@ -1928,9 +1928,10 @@ describe("bff server", () => {
     const agent = await post("/api/agents", { name: "周报 Agent", systemPrompt: "只出现在提示词" });
     expect(agent.status).toBe(201);
     const { agent: { id } } = await agent.json();
-    const created = await post("/api/workbench/sessions", { title: "归档前的周报对话", modelId: "qa" }).then(res => res.json());
+    const { data: space } = await post("/api/local-agent-spaces", { name: "报告工作区" }).then(res => res.json());
+    const created = await post("/api/workbench/sessions", { title: "归档前的周报对话", modelId: "qa", workspaceId: space.id }).then(res => res.json());
     expect(await post("/api/search/query", { query: "周报", kind: "workbench" }).then(res => res.json())).toMatchObject({
-      items: [{ id: created.data.id, title: "归档前的周报对话" }],
+      items: [{ id: created.data.id, title: "归档前的周报对话", workspaceId: space.id }],
     });
     const archived = await fetch(`${base}/api/workbench/sessions/${created.data.id}/lifecycle`, {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revision: 0, lifecycle: "archived" }),
@@ -1947,7 +1948,7 @@ describe("bff server", () => {
     const response = await post("/api/search/query", { query: "周报" });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, items: [
-      { kind: "session", id: "s1", title: "周报", updatedAt: 1 },
+      { kind: "session", id: "s1", title: "周报", updatedAt: 1, agentName: "周报助手" },
       { kind: "agent", id, title: "周报 Agent", updatedAt: expect.any(Number) },
     ], unavailable: [], hasMore: false });
     expect((await post("/api/search/query", { query: "只出现在提示词", kind: "agent" }).then(res => res.json())).items).toEqual([]);

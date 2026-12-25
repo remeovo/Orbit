@@ -24,7 +24,9 @@
 .orbit-search-results li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 58px; align-items: center; gap: 10px; min-height: 40px; padding: 7px 10px; border-radius: 7px; cursor: pointer; color: var(--text-soft); font-size: 12px; }
 .orbit-search-results li[aria-selected="true"] { background: var(--accent-soft); color: var(--text-main); box-shadow: inset 2px 0 var(--ring); }
 .orbit-search-results li[aria-disabled="true"] { cursor: wait; }
-.orbit-search-result-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text-main); }
+.orbit-search-result-copy { display: flex; flex-direction: column; min-width: 0; }
+.orbit-search-result-title, .orbit-search-result-context { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orbit-search-result-title { font-size: 14px; color: var(--text-main); }
 .orbit-search-date { text-align: right; }
 .orbit-search-status { padding: 9px 18px 3px; color: var(--text-soft); font-size: 13px; }
 .orbit-search-empty { padding: 22px 18px; }

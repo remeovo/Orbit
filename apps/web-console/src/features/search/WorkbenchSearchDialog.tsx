@@ -4,7 +4,7 @@ import { workbenchSearchKinds, workbenchSearchQueryLimit, type WorkbenchSearchHi
 import { searchWorkbench } from "../../api/workbench-search";
 import { Button } from "../../components/beui/components/motion/button/base";
 import { useRowCursor } from "../../components/beui/lib/hooks/use-row-cursor";
-import { getErrorMessage } from "../../lib/errors/error-factory";
+import { getErrorMessage, UserInputError } from "../../lib/errors/error-factory";
 import { useWorkbenchSearch } from "./use-workbench-search";
 import "./workbench-search.css";
 
@@ -18,9 +18,10 @@ const categories = {
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { month: "short", day: "numeric" });
 
 /** Web 与桌面共用的标题搜索面板。 */
-export function WorkbenchSearchDialog({ onClose, onOpenResult, isVisible, shortcut }: {
+export function WorkbenchSearchDialog({ onClose, onOpenResult, isVisible, workspaceName, shortcut }: {
   onClose: () => void;
   onOpenResult: (hit: WorkbenchSearchHit, signal: AbortSignal) => void | Promise<void>;
+  workspaceName: (hit: WorkbenchSearchHit) => string | undefined;
   isVisible: (hit: WorkbenchSearchHit) => boolean;
   shortcut: string;
 }) {
@@ -66,7 +67,7 @@ export function WorkbenchSearchDialog({ onClose, onOpenResult, isVisible, shortc
     try {
       const target = await searchWorkbench({ query: query.trim(), kind: hit.kind, targetId: hit.id }, controller.signal);
       controller.signal.throwIfAborted();
-      if (target.unavailable.length) throw new Error("暂时无法打开此结果，请稍后重试。");
+      if (target.unavailable.length) throw new UserInputError("暂时无法打开此结果，请稍后重试。");
       if (!target.items.length) {
         setNotice("这条结果已失效，已重新查找。");
         retry();
@@ -128,10 +129,14 @@ export function WorkbenchSearchDialog({ onClose, onOpenResult, isVisible, shortc
         <ul id={`${id}-results`} role="listbox" aria-label="搜索结果" aria-busy={loading || opening} className="orbit-search-results">
           {rows.map(({ hit, id: key }, index) => {
             const { label, Icon } = categories[hit.kind];
+            const context = [workspaceName(hit), hit.agentName].filter(Boolean).join(" · ");
             return <li key={key} id={optionId(index)} role="option" aria-selected={index === activeIndex} aria-disabled={opening}
               onPointerMove={() => moveTo(key)} onMouseDown={event => event.preventDefault()} onClick={() => void open(hit)}>
               <Icon size={16} aria-hidden="true" />
-              <span className="orbit-search-result-title" title={hit.title}>{hit.title}</span>
+              <span className="orbit-search-result-copy">
+                <span className="orbit-search-result-title" title={hit.title}>{hit.title}</span>
+                {context && <span className="orbit-search-result-context" title={context}>{context}</span>}
+              </span>
               <span className="orbit-search-result-type">{label}</span>
               <span className="orbit-search-date">{hit.updatedAt > 0 ? dateFormat.format(hit.updatedAt) : ""}</span>
             </li>;

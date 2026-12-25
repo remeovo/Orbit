@@ -85,6 +85,11 @@ try {
   const sessions = join(profile, "workspace", ".sessions");
   await mkdir(sessions, { recursive: true });
   await writeFile(join(sessions, `session_${legacySession.id}.json`), JSON.stringify(legacySession));
+  const duplicateSession = { ...legacySession, id: "duplicate-search-chat", createdAt: 3, updatedAt: 1,
+    agent: { id: "search-agent", name: "桌面验收助手", skills: [] },
+    history: [legacySession.history[0], { role: "assistant", content: "同名会话的验收回复" }],
+  };
+  await writeFile(join(sessions, `session_${duplicateSession.id}.json`), JSON.stringify(duplicateSession));
   const started = performance.now();
   app = await electron.launch({ executablePath, args: [`--user-data-dir=${profile}`], env, timeout: 30_000 });
   const page = await app.firstWindow({ timeout: 30_000 });

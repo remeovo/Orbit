@@ -65,7 +65,8 @@ export class WorkbenchRepository {
   /** 逐行读取活跃会话元数据，避开回合和内存正文。 */
   searchSessionTitles(input: WorkbenchSearchInput) {
     const select = `select 'workbench' as kind, id, json_extract(content_json, '$.title') as title,
-      updated_at as updatedAt from workbench_sessions where tenant_id=? and lifecycle='active'`;
+      json_extract(content_json, '$.workspaceId') as workspaceId, updated_at as updatedAt
+      from workbench_sessions where tenant_id=? and lifecycle='active'`;
     const rows = input.targetId
       ? this.db.prepare(`${select} and id=?`).iterate(this.tenantId, input.targetId)
       : this.db.prepare(select).iterate(this.tenantId);

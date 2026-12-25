@@ -72,15 +72,15 @@ export class AgentHost {
     if (targetId) {
       const record = this.sessions.get(targetId)?.record;
       const summary = record ? summarizeSession(record) : this.summaries.get(targetId);
-      if (summary?.title) yield { kind: "session", id: targetId, title: summary.title, updatedAt: summary.updatedAt };
+      if (summary?.title) yield { kind: "session", id: targetId, title: summary.title, updatedAt: summary.updatedAt, agentName: summary.agent?.name };
       return;
     }
-    for (const { id, title, updatedAt } of this.summaries.values()) {
-      if (title && !this.sessions.has(id)) yield { kind: "session", id, title, updatedAt };
+    for (const { id, title, updatedAt, agent } of this.summaries.values()) {
+      if (title && !this.sessions.has(id)) yield { kind: "session", id, title, updatedAt, agentName: agent?.name };
     }
     for (const { record } of this.sessions.values()) {
-      const { id, title, updatedAt } = summarizeSession(record);
-      if (title) yield { kind: "session", id, title, updatedAt };
+      const { id, title, updatedAt, agent } = summarizeSession(record);
+      if (title) yield { kind: "session", id, title, updatedAt, agentName: agent?.name };
     }
   }
 

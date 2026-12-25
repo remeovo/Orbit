@@ -9,7 +9,7 @@ import { AgentBuilderDialog } from "../features/agent-builder/AgentBuilderDialog
 import { ChatAgentDrawer } from "../features/chat/components/ChatAgentDrawer";
 import { fetchAgents, type AgentProfile } from "../api/index";
 import { ErrorNotice } from "../components/feedback/ErrorNotice";
-import { getErrorMessage } from "../lib/errors/error-factory";
+import { getErrorMessage, UserInputError } from "../lib/errors/error-factory";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   settingsSectionFromHash,
@@ -28,7 +28,7 @@ import { WorkspaceTopBar } from "../components/layout/WorkspaceTopBar";
 import { AnimatedSidebarInset } from "../components/beui/components/motion/animated-sidebar";
 import { AgentView } from "../pages/AgentView";
 import { SkillsView } from "../pages/SkillsView";
-import { WorkflowBuilderView } from "../pages/WorkflowBuilderView";
+import { WorkflowBuilderView, type WorkflowBuilderHandle } from "../pages/WorkflowBuilderView";
 import { SettingsView } from "../pages/SettingsView";
 
 const WorkbenchView = lazy(() => import("../features/workbench/WorkbenchView").then(({ WorkbenchView }) => ({ default: WorkbenchView })));
@@ -111,6 +111,7 @@ export function App() {
   } = useAgents();
   const workbench = useWorkbench(async () => { await refreshAgentsSafely(); await reloadLocalSkills(); }, draftWorkspaceId);
   const [requestedSkillId, setRequestedSkillId] = useState<string>();
+  const workflowBuilder = useRef<WorkflowBuilderHandle>(null);
   const [requestedWorkflowId, setRequestedWorkflowId] = useState<string>();
   const {
     sessions,
@@ -180,18 +181,20 @@ export function App() {
 
   async function openSearchResult(hit: WorkbenchSearchHit, signal: AbortSignal) {
     if (hit.kind === "workbench" || hit.kind === "session") {
-      if (chatLocked) throw new Error("请等当前对话操作完成，或先保存方案，再切换会话。");
+      if (chatLocked) throw new UserInputError("请等当前对话操作完成，或先保存方案，再切换会话。");
       if (hit.kind === "session" && !sessions.some(session => session.id === hit.id)) await refreshSessions(signal);
       signal.throwIfAborted();
       openConversation(hit.kind === "workbench" ? `workbench:${hit.id}` : hit.id);
     } else if (hit.kind === "agent") {
       const current = agents.some(agent => agent.id === hit.id) ? agents : await refreshAgents(false, signal);
       signal.throwIfAborted();
-      if (!current.some(agent => agent.id === hit.id)) throw new Error("此 Agent 已不存在，请重新查找。");
+      if (!current.some(agent => agent.id === hit.id)) throw new UserInputError("此 Agent 已不存在，请重新查找。");
       navigate("agent");
       setRequestedAgentId(hit.id);
     } else {
-      setRequestedWorkflowId(hit.id);
+      if (!workflowBuilder.current) throw new UserInputError("Workflow 画布尚未就绪，请稍后重试。");
+      await workflowBuilder.current.openDraft(hit.id, signal);
+      signal.throwIfAborted();
       navigate("builder");
     }
   }
@@ -516,7 +519,7 @@ export function App() {
               onUploadPackage={handleUploadSkillPackage}
               onRefreshRegistry={() => void handleRefreshSkillRegistry()}
             />
-            <WorkflowBuilderView requestedWorkflowId={requestedWorkflowId} onConsumeWorkflow={() => setRequestedWorkflowId(undefined)} onAgentsChanged={refreshAgentsSafely} chatRequest={workflowRequest} onConsumeChatRequest={() => setWorkflowRequest(undefined)} active={view === "builder"} query={topQuery} theme={theme} onThemeToggle={handleThemeToggle} />
+            <WorkflowBuilderView ref={workflowBuilder} requestedWorkflowId={requestedWorkflowId} onConsumeWorkflow={() => setRequestedWorkflowId(undefined)} onAgentsChanged={refreshAgentsSafely} chatRequest={workflowRequest} onConsumeChatRequest={() => setWorkflowRequest(undefined)} active={view === "builder"} query={topQuery} theme={theme} onThemeToggle={handleThemeToggle} />
             <SettingsView
               onModelCatalogChanged={() => void workbench.refreshCatalog()}
               onOpenAgent={id => {
@@ -545,6 +548,10 @@ export function App() {
         </AnimatedSidebarInset>
       </ChatApp>
       {searchOpen && <WorkbenchSearchDialog shortcut={searchShortcut} onClose={() => setSearchOpen(false)} onOpenResult={openSearchResult}
+        workspaceName={hit => {
+          const id = hit.kind === "workbench" ? hit.workspaceId : hit.kind === "session" ? spaceDirectory.assignments[hit.id] : undefined;
+          return spaceDirectory.spaces.find(space => space.id === id)?.name;
+        }}
         isVisible={hit => hit.kind !== "session" || !isSessionHidden(hit.id, sessionMetadata)} />}
     </div>
   );

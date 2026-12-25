@@ -15,11 +15,11 @@ export class SessionSearchService {
       throw new Error("普通会话搜索暂不可用。");
     }
     return { hasMore, items: items.map(value => {
-      const { kind, id, title, updatedAt } = getObject(value);
+      const { kind, id, title, updatedAt, agentName } = getObject(value);
       if (kind !== "session" || typeof id !== "string" || typeof title !== "string" || typeof updatedAt !== "number" || !Number.isFinite(updatedAt)) {
         throw new Error("普通会话搜索响应无效。");
       }
-      return { kind, id, title, updatedAt } satisfies WorkbenchSearchHit;
+      return { kind, id, title, updatedAt, ...(typeof agentName === "string" && agentName.trim() ? { agentName } : {}) } satisfies WorkbenchSearchHit;
     }) };
   }
 }
