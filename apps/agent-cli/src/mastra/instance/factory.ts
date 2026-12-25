@@ -12,6 +12,8 @@ import { MASTRA_TOOL_REGISTRY } from "../tools/index.js";
 import { MASTRA_WORKFLOW_REGISTRY } from "../workflows/index.js";
 import { installWorkflowSnapshotBudget } from "../storage/workflow-snapshot-budget.js";
 
+import { registerWorkflowScheduleTarget, WorkflowScheduleEvents } from "../workflows/workflow-schedules.js";
+
 export type SharedMastraRuntime = {
   mastra: Mastra;
   storage: LibSQLStore;
@@ -23,6 +25,7 @@ export type SharedMastraRuntime = {
 type MastraRuntimeOptions = {
   root?: string;
   persistenceEnabled?: boolean;
+  localWorkflowSchedules?: boolean;
 };
 
 const runtimes = new Map<string, Promise<SharedMastraRuntime>>();
@@ -78,8 +81,10 @@ async function createMastraRuntime(options: MastraRuntimeOptions): Promise<Share
     tools: MASTRA_TOOL_REGISTRY,
     memory: { [ORBIT_MASTRA_MEMORY_KEY]: memory },
     storage,
+    ...(options.localWorkflowSchedules ? { scheduler: { enabled: true }, pubsub: new WorkflowScheduleEvents() } : {}),
     logger: new ConsoleLogger({ name: "orbit-agent-runtime", level: LogLevel.WARN }),
     observability: new NoOpObservability(),
   });
+  if (options.localWorkflowSchedules) registerWorkflowScheduleTarget(mastra);
   return { mastra, storage, memory, paths, persistenceEnabled };
 }

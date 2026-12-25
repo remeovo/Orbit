@@ -3,6 +3,7 @@ import { Drawer } from "../../../../components/beui/components/motion/drawer";
 import { Clock3, GitCommitHorizontal, History, RefreshCw, Rocket, RotateCcw, X } from "lucide-react";
 import type { WorkflowVersionSummary } from "../../../../api/index";
 import type { WorkflowDraft } from "@orbit/workflow-core";
+import { WorkflowSchedulesPanel } from "../../schedules/WorkflowSchedulesPanel";
 import { WorkflowRegressionPanel } from "../regression/WorkflowRegressionPanel";
 
 function dateTime(value: number): string {
@@ -78,6 +79,8 @@ export function WorkflowLifecyclePanel(props: {
 
         {props.open ? <WorkflowRegressionPanel key={props.draft.id} draft={props.draft} versions={props.versions}
           canRun={props.canPublish && (props.state === "idle" || props.state === "error")} onOpenRun={props.onOpenRun} /> : null}
+
+        {props.open ? <WorkflowSchedulesPanel key={props.draft.id} workflowId={props.draft.id} versions={props.versions} onOpenRun={props.onOpenRun} /> : null}
 
         <section className="workflow-version-section">
           <div className="workflow-version-section-head">

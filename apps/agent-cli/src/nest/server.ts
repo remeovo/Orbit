@@ -19,6 +19,7 @@ import { OrbitShutdownService } from "./orbit-shutdown.service.js";
 import { createAgentServiceAuthMiddleware } from "./agent-service-auth.middleware.js";
 import { createAgentTenantMiddleware, resolveAgentDeploymentMode, type AgentDeploymentMode } from "./agent-tenant.middleware.js";
 import { mountAgentSpaceHttp } from "./agent-space-http.js";
+import { isLocalPersistenceEnabled } from "../config/runtime-config.js";
 import { mountOrganizationChatHttp } from "./sessions/organization-chat-http.js";
 
 /** Nest HTTP 装配选项；与独立入口共用服务认证和资源关闭契约。 */
@@ -99,9 +100,10 @@ export async function createNestAgentHttpServer(
   const metrics = createWorkflowMetricsMiddleware();
   const mode = resolveAgentDeploymentMode(options.mode);
   const tenantBoundary = createAgentTenantMiddleware(mode, token);
+  const localWorkflowSchedules = mode === "local" && !options.mastra && isLocalPersistenceEnabled();
   const sharedRuntime = options.mastra
     ? null
-    : await getOrCreateMastraRuntime({ root: options.runtimeRoot });
+    : await getOrCreateMastraRuntime({ root: options.runtimeRoot, localWorkflowSchedules });
   const mastra = options.mastra ?? sharedRuntime?.mastra;
   if (!mastra) throw new Error("Mastra runtime is required to create the Nest Agent service");
   let cleaned = false;
@@ -122,7 +124,7 @@ export async function createNestAgentHttpServer(
     if (!signal) options.releaseRuntime?.();
   };
   const app = await NestFactory.create<NestExpressApplication>(
-    AgentAppModule.register({ service, mastra, cleanupMastra }),
+    AgentAppModule.register({ service, mastra, cleanupMastra, localWorkflowSchedules }),
     { logger: false, forceCloseConnections: mode === "saas" },
   );
   app.use(metrics);
@@ -135,5 +137,6 @@ export async function createNestAgentHttpServer(
   if (service.organizationChat) mountOrganizationChatHttp(app.getHttpAdapter().getInstance(), service.organizationChat);
   app.useGlobalFilters(new OrbitHttpExceptionFilter());
   if (options.enableShutdownHooks) app.enableShutdownHooks(["SIGINT", "SIGTERM"]);
+  if (localWorkflowSchedules) await mastra.startWorkers();
   return new NestAgentServer(app, app.get(OrbitShutdownService), token);
 }

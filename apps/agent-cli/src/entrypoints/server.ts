@@ -55,6 +55,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<AgentSe
       await host.initialize();
       // HTTP 工作台允许先启动再配置连接；未选择模型时在执行前明确报错。
       service = await createMastraAgentService(options.app ?? createAgentAppRuntime({ model: getDefaultModel() }), host, {
+        localWorkflowSchedules: mode === "local" && !options.serverFactory && isLocalPersistenceEnabled(),
         localSpace: mode === "local" && !!agentServiceToken,
         recoverOrganizationWorkflows: mode === "saas",
       });

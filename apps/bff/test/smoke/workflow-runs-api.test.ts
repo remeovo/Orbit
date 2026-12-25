@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { WorkflowSchedule } from "@orbit/runtime-contracts";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -60,7 +62,7 @@ function runFrom(body: Record<string, unknown>, id: string) {
   };
 }
 
-async function startMockAgent(statusByWorkflow?: Map<string, string>): Promise<string> {
+async function startMockAgent(statusByWorkflow?: Map<string, string>, schedules = new Map<string, WorkflowSchedule>(), loseFirstStartResponse = false): Promise<string> {
   let sequence = 0;
   const runs = new Map<string, ReturnType<typeof runFrom>>();
   const receipts = new Map<string, string>();
@@ -68,6 +70,12 @@ async function startMockAgent(statusByWorkflow?: Map<string, string>): Promise<s
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const body = req.method === "GET" ? {} : await readBody(req);
     seen.push({ method: req.method ?? "GET", path: `${url.pathname}${url.search}`, body, lastEventId: typeof req.headers["last-event-id"] === "string" ? req.headers["last-event-id"] : undefined });
+    if (url.pathname === "/workflow-schedules") {
+      if (req.method === "GET") return json(res, 200, { data: [...schedules.values()] });
+      const schedule = { ...body, id: `schedule_${randomUUID()}`, status: "active", nextFireAt: Date.now() + 60_000 } as WorkflowSchedule;
+      schedules.set(schedule.id, schedule);
+      return json(res, 201, { data: schedule });
+    }
     if (req.method === "POST" && url.pathname === "/workflow-runs") {
       const run = runFrom(body, typeof body.run_id === "string" ? body.run_id : `run-${++sequence}`);
       const hasApproval = ((body.workflow as { nodes?: Array<{ type?: string }> }).nodes ?? [])
@@ -90,6 +98,7 @@ async function startMockAgent(statusByWorkflow?: Map<string, string>): Promise<s
         });
       }
       runs.set(run.id, run);
+      if (loseFirstStartResponse) { loseFirstStartResponse = false; res.destroy(); return; }
       json(res, 201, { ok: true, run });
       return;
     }
@@ -178,6 +187,47 @@ afterEach(async () => {
 });
 
 describe("workflow-runs API smoke", () => {
+  it("dispatches each native claim once, skips overlap and overdue claims, and pins the published version", async () => {
+    const schedules = new Map<string, WorkflowSchedule>();
+    const statuses = new Map<string, string>();
+    const baseUrl = await startBff(await startMockAgent(statuses, schedules, true));
+    const draft = createTestDraft("schedule-flow");
+    const schedulePath = "/api/workflow-schedules";
+    const listPath = `${schedulePath}?workflowId=${draft.id}`;
+    expect((await request(baseUrl, "/api/workflows", "POST", { draft })).status).toBe(201);
+    const { data: version } = await request(baseUrl, `/api/workflows/${draft.id}/publish`, "POST", { expectedRevision: 0 }).then(res => res.json());
+    const binding = { workflowId: draft.id, versionId: version.id, time: "09:00", timezone: "Asia/Shanghai", weekday: null, inputs: { sample: "pinned" } };
+    expect((await request(baseUrl, schedulePath, "POST", { ...binding, versionId: "missing" })).status).toBe(404);
+    const response = await request(baseUrl, schedulePath, "POST", binding);
+    expect(response.status).toBe(201);
+    const { data: plan } = await response.json();
+    const native = schedules.get(plan.id)!;
+    native.claim = { id: "native-first", scheduledAt: Date.now() };
+    const readHistory = async () => (await request(baseUrl, listPath).then(res => res.json())).data[0].history;
+    await expect.poll(async () => (await readHistory())[0]?.status, { timeout: 7_500 }).toBe("started");
+    const [first] = await readHistory();
+    const run = (await request(baseUrl, `/api/workflow-runs/${first.runId}`).then(res => res.json())).data;
+    expect(run).toMatchObject({ versionId: version.id, inputs: binding.inputs });
+    const { data: activity } = await request(baseUrl, "/api/workflow-runs/activity").then(res => res.json());
+    expect(activity.items).toEqual([expect.objectContaining({ id: first.runId, scheduleId: plan.id })]);
+    // Leave the first upstream run queued to exercise the overlap guard.
+    native.claim = { id: "native-second", scheduledAt: Date.now() };
+    await expect.poll(async () => (await readHistory())[0]?.status, { timeout: 4_500 }).toBe("overlap");
+    native.claim = { id: "native-expired", scheduledAt: Date.now() - 120_000 };
+    await expect.poll(async () => (await readHistory()).some((entry: { status: string }) => entry.status === "missed"), { timeout: 4_500 }).toBe(true);
+    expect(seen.filter(item => item.method === "POST" && item.path === "/workflow-runs")).toHaveLength(1);
+    statuses.set(draft.id, "succeeded");
+    native.status = "paused";
+    const intent = { requestId: randomUUID() };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await request(baseUrl, `${schedulePath}/${plan.id}/run`, "POST", intent)).status).toBe(202);
+    }
+    const started = (await readHistory()).filter((entry: { status: string }) => entry.status === "started");
+    expect(started).toHaveLength(2);
+    expect(started[0].runId).not.toBe(first.runId);
+    expect(seen.filter(item => item.method === "POST" && item.path === "/workflow-runs")).toHaveLength(2);
+  }, 20_000);
+
   it("lists cross-workflow summaries, reconciles before filtering, and retries the same version once", async () => {
     const statuses = new Map<string, string>();
     const baseUrl = await startBff(await startMockAgent(statuses));

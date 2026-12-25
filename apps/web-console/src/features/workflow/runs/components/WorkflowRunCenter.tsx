@@ -55,7 +55,7 @@ export function WorkflowRunCenter({ active, workflows }: { active: boolean; work
       <thead><tr><th scope="col">Workflow</th><th scope="col">状态</th><th scope="col">开始时间</th><th scope="col">耗时</th></tr></thead>
       <tbody>{result.data.items.map(item => <tr key={item.id} data-active-run={item.status === "waiting" || item.status === "running" || item.status === "queued"}>
         <th scope="row"><button type="button" className="orbit-run-center-link" onClick={event => { openedFrom.current = event.currentTarget; setSelected(item); }}>
-          <span><strong>{item.workflowName}</strong><small>{item.version === null ? runModeLabels[item.mode] : `v${item.version}`} · {item.id.slice(0, 8)}</small></span><ArrowUpRight size={14} aria-hidden="true" />
+          <span><strong>{item.workflowName}</strong><small>{item.version === null ? runModeLabels[item.mode] : `v${item.version}`}{item.scheduleId ? " · 定时计划" : ""} · {item.id.slice(0, 8)}</small></span><ArrowUpRight size={14} aria-hidden="true" />
         </button></th>
         <td><span className="orbit-run-center-status" data-status={item.status}>{runStatusLabels[item.status]}</span></td>
         <td>{runDate.format(item.startedAt ?? item.createdAt)}</td>
@@ -70,7 +70,7 @@ export function WorkflowRunCenter({ active, workflows }: { active: boolean; work
     {active && selected && <WorkflowRunCenterDetail key={selected.id} item={selected} onClose={closeDetail} onChanged={next => {
       refresh();
       if (next.id !== selected.id) setSelected(current => current?.id === selected.id ? {
-        ...current, id: next.id, status: next.status, createdAt: next.createdAt, startedAt: next.startedAt, finishedAt: next.finishedAt,
+        ...current, id: next.id, scheduleId: undefined, status: next.status, createdAt: next.createdAt, startedAt: next.startedAt, finishedAt: next.finishedAt,
       } : current);
     }} />}
   </div>;

@@ -10,6 +10,7 @@ import { _electron as electron } from "playwright";
 import { startModelProvider } from "../../agent-cli/test/fixtures/model-provider.ts";
 import { verifyProductActions } from "./product-actions.mjs";
 import { verifyDesktopBackup } from "./backup-smoke.mjs";
+import { createWorkflowSchedule, verifyWorkflowSchedule, verifyScheduleAfterRestart } from "./workflow-schedules-smoke.mjs";
 import { launchRunCenterFixtures, runCenterModelPrompt, verifyWorkflowRunCenter } from "./workflow-run-center-smoke.mjs";
 
 const executablePath = fileURLToPath(new URL(`../dist/Orbit-darwin-${process.arch}/Orbit.app/Contents/MacOS/Orbit`, import.meta.url));
@@ -101,6 +102,8 @@ try {
 
   await verifyProductActions(page, reference, Boolean(env.ORBIT_AGENT_SPACE_IMAGE_ID));
 
+  const schedule = await createWorkflowSchedule(page);
+
   const portFile = join(profile, "workspace", "desktop-port.txt");
   const origin = new URL(page.url()).origin;
   const originalPort = await readFile(portFile, "utf8");
@@ -142,6 +145,7 @@ try {
   assert.deepEqual(servicePids(), runtimePids);
   assert.equal(await page.evaluate(async () => (await window.orbitDesktopDiagnostics.locations()).workspace), join(profile, "workspace"));
   console.log("关闭窗口与重开验收通过。后台模型请求完成，窗口重开后可读到结果，服务进程保持不变。");
+  const scheduledRun = await verifyWorkflowSchedule(page, schedule);
   await verifyWorkflowRunCenter(page, failedRun);
 
   // 记录调用的原生对话框，实际杀掉本次启动的子进程，避免人工关闭测试对话框。
@@ -166,6 +170,7 @@ try {
   app = await electron.launch({ executablePath, args, env, timeout: 30_000 });
   const reopened = await app.firstWindow();
   await reopened.waitForURL(`${origin}/studio`);
+  await verifyScheduleAfterRestart(reopened, schedule.id, scheduledRun);
   await reopened.getByRole("list", { name: "最近对话" }).getByText("模型连接失败检查", { exact: true }).click();
   await reopened.getByText("本机模型验收完成", { exact: true }).waitFor();
   assert.equal(provider.requests.length, beforeReopen);
