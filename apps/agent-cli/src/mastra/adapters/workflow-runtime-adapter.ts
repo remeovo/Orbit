@@ -554,8 +554,13 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
   private async projectSnapshot(snapshot: WorkflowRunSnapshot): Promise<WorkflowRunSnapshot> {
     if (snapshot.status === "failed" && isWorkflowOutputLimitError(snapshot.error)) return snapshot;
     const projected = projectWorkflowRuntimeEvents(snapshot, await this.journal.listWorkflow(snapshot.id));
-    assertWorkflowOutputBudget(projected, WORKFLOW_OUTPUT_LIMITS.snapshotBytes);
-    return projected;
+    // 早期分支审批可能只持久化了等待快照，旧 journal 没有对应的 run.waiting。
+    const current = projected.status === "waiting" && snapshot.status === "waiting" && snapshot.waiting?.waiting
+      && !projected.waiting?.waiting && (!projected.waiting || projected.waiting.nodeId === snapshot.waiting.nodeId)
+      ? { ...projected, waiting: snapshot.waiting }
+      : projected;
+    assertWorkflowOutputBudget(current, WORKFLOW_OUTPUT_LIMITS.snapshotBytes);
+    return current;
   }
 
   private eventMapper(record: StoredMastraWorkflowRun): MastraWorkflowEventMapper {
@@ -759,14 +764,16 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     if (!productStepId) return undefined;
     const node = record.ir.nodes.find((candidate) => candidate.id === productStepId);
     if (!node) return productStepId;
-    if (node.kind === "subworkflow") {
+    if (node.kind === "subworkflow" || node.kind === "human-approval") {
       const compiled = this.compiler.compile(record.ir, { targetNodeId: record.targetNodeId });
       const state = await compiled.workflow.getWorkflowRunById(record.nativeRunId, { withNestedWorkflows: true });
+      const suspendedSteps = state ? getWorkflowSuspendedSteps(state) : [];
+      if (node.kind === "human-approval") {
+        // 条件分支中的审批经由 Mastra 内部 Workflow 挂起，恢复时需要完整执行路径。
+        return suspendedSteps.find((item) => item.path.at(-1) === node.id)?.path ?? productStepId;
+      }
       const containerId = `${node.id}-container`;
-      const suspended = state
-        ? getWorkflowSuspendedSteps(state).find((item) => item.path[0] === containerId || item.path.includes(containerId))
-        : undefined;
-      return suspended?.path ?? containerId;
+      return suspendedSteps.find((item) => item.path.includes(containerId))?.path ?? containerId;
     }
     return node.kind === "loop" || node.kind === "iteration" || node.kind === "parallel"
       ? `${node.id}-container`

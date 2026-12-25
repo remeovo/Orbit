@@ -235,6 +235,41 @@ describe("mastra/workflows/compiler-adapter", () => {
     expect((rejectResult as { result?: { nodeOutputs?: Record<string, unknown> } }).result?.nodeOutputs).not.toHaveProperty("approved-end");
   });
 
+  it("拒绝出口未连接时，跳过其他审批出口的公共后继", async () => {
+    root = await mkdtemp(path.join(tmpdir(), "orbit-mastra-approval-join-"));
+    const runtime = await getOrCreateMastraRuntime({ root, persistenceEnabled: false });
+    const registry = createBuiltinWorkflowExecutorRegistry();
+    const config = builtinNodeRegistry.get("human-approval")!.createDefaultConfig();
+    config.policyId = "policy-1";
+    config.timeoutPolicy = "error-route";
+    const source = draft();
+    source.nodes = [node("start", "start", { inputs: [] }), node("human-approval", "approval", config),
+      node("end", "end", { outputs: [] })];
+    source.edges = [
+      { id: "start-approval", source: { nodeId: "start", portId: "out" }, target: { nodeId: "approval", portId: "in" } },
+      { id: "approve-end", source: { nodeId: "approval", portId: "approved" }, target: { nodeId: "end", portId: "in" } },
+      { id: "error-end", source: { nodeId: "approval", portId: "error" }, target: { nodeId: "end", portId: "in" } },
+    ];
+    const compiler = new MastraWorkflowCompilerAdapter({ mastra: runtime.mastra, executors: registry });
+    const compiled = compiler.compile(compileWorkflowForRuntime(source, { executors: registry.identities(), approvalPolicies: { hasPolicy: () => true } }));
+    for (const action of ["reject", "approve"] as const) {
+      const id = `native-approval-join-${action}`;
+      const run = await compiled.workflow.createRun({ runId: id });
+      const waiting = await run.start({ inputData: createMastraWorkflowFrame({ productRunId: id, nativeRunId: id }) });
+      expect(waiting.status).toBe("suspended");
+      const payload = (waiting as { suspendPayload?: { approval?: { interruptId?: string } } }).suspendPayload?.approval;
+      const result = await run.resume({ step: "approval", resumeData: { interruptId: payload?.interruptId, action, data: {} } });
+      if (action === "reject") {
+        expect(result).toMatchObject({ status: "success", result: { nodeOutputs: { approval: { rejected: { action } } } } });
+        const frame = (result as { result?: { nodeOutputs: Record<string, unknown>; output?: unknown } }).result;
+        expect(frame?.output).toBeUndefined();
+        expect(frame?.nodeOutputs).not.toHaveProperty("end");
+      } else {
+        expect(result).toMatchObject({ status: "success", result: { output: {}, nodeOutputs: { end: {} } } });
+      }
+    }
+  });
+
   it("将 Parallel 分支编译为 bounded foreach，并只在 Merge 后继续顶层流程", async () => {
     root = await mkdtemp(path.join(tmpdir(), "orbit-mastra-workflow-parallel-"));
     const runtime = await getOrCreateMastraRuntime({ root, persistenceEnabled: false });

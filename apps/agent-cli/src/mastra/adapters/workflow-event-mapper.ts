@@ -431,7 +431,9 @@ export class MastraWorkflowEventMapper {
   ): WorkflowRuntimeEventInput[] {
     const events: WorkflowRuntimeEventInput[] = [];
     for (const [nodeId, node] of Object.entries(next.nodeRuns)) {
-      if (previous.nodeRuns[nodeId]?.status === node.status) continue;
+      const prior = previous.nodeRuns[nodeId];
+      // 原生事件可能先报告失败，最终结果才包含节点错误。
+      if (prior?.status === node.status && !(node.status === "failed" && node.error && !prior.error)) continue;
       const child = Object.values(previous.childRuns ?? {}).find((item) => item.parentNodeId === nodeId && !item.instanceId);
       events.push({
         type: "node.status",
@@ -447,10 +449,10 @@ export class MastraWorkflowEventMapper {
       if (node.output) events.push({ type: "node.output", nodeId, output: node.output });
     }
     if (next.status === "waiting") {
-      const waiting = Object.values(next.nodeRuns).find((node) => node.status === "waiting");
-      if (waiting) events.push({
+      const nodeId = next.waiting?.nodeId ?? Object.values(next.nodeRuns).find((node) => node.status === "waiting")?.nodeId;
+      if (nodeId) events.push({
         type: "run.waiting",
-        nodeId: waiting.nodeId,
+        nodeId,
         reason: next.waiting?.reason ?? "Mastra Workflow suspended",
         ...(next.waiting?.waiting ? { waiting: next.waiting.waiting } : {}),
       });

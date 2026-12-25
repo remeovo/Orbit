@@ -148,6 +148,9 @@ export function mapMastraWorkflowResult(
   const nodeRuns = Object.fromEntries(record.ir.nodes.map((node) => {
     const step = nativeStepForNode(node, result);
     const statusForNode = nodeStatus(node, result, frame, status);
+    const observed = previous.nodeRuns[node.id];
+    // Mastra 的父结果只包含分支容器，分支中已执行的节点由 stream journal 记录。
+    if (statusForNode === "pending" && !step && observed && observed.status !== "pending") return [node.id, observed];
     const error = statusForNode === "failed" ? runtimeError(step?.error ?? result.error, node.id, 1) : undefined;
     return [node.id, {
       nodeId: node.id,
@@ -181,7 +184,7 @@ export function mapMastraWorkflowResult(
     status,
     startedAt: previous.startedAt ?? previous.createdAt,
     finishedAt: isTerminalWorkflowRunStatus(status) ? now : undefined,
-    output: status === "succeeded" ? frame?.output ?? {} : previous.output,
+    output: status === "succeeded" ? frame?.output : previous.output,
     error,
     nodeRuns,
     waiting: status === "waiting" && waitingNode

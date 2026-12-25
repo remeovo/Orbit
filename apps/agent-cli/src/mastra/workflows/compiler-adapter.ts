@@ -12,6 +12,7 @@ import {
   createMastraBranchMergeStep,
   createMastraBranchPassStep,
   createMastraWorkflowNodeStep,
+  type MastraWorkflowFrame,
 } from "./frame.js";
 import { createMastraIterationContainerWorkflow } from "./iteration-steps.js";
 import { createMastraLoopContainerWorkflow } from "./loop-steps.js";
@@ -208,12 +209,15 @@ function appendStructuredFlow(
   const outgoing = [...graph.edges, ...(graph.exitEdges ?? [])].filter((edge) => edge.sourceNodeId === routerId);
   if (outgoing.length === 0) throw new Error(`路由节点 ${routerId} 没有任何出边。`);
   const remaining = orderedNodeIds.slice(routerIndex + 1);
-  const joinId = commonJoin(graph, remaining, outgoing.map((edge) => edge.targetNodeId));
+  const rejectsWithoutRoute = graph.nodes.find(node => node.id === routerId)?.kind === "human-approval" && !outgoing.some(edge => edge.sourcePortId === "rejected");
+  // 拒绝可合法结束流程。只有一个已连出口时，将整条路径放入该出口的分支。
+  const joinId = rejectsWithoutRoute && outgoing.length === 1 ? undefined : commonJoin(graph, remaining, outgoing.map((edge) => edge.targetNodeId));
+  type RouteInput = { inputData: Pick<MastraWorkflowFrame, "selectedPorts" | "instanceFailure"> };
+  const endsOnRejection = ({ inputData }: RouteInput) => (
+    inputData.instanceFailure === undefined && inputData.selectedPorts[routerId]?.includes("rejected") === true
+  );
   const assigned = new Set<string>();
-  const branches: Array<readonly [
-    (input: { inputData: { selectedPorts: Record<string, string[]>; instanceFailure?: unknown } }) => Promise<boolean>,
-    WorkflowComponent,
-  ]> = [];
+  const branches: Array<readonly [(input: RouteInput) => Promise<boolean>, WorkflowComponent]> = [];
   branches.push([
     async ({ inputData }) => inputData.instanceFailure !== undefined,
     createMastraBranchPassStep(`${routerId}-failure-pass`),
@@ -240,19 +244,34 @@ function appendStructuredFlow(
           `${workflowId}-${routerId}-${edge.sourcePortId}`,
         ).commit();
     return [
-      async ({ inputData }: { inputData: { selectedPorts: Record<string, string[]> } }) => (
+      async ({ inputData }: RouteInput) => (
         inputData.selectedPorts[routerId]?.includes(edge.sourcePortId) === true
       ),
       component,
     ] as const;
   }));
+  if (rejectsWithoutRoute) branches.push([async args => endsOnRejection(args), createMastraBranchPassStep(`${routerId}-reject-stop`)]);
   current = current.branch(branches as never) as AnyWorkflow;
   current = current.then(createMastraBranchMergeStep(
     `${routerId}-merge`,
     branches.map((branch) => branch[1].id),
   ) as never) as AnyWorkflow;
   const suffix = joinId ? remaining.slice(remaining.indexOf(joinId)) : [];
-  return appendStructuredFlow(current, graph, suffix, components, workflowId);
+  if (!rejectsWithoutRoute || suffix.length === 0) return appendStructuredFlow(current, graph, suffix, components, workflowId);
+  // 公共后继只属于已连出口。拒绝时跳过整个后继子图。
+  const continueId = `${routerId}-continue`;
+  const stop = createMastraBranchPassStep(`${routerId}-stop`);
+  const continuation = createWorkflow({
+    id: continueId,
+    inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
+    outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
+  }) as AnyWorkflow;
+  const afterJoin = appendStructuredFlow(continuation, graph, suffix, components, `${workflowId}-${continueId}`).commit();
+  current = current.branch([
+    [async (args: RouteInput) => endsOnRejection(args), stop],
+    [async (args: RouteInput) => !endsOnRejection(args), afterJoin],
+  ] as never) as AnyWorkflow;
+  return current.then(createMastraBranchMergeStep(`${routerId}-continue-merge`, [stop.id, afterJoin.id]) as never) as AnyWorkflow;
 }
 
 function createGraphWorkflow(
