@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,8 @@ const executablePath = fileURLToPath(new URL(`../dist/Orbit-darwin-${process.arc
 const profile = await mkdtemp(join(tmpdir(), "orbit-desktop-smoke-"));
 const prompt = "桌面版历史验收";
 const reply = "Orbit 桌面工作台已收到消息";
+const legacyPrompt = "从磁盘恢复后继续普通 Agent 对话";
+const legacyReply = "普通 Agent 对话继续成功";
 let calls = 0;
 const provider = createServer(async (req, res) => {
   if (req.method !== "POST" || req.url !== "/v1/chat/completions") {
@@ -30,6 +32,15 @@ const provider = createServer(async (req, res) => {
     ? { role: "assistant", tool_calls: [{ id: "desktop-model-list", index: 0, type: "function", function: { name: toolName, arguments: "{}" } }] }
     : { role: "assistant", content: toolResult?.content?.includes("orbit-desktop-smoke") ? reply : "缺少工作台工具结果" };
   calls++;
+  if (!request.stream) {
+    const legacy = request.messages.some(message => message.role === "user" && message.content === legacyPrompt);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ id: "desktop-legacy-chat", object: "chat.completion", model: request.model, created: 1,
+      choices: [{ index: 0, message: { role: "assistant", content: legacy ? legacyReply : "缺少普通 Agent 请求" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 },
+    }));
+    return;
+  }
   res.writeHead(200, { "Content-Type": "text/event-stream" });
   for (const choice of [
     { delta, finish_reason: null },
@@ -46,10 +57,33 @@ const env = {
   ...process.env, PATH: "/usr/bin:/bin", MODEL_ID: "orbit-desktop-smoke", MODEL_CONFIG_FILE: "", MODEL_PROVIDER: "",
   OPENAI_API_KEY: "test-only", OPENAI_BASE_URL: `http://${desktopHost}:${provider.address().port}/v1`,
 };
+const legacySession = {
+  id: "legacy-chat", createdAt: 1, updatedAt: 2, busy: false, rounds: 1,
+  history: [{ role: "user", content: "旧版普通 Agent 会话" }, { role: "assistant", content: "旧会话正文".repeat(1000) }],
+};
+
+async function verifyLegacySession(page) {
+  const { list, detail } = await page.evaluate(async id => {
+    const list = await fetch("/api/sessions").then(response => response.json());
+    const detail = await fetch(`/api/sessions/${id}/transcript`).then(response => response.json());
+    return { list, detail };
+  }, legacySession.id);
+  assert.equal(list.ok, true);
+  const summary = list.sessions.find(session => session.id === legacySession.id);
+  assert.equal(summary?.title, legacySession.history[0].content);
+  assert.equal(summary?.messageCount, legacySession.history.length);
+  assert.equal(summary?.messages, undefined);
+  assert.equal(detail.ok, true);
+  assert.deepEqual(detail.session.messages, legacySession.history);
+}
+
 let app;
 try {
   const legacyLog = Buffer.alloc(5 * 1024 * 1024 + 1, "a");
   await writeFile(join(profile, "services.log"), legacyLog);
+  const sessions = join(profile, "workspace", ".sessions");
+  await mkdir(sessions, { recursive: true });
+  await writeFile(join(sessions, `session_${legacySession.id}.json`), JSON.stringify(legacySession));
   const started = performance.now();
   app = await electron.launch({ executablePath, args: [`--user-data-dir=${profile}`], env, timeout: 30_000 });
   const page = await app.firstWindow({ timeout: 30_000 });
@@ -83,6 +117,7 @@ try {
   assert.ok(serviceResponses[3][1].skills.some(skill => skill.id === "remote-prd-review"));
   const registryUrl = await page.evaluate(async () => (await (await fetch("/api/skills/registry")).json()).registry.url);
   assert.equal((await fetch(registryUrl)).status, 401);
+  await verifyLegacySession(page);
   await input.fill(prompt);
   const accepted = page.waitForResponse(response => response.request().method() === "POST" && /\/api\/workbench\/sessions\/[^/]+\/messages$/.test(new URL(response.url()).pathname));
   await page.getByRole("button", { name: "发送", exact: true }).click();
@@ -145,6 +180,13 @@ try {
   await page.getByRole("button", { name: "查看 / 导出 JSON", exact: true }).click();
   await page.getByRole("button", { name: "关闭配置面板", exact: true }).click();
   await page.getByRole("button", { name: "更多流程操作", exact: true }).click();
+  const rejectedChooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "导入 JSON", exact: true }).click();
+  await (await rejectedChooser).setFiles({ name: "oversized-workflow.json", mimeType: "application/json", buffer: Buffer.alloc(2 * 1024 * 1024 + 1, 32) });
+  await page.getByText("工作流 JSON 文件不能超过 2 MiB。", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("textbox", { name: "流程名称" }).inputValue(), name);
+  await page.getByRole("button", { name: "✕", exact: true }).click();
+  await page.getByRole("button", { name: "更多流程操作", exact: true }).click();
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "导入 JSON", exact: true }).click();
   // 模拟用户在操作菜单收起后才完成原生文件选择。
@@ -177,6 +219,7 @@ try {
   await reopened.waitForURL(`${origin}/studio`);
   const history = reopened.getByRole("region", { name: "会话消息" });
   await reopened.getByRole("textbox", { name: "消息", exact: true }).waitFor({ timeout: 20_000 });
+  await verifyLegacySession(reopened);
   assert.deepEqual(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getNormalBounds()), savedBounds);
   if (!await history.getByText(reply, { exact: true }).count()) {
     await reopened.getByRole("list", { name: "最近对话" }).getByText(prompt, { exact: true }).click();
@@ -196,6 +239,17 @@ try {
   }, { ...draft, id: "clipboard-source" });
   await reopened.waitForFunction(() => document.querySelectorAll(".react-flow__node").length === 2);
   assert.equal(calls, 2);
+  const continued = await reopened.evaluate(async ({ id, message }) => {
+    const sent = await fetch(`/api/sessions/${id}/messages`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }),
+    }).then(response => response.json());
+    const detail = await fetch(`/api/sessions/${id}/transcript`).then(response => response.json());
+    return { sent, detail };
+  }, { id: legacySession.id, message: legacyPrompt });
+  assert.equal(continued.sent.ok, true, JSON.stringify(continued.sent));
+  assert.deepEqual(continued.detail.session.messages, [...legacySession.history,
+    { role: "user", content: legacyPrompt }, { role: "assistant", content: legacyReply }]);
+  assert.equal(calls, 3);
   // 即使最后一个窗口已关闭，明确退出仍要关闭本机监听。
   const lastWindowClosed = reopened.waitForEvent("close");
   await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });

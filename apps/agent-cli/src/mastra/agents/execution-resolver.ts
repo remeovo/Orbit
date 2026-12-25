@@ -83,6 +83,7 @@ export type MastraAgentExecutor = {
 export type MastraAgentResolution = {
   executor: MastraAgentExecutor;
   executionOptions: Omit<MastraAgentExecutionOptions, "runId" | "abortSignal">;
+  release?: () => void;
   finalizeUsage(usage: AgentUsage, latencyMs: number): Promise<void>;
 };
 
@@ -248,19 +249,6 @@ export class OrbitMastraAgentExecutionResolver implements MastraAgentExecutionRe
     const resolvedModel = await resolveMastraModel(selection.model, this.modelCatalog, {
       tools: command.policy.allowedToolIds.length > 0,
     });
-    const registered = this.options.registry.resolve({
-      agentId: command.agentId,
-      agentVersion: command.agentVersion,
-      name: command.agentId,
-      instructions,
-      model: resolvedModel.model,
-      modelConfigKey: resolvedModel.modelConfigKey,
-      tools,
-      agents: this.options.resolveSubagents?.(command, resolvedModel.model),
-      toolIds: command.policy.allowedToolIds,
-      skillIds: command.policy.allowedSkillIds,
-      memory: command.memory === false ? undefined : this.options.memory,
-    });
     const requestContext = new RequestContext();
     for (const [key, value] of Object.entries(command.requestContext))
       requestContext.set(key, value);
@@ -278,23 +266,38 @@ export class OrbitMastraAgentExecutionResolver implements MastraAgentExecutionRe
     requestContext.set(MASTRA_THREAD_ID_KEY, identity.mastraThreadId);
     const activeTools = command.policy.allowedToolIds.filter((toolId) => toolId in tools);
 
+    const executionOptions: MastraAgentResolution["executionOptions"] = {
+      requestContext,
+      activeTools,
+      ...(command.structuredOutput ? { structuredOutput: {
+        // 产品 JSON Schema 已在配置边界校验；协议转换和校验交给 Mastra。
+        schema: toStandardSchema<Record<string, unknown>>(command.structuredOutput.schema as PublicSchema<Record<string, unknown>>),
+        jsonPromptInjection: false,
+        errorStrategy: "strict",
+      } satisfies PublicStructuredOutputOptions<Record<string, unknown>> } : {}),
+      providerOptions: resolvedModel.providerOptions,
+      memory:
+        this.sessionMemory && command.memory !== false
+          ? { resource: identity.mastraResourceId, thread: identity.mastraThreadId }
+          : undefined,
+    };
+    const registered = this.options.registry.acquire({
+      agentId: command.agentId,
+      agentVersion: command.agentVersion,
+      name: command.agentId,
+      instructions,
+      model: resolvedModel.model,
+      modelConfigKey: resolvedModel.modelConfigKey,
+      tools,
+      agents: this.options.resolveSubagents?.(command, resolvedModel.model),
+      toolIds: command.policy.allowedToolIds,
+      skillIds: command.policy.allowedSkillIds,
+      memory: command.memory === false ? undefined : this.options.memory,
+    });
     return {
       executor: asExecutor(registered.agent),
-      executionOptions: {
-        requestContext,
-        activeTools,
-        ...(command.structuredOutput ? { structuredOutput: {
-          // 产品 JSON Schema 已在配置边界校验；协议转换和校验交给 Mastra。
-          schema: toStandardSchema<Record<string, unknown>>(command.structuredOutput.schema as PublicSchema<Record<string, unknown>>),
-          jsonPromptInjection: false,
-          errorStrategy: "strict",
-        } satisfies PublicStructuredOutputOptions<Record<string, unknown>> } : {}),
-        providerOptions: resolvedModel.providerOptions,
-        memory:
-          this.sessionMemory && command.memory !== false
-            ? { resource: identity.mastraResourceId, thread: identity.mastraThreadId }
-            : undefined,
-      },
+      executionOptions,
+      release: registered.release,
       finalizeUsage: async (usage, latencyMs) => {
         await this.options.modelPolicyService.finalizeUsage({
           promptTokens: usage.inputTokens ?? 0,

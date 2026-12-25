@@ -6,7 +6,7 @@ import { createServer, request as httpRequest, type IncomingMessage, type Server
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBffHttpServer } from "../../src/server.js";
 
 type SeenRequest = {
@@ -1904,6 +1904,33 @@ describe("bff server", () => {
       pathname: "/events",
       search: "?since_id=7",
     });
+  });
+
+  it("cancels the upstream transcript download when the client switches sessions", async () => {
+    const upstreamStarted = Promise.withResolvers<void>();
+    const upstreamClosed = vi.fn();
+    const agent = createServer((req, res) => {
+      if (req.url !== "/sessions/history") {
+        json(res, 404, { ok: false });
+        return;
+      }
+      res.once("close", upstreamClosed);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.write('{"ok":true,"session":{"messages":[');
+      upstreamStarted.resolve();
+    });
+    const bffBaseUrl = await startBff(await listen(agent));
+    const controller = new AbortController();
+    const request = fetch(`${bffBaseUrl}/api/sessions/history`, { signal: controller.signal });
+    const aborted = expect(request).rejects.toMatchObject({ name: "AbortError" });
+    try {
+      await upstreamStarted.promise;
+      controller.abort();
+      await aborted;
+      await vi.waitFor(() => expect(upstreamClosed).toHaveBeenCalledOnce());
+    } finally {
+      agent.closeAllConnections();
+    }
   });
 
   it("streams chat message responses as SSE events", async () => {

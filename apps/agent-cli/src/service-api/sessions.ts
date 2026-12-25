@@ -140,13 +140,21 @@ export function createAgentSessionRecord(
   };
 }
 
-export function sortSessionsByCreatedAt(
-  sessions: Iterable<AgentSessionRecord>,
-): AgentSessionRecord[] {
+export function sortSessionsByCreatedAt<T extends Pick<AgentSessionRecord, "createdAt">>(
+  sessions: Iterable<T>,
+): T[] {
   return [...sessions].sort((a, b) => a.createdAt - b.createdAt);
 }
 
-export function summarizeSession(session: AgentSessionRecord): Record<string, unknown> {
+/** 会话列表与事件使用的摘要，正文只由详情接口返回。 */
+export type AgentSessionSummary = Pick<AgentSessionRecord, "id" | "createdAt" | "updatedAt" | "busy" | "rounds" | "agent"> & {
+  messageCount: number;
+  title?: string;
+  runtimeBackend?: RuntimeBinding["backend"];
+  adapterVersion?: string;
+};
+
+export function summarizeSession(session: AgentSessionRecord): AgentSessionSummary {
   const firstUserMessage = session.history.find(message => message.role === "user" && typeof message.content === "string" && message.content.trim());
   const title = typeof firstUserMessage?.content === "string" ? firstUserMessage.content.trim().slice(0, 160) : undefined;
   return {

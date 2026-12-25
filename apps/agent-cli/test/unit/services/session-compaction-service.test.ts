@@ -14,8 +14,8 @@ async function harness() {
   const memory = new MastraMemoryRuntimeAdapter(createOrbitMastraMemory(storage), {
     persistenceEnabled: false,
   });
-  const save = vi.fn(async () => undefined);
-  const host = new AgentHost({ list: async () => [], save, delete: async () => false });
+  const save = vi.fn(async () => null);
+  const host = new AgentHost({ listSummaries: async () => [], load: async () => null, save, delete: async () => false });
   const session = host.createSessionSync();
   const ownership = { ownerId: "owner", resourceId: "resource", threadId: session.id };
   await memory.createThread({ ...ownership, id: session.id });
@@ -135,11 +135,12 @@ describe("services/session-compaction-service", () => {
       reducedBy: 0,
     });
     await expect(h.service.compact(h.session.id, 0)).rejects.toThrow("正整数");
-    h.session.busy = true;
+    await h.host.acquireSession(h.session.id);
     await expect(h.service.compact(h.session.id, 2)).rejects.toMatchObject({
       code: "SESSION_BUSY",
     });
     expect(h.session.busy).toBe(true);
+    h.host.releaseSession(h.session);
     await expect(h.service.compact("missing", 2)).rejects.toMatchObject({
       code: "SESSION_NOT_FOUND",
     });

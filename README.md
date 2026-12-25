@@ -204,6 +204,8 @@ Workflow 定义与模板使用 `/api/workflows` 和 `/api/workflow-templates`。
 
 Agent Runtime 首次使用运行历史时会将 `.runtime/mastra/v1/mappings/workflow-runs.json` 的历史记录导入同一运行目录下的 `workflow-runs.sqlite`。原 JSON 文件会保留，之后的运行只写入 SQLite。桌面工作区备份包含新的历史数据库；回退旧版时，旧版只能读取旧 JSON 中的历史。
 
+Agent 运行历史同样会在首次读取或写入时从 `mappings/agent-runs.json` 逐条导入 `agent-runs.sqlite`。桌面工作区备份会一并复制该数据库。回退到使用旧格式的版本时可读取原有 JSON，升级后新增的运行记录需要新版读取。
+
 主要 BFF API：`/api/agents`、`/api/agent-versions`、`/api/sessions`、`/api/skills`、`/api/workflows`、`/api/workflow-runs`。运行控制支持查询、SSE 事件、取消和按 run 恢复。
 
 ## 开发与验证

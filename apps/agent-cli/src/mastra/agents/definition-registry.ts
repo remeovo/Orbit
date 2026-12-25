@@ -34,7 +34,8 @@ type AgentFactoryInput = OrbitMastraAgentDefinition & {
 };
 
 type RegistryOptions = {
-  mastra: Pick<Mastra, "addAgent">;
+  mastra: Pick<Mastra, "addAgent"> & Partial<Pick<Mastra, "removeAgent">>;
+  maxIdleAgents?: number;
   createAgent?: (input: AgentFactoryInput) => Agent;
 };
 
@@ -107,10 +108,43 @@ function createMastraAgent(input: AgentFactoryInput): Agent {
 /** 将不可变 Orbit Agent version/config 映射并缓存为进程级 Mastra Agent。 */
 export class MastraAgentDefinitionRegistry {
   private readonly agents = new Map<string, RegisteredMastraAgent>();
+  private readonly active = new Map<string, number>();
+  private readonly idle = new Set<string>();
   private readonly createAgent: (input: AgentFactoryInput) => Agent;
 
   constructor(private readonly options: RegistryOptions) {
+    if (options.maxIdleAgents !== undefined && (!Number.isSafeInteger(options.maxIdleAgents) || options.maxIdleAgents < 0 || !options.mastra.removeAgent)) {
+      throw new Error("An Agent cache limit requires a valid size and Mastra removal support.");
+    }
     this.createAgent = options.createAgent ?? createMastraAgent;
+  }
+
+  /** 运行期间持有定义。只有空闲定义参与淘汰，调用方在结束后释放。 */
+  acquire(definition: OrbitMastraAgentDefinition): RegisteredMastraAgent & { release: () => void } {
+    const registered = this.resolve(definition);
+    const limit = this.options.maxIdleAgents;
+    if (limit === undefined) return { ...registered, release: () => {} };
+    const key = registered.cacheKey;
+    this.idle.delete(key);
+    this.active.set(key, (this.active.get(key) ?? 0) + 1);
+    let released = false;
+    return { ...registered, release: () => {
+      if (released) return;
+      released = true;
+      const users = (this.active.get(key) ?? 1) - 1;
+      if (users > 0) {
+        this.active.set(key, users);
+        return;
+      }
+      this.active.delete(key);
+      this.idle.add(key);
+      // 本次释放最多增加一项空闲定义。
+      if (this.idle.size <= limit) return;
+      const oldest = this.idle.values().next().value!;
+      this.options.mastra.removeAgent?.(this.agents.get(oldest)!.runtimeAgentId);
+      this.agents.delete(oldest);
+      this.idle.delete(oldest);
+    } };
   }
 
   resolve(definition: OrbitMastraAgentDefinition): RegisteredMastraAgent {

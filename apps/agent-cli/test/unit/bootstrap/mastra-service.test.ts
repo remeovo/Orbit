@@ -21,7 +21,7 @@ describe("bootstrap/mastra-service", () => {
     });
     const host = new AgentHost();
     const service = await createMastraAgentService(deps, host);
-    const session = service.createSession({ id: "agent-1", name: "Agent 1", skills: [] });
+    const session = await service.createSession({ id: "agent-1", name: "Agent 1", skills: [] });
 
     expect(session.runtimeBinding).toMatchObject({
       backend: "mastra",

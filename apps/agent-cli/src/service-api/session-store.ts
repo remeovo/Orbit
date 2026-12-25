@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isLocalPersistenceEnabled } from "../config/runtime-config.js";
@@ -8,8 +8,9 @@ import type {
   AgentRuntimeContext,
   AgentSessionMemoryBinding,
   AgentSessionRecord,
+  AgentSessionSummary,
 } from "./sessions.js";
-import { normalizeAgentRuntimeContext } from "./sessions.js";
+import { normalizeAgentRuntimeContext, summarizeSession } from "./sessions.js";
 import { assertLocalSessionAccess } from "./sessions.js";
 
 type PersistedSessionRecord = {
@@ -106,8 +107,14 @@ function isPersistedSessionEnvelope(
   return "kind" in input && input.kind === "session";
 }
 
+function detachedSummary(session: AgentSessionRecord): AgentSessionSummary {
+  // V8 可能让短标题或字段字符串引用整段 JSON 的底层存储，复制摘要后即可回收正文。
+  const summary = summarizeSession({ ...session, busy: false });
+  return structuredClone(summary);
+}
+
 export class SessionStore {
-  private readonly pendingWrites = new Map<string, Promise<void>>();
+  private readonly pendingWrites = new Map<string, Promise<unknown>>();
 
   constructor(private readonly root: string = path.join(process.cwd(), ".sessions")) {}
 
@@ -121,26 +128,6 @@ export class SessionStore {
 
   private async ensureRoot(): Promise<void> {
     await mkdir(this.root, { recursive: true });
-  }
-
-  private async pruneExpiredSessionFile(filePath: string): Promise<boolean> {
-    const raw = await readFile(filePath, "utf8").catch(() => "");
-    if (!raw.trim()) {
-      return false;
-    }
-    try {
-      const parsed = JSON.parse(raw) as Partial<PersistedSessionEnvelope>;
-      if (parsed.kind !== "session") {
-        return false;
-      }
-      if (!isExpired(parsed.expiresAt ?? null)) {
-        return false;
-      }
-      await rm(filePath, { force: true });
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   private async replaceSessionFile(temp: string, target: string): Promise<void> {
@@ -179,37 +166,66 @@ export class SessionStore {
     }
   }
 
-  private async loadLatestJournalSession(sessionId: string): Promise<AgentSessionRecord | null> {
+  private async loadLatestJournalSession(sessionId: string, signal?: AbortSignal): Promise<AgentSessionRecord | null> {
     const target = this.sessionJournalPath(sessionId);
-    const raw = await readFile(target, "utf8").catch(() => "");
-    if (!raw.trim()) {
-      return null;
-    }
-    const rows = raw.trim().split(/\r?\n/).reverse();
+    const handle = await open(target, "r").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (!handle) return null;
+    const parts: Buffer[] = [];
     let sawSessionRecord = false;
-    for (const row of rows) {
-      const envelope = this.parseJournalSessionLine(row);
-      if (!envelope) {
-        continue;
+    try {
+      const info = await handle.stat();
+      let position = info.size;
+      while (position > 0) {
+        signal?.throwIfAborted();
+        const size = Math.min(position, 64 * 1024);
+        position -= size;
+        const buffer = Buffer.allocUnsafe(size);
+        const { bytesRead } = await handle.read(buffer, 0, size, position);
+        signal?.throwIfAborted();
+        let end = bytesRead;
+        while (end > 0 || position === 0) {
+          const newline = end > 0 ? buffer.lastIndexOf(10, end - 1) : -1;
+          const part = buffer.subarray(newline + 1, end);
+          if (newline === -1 && position > 0) {
+            parts.push(part);
+            break;
+          }
+          // 按字节拼完一行才解码，跨块的 UTF-8 字符和超过块大小的会话均可恢复。
+          const row = parts.length ? Buffer.concat([part, ...parts.reverse()]) : part;
+          parts.length = 0;
+          const envelope = this.parseJournalSessionLine(row.toString("utf8"));
+          if (envelope) {
+            sawSessionRecord = true;
+            if (!isExpired(envelope.expiresAt ?? null)) return fromPersistedSessionEnvelope(envelope);
+          }
+          if (newline === -1) break;
+          end = newline;
+        }
       }
-      sawSessionRecord = true;
-      if (isExpired(envelope.expiresAt ?? null)) {
-        continue;
+      if (sawSessionRecord) {
+        await this.enqueueWrite(sessionId, async () => {
+          // 扫描期间可能有新快照追加，只有原日志仍处于同一版本时才清理。
+          const current = await stat(target).catch(() => undefined);
+          if (current?.ino === info.ino && current.size === info.size && current.mtimeMs === info.mtimeMs) {
+            await rm(target, { force: true });
+          }
+        });
       }
-      return fromPersistedSessionEnvelope(envelope);
+      return null;
+    } finally {
+      await handle.close();
     }
-    if (sawSessionRecord) {
-      await rm(target, { force: true }).catch(() => {});
-    }
-    return null;
   }
 
-  private async enqueueWrite(sessionId: string, operation: () => Promise<void>): Promise<void> {
+  private async enqueueWrite<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
     const previous = this.pendingWrites.get(sessionId) ?? Promise.resolve();
     const next = previous.catch(() => {}).then(operation);
     this.pendingWrites.set(sessionId, next);
     try {
-      await next;
+      return await next;
     } finally {
       if (this.pendingWrites.get(sessionId) === next) {
         this.pendingWrites.delete(sessionId);
@@ -217,38 +233,47 @@ export class SessionStore {
     }
   }
 
-  async save(session: AgentSessionRecord): Promise<void> {
+  async save(session: AgentSessionRecord): Promise<AgentSessionSummary | null> {
     assertLocalSessionAccess();
     if (!isLocalPersistenceEnabled()) {
-      return;
+      return null;
     }
-    await this.enqueueWrite(session.id, async () => {
+    return this.enqueueWrite(session.id, async () => {
       await this.ensureRoot();
       const target = this.sessionPath(session.id);
       const journal = this.sessionJournalPath(session.id);
       const temp = `${target}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
       const envelope = toPersistedSessionEnvelope(session);
-      const payload = `${JSON.stringify(envelope, null, 2)}\n`;
       await this.appendSessionJournal(journal, envelope);
-      await writeFile(temp, payload, "utf8");
+      await writeFile(temp, `${JSON.stringify(envelope, null, 2)}\n`, "utf8");
       await this.replaceSessionFile(temp, target);
+      return detachedSummary(fromPersistedSessionEnvelope(envelope));
     });
   }
 
-  async load(sessionId: string): Promise<AgentSessionRecord | null> {
+  /** 读取最近的会话记录，可在扫描日志时取消。 */
+  async load(sessionId: string, signal?: AbortSignal): Promise<AgentSessionRecord | null> {
     assertLocalSessionAccess();
+    signal?.throwIfAborted();
     if (!isLocalPersistenceEnabled()) {
       return null;
     }
-    const journalSession = await this.loadLatestJournalSession(sessionId);
+    const journalSession = await this.loadLatestJournalSession(sessionId, signal);
+    signal?.throwIfAborted();
     if (journalSession) {
       return journalSession;
     }
+    return this.loadSnapshot(sessionId, signal);
+  }
+
+  private async loadSnapshot(sessionId: string, signal?: AbortSignal): Promise<AgentSessionRecord | null> {
     const target = this.sessionPath(sessionId);
-    const raw = await readFile(target, "utf8").catch(() => "");
-    if (!raw.trim()) {
-      return null;
-    }
+    const raw = await readFile(target, { encoding: "utf8", signal }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return "";
+      throw error;
+    });
+    signal?.throwIfAborted();
+    if (!raw.trim()) return null;
     const parsed = JSON.parse(raw) as PersistedSessionRecord | PersistedSessionEnvelope;
     if (isPersistedSessionEnvelope(parsed)) {
       if (isExpired(parsed.expiresAt ?? null)) {
@@ -260,46 +285,38 @@ export class SessionStore {
     return fromPersistedSessionRecord(parsed);
   }
 
+  /** 启动时逐个恢复摘要，只让单个会话正文参与解析。 */
+  async listSummaries(): Promise<AgentSessionSummary[]> {
+    const summaries: AgentSessionSummary[] = [];
+    for await (const session of this.iterateSessions()) summaries.push(detachedSummary(session));
+    return summaries;
+  }
+
   async list(): Promise<AgentSessionRecord[]> {
+    const sessions: AgentSessionRecord[] = [];
+    for await (const session of this.iterateSessions()) sessions.push(session);
+    return sessions;
+  }
+
+  private async *iterateSessions(): AsyncGenerator<AgentSessionRecord> {
     assertLocalSessionAccess();
-    if (!isLocalPersistenceEnabled()) {
-      return [];
-    }
+    if (!isLocalPersistenceEnabled()) return;
     await this.ensureRoot();
     const entries = await readdir(this.root, { withFileTypes: true });
-    const sessions = new Map<string, AgentSessionRecord>();
-    const journalFiles = entries
-      .filter((entry) => entry.isFile() && /^session_.+\.jsonl$/.test(entry.name))
-      .map((entry) => entry.name)
-      .sort((a, b) => a.localeCompare(b));
-    for (const file of journalFiles) {
-      const sessionId = sessionIdFromFilename(file, ".jsonl");
-      const session = await this.loadLatestJournalSession(sessionId);
-      if (session) {
-        sessions.set(session.id, session);
+    const found = new Set<string>();
+    for (const extension of [".jsonl", ".json"] as const) {
+      const files = entries.filter(entry => entry.isFile() && entry.name.startsWith("session_")
+        && entry.name.endsWith(extension) && entry.name.length > "session_".length + extension.length)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      for (const file of files) {
+        const sessionId = sessionIdFromFilename(file.name, extension);
+        if (found.has(sessionId)) continue;
+        const session = extension === ".jsonl" ? await this.loadLatestJournalSession(sessionId) : await this.loadSnapshot(sessionId);
+        if (!session || found.has(session.id)) continue;
+        found.add(session.id);
+        yield session;
       }
     }
-    const files = entries
-      .filter((entry) => entry.isFile() && /^session_.+\.json$/.test(entry.name))
-      .map((entry) => entry.name)
-      .sort((a, b) => a.localeCompare(b));
-    for (const file of files) {
-      const sessionId = sessionIdFromFilename(file, ".json");
-      if (sessions.has(sessionId)) {
-        continue;
-      }
-      const full = path.join(this.root, file);
-      if (await this.pruneExpiredSessionFile(full)) {
-        continue;
-      }
-      const raw = await readFile(full, "utf8");
-      const parsed = JSON.parse(raw) as PersistedSessionRecord | PersistedSessionEnvelope;
-      const session = isPersistedSessionEnvelope(parsed)
-        ? fromPersistedSessionEnvelope(parsed)
-        : fromPersistedSessionRecord(parsed);
-      sessions.set(session.id, session);
-    }
-    return [...sessions.values()];
   }
 
   async delete(sessionId: string): Promise<boolean> {
@@ -309,22 +326,14 @@ export class SessionStore {
     }
     let deleted = false;
     await this.enqueueWrite(sessionId, async () => {
-      const target = this.sessionPath(sessionId);
-      const journal = this.sessionJournalPath(sessionId);
-      const exists = Boolean((await readFile(target, "utf8").catch(() => "")).trim());
-      const journalExists = Boolean((await readFile(journal, "utf8").catch(() => "")).trim());
-      if (!exists) {
-        if (!journalExists) {
-          deleted = false;
-          return;
+      for (const file of [this.sessionPath(sessionId), this.sessionJournalPath(sessionId)]) {
+        try {
+          await unlink(file);
+          deleted = true;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         }
-        await rm(journal, { force: true });
-        deleted = true;
-        return;
       }
-      await rm(target, { force: true });
-      await rm(journal, { force: true });
-      deleted = true;
     });
     return deleted;
   }

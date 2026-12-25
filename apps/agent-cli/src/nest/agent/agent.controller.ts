@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Inject, Param, Post, Req, Res } from "@nestjs/common";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { Body, Controller, Get, Inject, Param, Post, Res } from "@nestjs/common";
+import { once } from "node:events";
+import type { ServerResponse } from "node:http";
 import type { AgentRuntimePort } from "@orbit/runtime-contracts";
 import type { ChatRequest } from "../../services/chat-service.js";
 import type { AgentService } from "../../service-api/index.js";
@@ -24,7 +25,6 @@ export class AgentController {
   @Post("chat/stream")
   async stream(
     @Body() body: ChatRequest,
-    @Req() req: IncomingMessage,
     @Res() res: ServerResponse,
   ): Promise<void> {
     res.statusCode = 200;
@@ -34,20 +34,24 @@ export class AgentController {
     res.flushHeaders?.();
     const unregisterSse = this.shutdown.registerSseClient(res);
     writeSseEvent(res, { event: "message.start", data: { session_id: body.session_id } });
-    let closed = false;
-    req.once("close", () => {
-      closed = true;
-    });
+    const connection = new AbortController();
+    const close = () => connection.abort();
+    res.once("close", close);
+    res.once("finish", close);
     try {
       const result = await this.service.chat(body, {
         onAssistantDelta: async (delta) => {
-          if (closed) return;
-          if (!res.write(`event: message.delta\ndata: ${JSON.stringify({ delta })}\n\n`)) {
-            await new Promise<void>((resolve) => res.once("drain", resolve));
+          if (res.destroyed || res.writableEnded) return;
+          if (res.write(`event: message.delta\ndata: ${JSON.stringify({ delta })}\n\n`)) return;
+          try {
+            await once(res, "drain", { signal: connection.signal });
+          } catch (error) {
+            // 窗口关闭后跳过输出，让模型回合完成并保存会话。
+            if (!connection.signal.aborted && !res.destroyed) throw error;
           }
         },
       }, this.runtime);
-      if (closed) return;
+      if (res.destroyed || res.writableEnded) return;
       if (result.ok === false) {
         const error = result.error as { code?: unknown; message?: unknown } | undefined;
         writeSseEvent(res, {
@@ -67,6 +71,8 @@ export class AgentController {
       });
       res.end();
     } finally {
+      res.off("close", close);
+      res.off("finish", close);
       unregisterSse();
     }
   }

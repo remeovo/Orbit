@@ -1,15 +1,19 @@
-import path from "node:path";
+import type { Client } from "@libsql/client";
+import { join } from "node:path";
+import { RuntimeHistorySqlite } from "./runtime-history-sqlite.js";
 import { RuntimePortError, type AgentRunResult, type AgentRunSnapshot } from "@orbit/runtime-contracts";
 import { isLocalPersistenceEnabled } from "../../config/runtime-config.js";
-import { JsonFileRepository } from "./json-file-repository.js";
+import { readLegacyRunRecords } from "./legacy-run-records.js";
 import { resolveMastraRuntimePaths } from "./paths.js";
 
 type StoredAgentRun = AgentRunSnapshot | AgentRunResult;
 
-type AgentRunEnvelope = {
-  schemaVersion: 1;
-  records: Record<string, StoredAgentRun>;
-};
+const schema = "CREATE TABLE IF NOT EXISTS orbit_agent_runs (id TEXT PRIMARY KEY NOT NULL, record TEXT NOT NULL)";
+
+function isAgentRun(key: string, value: unknown): value is StoredAgentRun {
+  const record = value as StoredAgentRun | undefined;
+  return record?.id === key && typeof record.status === "string" && record.binding?.backend === "mastra";
+}
 
 function isTerminal(status: AgentRunSnapshot["status"]): boolean {
   return status === "succeeded" || status === "failed" || status === "cancelled";
@@ -30,50 +34,49 @@ function assertIdentity(current: AgentRunSnapshot, next: AgentRunSnapshot): void
 
 /** 持久化 Mastra Agent 产品快照，支持 run query 与终态不可逆。 */
 export class MastraAgentRunRepository {
-  private readonly repository: JsonFileRepository<AgentRunEnvelope>;
+  private readonly storage: RuntimeHistorySqlite;
 
   constructor(options: { root?: string; persistenceEnabled?: boolean } = {}) {
     const paths = resolveMastraRuntimePaths(options.root);
-    this.repository = new JsonFileRepository(
-      path.join(paths.mappingsRoot, "agent-runs.json"),
-      () => ({ schemaVersion: 1, records: {} }),
-      options.persistenceEnabled ?? isLocalPersistenceEnabled(),
+    this.storage = new RuntimeHistorySqlite(
+      join(paths.root, "agent-runs.sqlite"), options.persistenceEnabled ?? isLocalPersistenceEnabled(), schema, async db => {
+        if ((await db.execute("PRAGMA user_version")).rows[0]?.user_version === 1) return;
+        const legacy = join(paths.mappingsRoot, "agent-runs.json");
+        for await (const record of readLegacyRunRecords(legacy, "旧版 Agent 运行历史的格式无效。", isAgentRun)) {
+          await db.execute("INSERT INTO orbit_agent_runs VALUES (?, ?)", [record.id, JSON.stringify(record)]);
+        }
+        await db.execute("PRAGMA user_version = 1");
+      },
     );
   }
 
   async create(snapshot: AgentRunSnapshot): Promise<AgentRunSnapshot> {
-    let result: AgentRunSnapshot | null = null;
-    await this.repository.update((envelope) => {
-      const current = envelope.records[snapshot.id];
-      if (current) {
-        assertIdentity(current, snapshot);
-        result = current;
-        return;
-      }
-      envelope.records[snapshot.id] = snapshot;
-      result = snapshot;
-    });
-    return result!;
+    return this.write(snapshot, false);
   }
 
   async finish(result: AgentRunResult): Promise<AgentRunResult> {
-    let stored: AgentRunResult | null = null;
-    await this.repository.update((envelope) => {
-      const current = envelope.records[result.id];
-      if (current) {
-        assertIdentity(current, result);
-        if (isTerminal(current.status)) {
-          stored = current as AgentRunResult;
-          return;
-        }
-      }
-      envelope.records[result.id] = result;
-      stored = result;
-    });
-    return stored!;
+    return await this.write(result, true) as AgentRunResult;
   }
 
   async get(runId: string): Promise<StoredAgentRun | null> {
-    return (await this.repository.read()).records[runId] ?? null;
+    return this.storage.read(db => this.read(db, runId));
+  }
+
+  private async read(db: Client, id: string): Promise<StoredAgentRun | null> {
+    const { rows: [row] } = await db.execute("SELECT record FROM orbit_agent_runs WHERE id = ?", [id]);
+    return row ? JSON.parse(String(row.record)) as StoredAgentRun : null;
+  }
+
+  private async write(next: StoredAgentRun, finishing: boolean): Promise<StoredAgentRun> {
+    return this.storage.write(async db => {
+      const current = await this.read(db, next.id);
+      if (current) {
+        assertIdentity(current, next);
+        if (!finishing || isTerminal(current.status)) return current;
+      }
+      await db.execute("INSERT INTO orbit_agent_runs VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET record = excluded.record",
+        [next.id, JSON.stringify(next)]);
+      return next;
+    });
   }
 }

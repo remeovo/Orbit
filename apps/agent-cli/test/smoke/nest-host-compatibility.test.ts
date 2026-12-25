@@ -1,3 +1,4 @@
+import { summarizeSession } from "../../src/service-api/sessions.js";
 import { MastraAgentBuilderAdapter } from "../../src/mastra/builder/agent-builder-adapter.js";
 import type { AddressInfo } from "node:net";
 import { request } from "node:http";
@@ -156,9 +157,9 @@ function createService(): AgentService {
     bridgeState: () => ({ ok: true, ready: true, session_count: 1 }),
     replayEventsSince: () => [{ id: 0, at: 1, type: "session.created", payload: { session } }],
     subscribeEvents: () => () => undefined,
-    listSessions: () => [session],
-    createSession: () => session,
-    getSessionDetail: (sessionId: string) => (sessionId === session.id ? session : null),
+    listSessionSummaries: () => [summarizeSession(session)],
+    createSession: async () => session,
+    getSessionDetail: async (sessionId: string) => (sessionId === session.id ? session : null),
     deleteSession: vi.fn(async () => "deleted"),
     compactSession: vi.fn(async (sessionId: string, keepRecent = 20) => {
       if (sessionId !== session.id)

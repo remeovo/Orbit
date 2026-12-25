@@ -1,11 +1,24 @@
 import { vi } from "vitest";
 
+const journalReads = vi.hoisted(() => ({
+  whole: 0,
+  onOpen: undefined as ((handle: import("node:fs/promises").FileHandle) => void) | undefined,
+}));
 const renameOutcomes: Array<"fail"> = [];
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...actual,
+    readFile: (...args: Parameters<typeof actual.readFile>) => {
+      if (String(args[0]).endsWith(".jsonl")) journalReads.whole++;
+      return actual.readFile(...args);
+    },
+    open: async (...args: Parameters<typeof actual.open>) => {
+      const handle = await actual.open(...args);
+      if (String(args[0]).endsWith(".jsonl")) journalReads.onOpen?.(handle);
+      return handle;
+    },
     rename: async (...args: Parameters<typeof actual.rename>) => {
       if (renameOutcomes.shift() === "fail") {
         const error = new Error("busy") as NodeJS.ErrnoException;
@@ -31,6 +44,7 @@ import { SessionStore } from "../../../src/service-api/session-store.js";
 let tempDir = "";
 
 afterEach(async () => {
+  journalReads.onOpen = undefined;
   vi.restoreAllMocks();
   if (tempDir) {
     await rm(tempDir, { recursive: true, force: true }).catch(() => {});
@@ -142,6 +156,45 @@ describe("service-api/session-store", () => {
       { role: "user", content: "stale snapshot" },
       { role: "assistant", content: "journal wins" },
     ]);
+  });
+
+  it("restores a multi-block UTF-8 row past corrupt and expired tails without reading the full journal", async () => {
+    tempDir = await mkdtemp(path.join(tmpdir(), "agent-session-store-"));
+    const store = new SessionStore(tempDir);
+    const session = createAgentSessionRecord("large", 1000);
+    session.history.push({ role: "user", content: "备份🙂".repeat(12_000) });
+    const newest = JSON.stringify({ kind: "session", session });
+    const expired = JSON.stringify({ kind: "session", expiresAt: 1, session: { ...session, history: [] } });
+    await writeFile(path.join(tempDir, "session_large.jsonl"), `${newest}\r\n${expired}\n{torn`);
+    journalReads.whole = 0;
+
+    expect((await store.list())[0]?.history).toEqual(session.history);
+    await expect(store.delete(session.id)).resolves.toBe(true);
+    expect(journalReads.whole).toBe(0);
+  });
+
+  it("stops scanning and closes a long journal when the detail request is cancelled", async () => {
+    tempDir = await mkdtemp(path.join(tmpdir(), "agent-session-store-"));
+    const store = new SessionStore(tempDir);
+    const session = createAgentSessionRecord("cancelled");
+    session.history.push({ role: "user", content: "长会话".repeat(32_000) });
+    await store.save(session);
+
+    const controller = new AbortController();
+    let handle!: import("node:fs/promises").FileHandle;
+    journalReads.onOpen = opened => {
+      handle = opened;
+      const read = handle.read;
+      vi.spyOn(handle, "read").mockImplementationOnce(async (...args) => {
+        const result = await Reflect.apply(read, handle, args);
+        controller.abort();
+        return result;
+      });
+    };
+    const error = await store.load(session.id, controller.signal).then(() => undefined, cause => cause);
+    expect(error).toMatchObject({ name: "AbortError" });
+    expect(handle.read).toHaveBeenCalledOnce();
+    expect(handle.fd).toBe(-1);
   });
 
   it("redacts secret-like session history and metadata before persistence", async () => {

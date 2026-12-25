@@ -1,8 +1,8 @@
 import { readCustomSkillFiles, writeSkillPackage } from "./skill-package-storage.js";
 import { Injectable } from "@nestjs/common";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { createReadStream, existsSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { dirname, join, normalize } from "node:path";
 import type {
   RemoteSkillIndexItem,
@@ -14,7 +14,7 @@ import type {
   SkillSourceType,
   ValidatedSkillPackage,
 } from "./skill-types.js";
-import { SkillValidatorService } from "./skill-validator.service.js";
+import { SKILL_FILE_MAX_BYTES, SkillValidatorService } from "./skill-validator.service.js";
 
 export type SkillStoreOptions = {
   skillsRoot?: string;
@@ -28,10 +28,35 @@ export type SkillStoreOptions = {
   registryRequestTimeoutMs?: number;
 };
 
-export type StoredSkillPackage = ValidatedSkillPackage & {
+/** 本地目录只返回已校验的技能摘要，正文用于单包操作。 */
+export type StoredSkillPackage = Pick<ValidatedSkillPackage, "manifest"> & {
   sourceType: SkillSourceType;
   packageSha256: string;
 };
+
+const MiB = 1024 * 1024;
+const registryIndexMaxBytes = 16 * MiB;
+// 已校验的包可含 32 个 128 KiB 文本，字符在 JSON 中最多转义为 6 个字节。
+const registryPackageMaxBytes = 32 * MiB;
+
+class SkillReadLimitError extends Error {
+  constructor(maxBytes: number) {
+    super(`Skill content exceeds ${maxBytes >= MiB ? `${maxBytes / MiB} MiB` : `${maxBytes / 1024} KiB`}.`);
+  }
+}
+
+async function readLimitedText(chunks: AsyncIterable<Uint8Array>, maxBytes: number, preserveBom = false): Promise<string> {
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: preserveBom });
+  const text: string[] = [];
+  let bytes = 0;
+  for await (const chunk of chunks) {
+    bytes += chunk.byteLength;
+    if (bytes > maxBytes) throw new SkillReadLimitError(maxBytes);
+    text.push(decoder.decode(chunk, { stream: true }));
+  }
+  text.push(decoder.decode());
+  return text.join("");
+}
 
 function defaultSkillsRoot(): string {
   const cwdRoot = join(process.cwd(), "skills");
@@ -150,7 +175,7 @@ export class SkillStoreService {
   /** Reads the configured remote registry index. */
   async readRemoteRegistry(remoteRegistryUrl = this.remoteRegistryUrl): Promise<RemoteSkillRegistry> {
     try {
-      const raw = await this.readText(remoteRegistryUrl);
+      const raw = await this.readText(remoteRegistryUrl, registryIndexMaxBytes);
       const parsed = asObject(JSON.parse(raw) as unknown);
       const skills = Array.isArray(parsed.skills) ? parsed.skills : [];
       return {
@@ -169,7 +194,7 @@ export class SkillStoreService {
   /** Reads a remote package JSON referenced by a registry index entry. */
   async readRemotePackage(entry: RemoteSkillIndexItem, remoteRegistryUrl = this.remoteRegistryUrl): Promise<SkillPackageInput> {
     const packageUrl = this.resolvePackageUrl(entry.packageUrl, remoteRegistryUrl);
-    const raw = await this.readText(packageUrl, this.shouldPostPackageDownload(packageUrl) ? "POST" : "GET");
+    const raw = await this.readText(packageUrl, registryPackageMaxBytes, this.shouldPostPackageDownload(packageUrl) ? "POST" : "GET");
     const actualSha256 = sha256Hex(raw);
     if (entry.packageSha256 && entry.packageSha256 !== actualSha256) {
       throw new Error(`skill package hash mismatch for ${entry.id}: expected ${entry.packageSha256}, got ${actualSha256}`);
@@ -209,7 +234,7 @@ export class SkillStoreService {
         publisher: { id: "local-user", name: "Local User", verified: false },
       }),
     });
-    const raw = await response.text();
+    const raw = response.body ? await readLimitedText(response.body, MiB) : "";
     const parsed = raw.trim() ? asObject(JSON.parse(raw) as unknown) : {};
     if (!response.ok || parsed.ok === false) {
       const error = asObject(parsed.error);
@@ -233,12 +258,13 @@ export class SkillStoreService {
       }
       throw error;
     }
-    const packages = await Promise.all(
-      entries
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => this.readPackageAt(join(root, entry.name), sourceType)),
-    );
-    return packages.filter((item): item is StoredSkillPackage => Boolean(item));
+    const packages: StoredSkillPackage[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const skillPackage = await this.readPackageAt(join(root, entry.name), sourceType);
+      if (skillPackage) packages.push(skillPackage);
+    }
+    return packages;
   }
 
   private async readVersionedPackages(root: string, sourceType: "remote" | "custom"): Promise<StoredSkillPackage[]> {
@@ -268,12 +294,13 @@ export class SkillStoreService {
   private async readPackageAt(root: string, sourceType: SkillSourceType): Promise<StoredSkillPackage | null> {
     try {
       const [skillFile, metadataFile] = await Promise.all([
-        readFile(join(root, "SKILL.md"), "utf8"),
-        readFile(join(root, "skill.json"), "utf8"),
+        readLimitedText(createReadStream(join(root, "SKILL.md")), SKILL_FILE_MAX_BYTES),
+        readLimitedText(createReadStream(join(root, "skill.json")), SKILL_FILE_MAX_BYTES),
       ]);
       const validated = this.validator.validatePackage(this.validator.packageFromRequiredFiles(skillFile, metadataFile));
-      return validated.ok ? { ...validated.package, sourceType, packageSha256: packageSha256(validated.package) } : null;
+      return validated.ok ? { manifest: validated.package.manifest, sourceType, packageSha256: packageSha256(validated.package) } : null;
     } catch (error) {
+      if (error instanceof SkillReadLimitError) return null;
       if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
         return null;
       }
@@ -281,7 +308,7 @@ export class SkillStoreService {
     }
   }
 
-  private async readText(location: string, method = "GET"): Promise<string> {
+  private async readText(location: string, maxBytes: number, method = "GET"): Promise<string> {
     if (isHttpUrl(location)) {
       const privateRegistry = this.registryReadOrigin === new URL(location).origin;
       const response = await fetch(location, {
@@ -289,11 +316,12 @@ export class SkillStoreService {
         ...(privateRegistry ? { headers: { Authorization: `Bearer ${this.registryAdminToken}` }, redirect: "error" as const } : {}),
       });
       if (!response.ok) {
+        await response.body?.cancel();
         throw new Error(`failed to fetch ${location}: ${response.status}`);
       }
-      return response.text();
+      return response.body ? readLimitedText(response.body, maxBytes) : "";
     }
-    return readFile(location, "utf8");
+    return readLimitedText(createReadStream(location), maxBytes, true);
   }
 
   private resolvePackageUrl(packageUrl: string, remoteRegistryUrl: string): string {

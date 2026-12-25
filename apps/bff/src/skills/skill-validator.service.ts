@@ -11,7 +11,8 @@ import type {
 } from "./skill-types.js";
 
 const maxPackageFiles = 32;
-const maxFileBytes = 128 * 1024;
+/** 每个技能源文件的 UTF-8 字节上限。 */
+export const SKILL_FILE_MAX_BYTES = 128 * 1024;
 const skillIdPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -159,7 +160,7 @@ export class SkillValidatorService {
       if (file.path.startsWith("scripts/")) {
         errors.push("scripts are not allowed in first-stage custom or remote packages");
       }
-      if (Buffer.byteLength(file.content, "utf8") > maxFileBytes) {
+      if (Buffer.byteLength(file.content, "utf8") > SKILL_FILE_MAX_BYTES) {
         errors.push(`file is too large: ${file.path}`);
       }
     }

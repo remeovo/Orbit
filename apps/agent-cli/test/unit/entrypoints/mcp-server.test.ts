@@ -17,7 +17,7 @@ import { shutdownMastraRuntime } from "../../../src/mastra/instance/factory.js";
 function createService(): AgentMcpServiceLike {
   return {
     createSession: vi.fn(async () => ({ id: "new-session" })),
-    listSessions: vi.fn(() => [{ id: "s01" }]),
+    listSessions: vi.fn(async () => [{ id: "s01" }]),
     getSessionDetail: vi.fn(async (id) => (id === "s01" ? { id, messages: [] } : null)),
     toolsMetadata: vi.fn(async () => [{ name: "read_file" }]),
     chat: vi.fn(async (input) => ({

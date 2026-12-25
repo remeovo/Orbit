@@ -123,8 +123,8 @@ export class AgentProxyService {
     return this.proxyJson({ method: "POST", pathname: "/sessions", body: { agent: body.agent } });
   }
 
-  async sessionDetail(sessionId: string): Promise<ProxyResult> {
-    return this.proxyJson({ method: "GET", pathname: `/sessions/${encodeURIComponent(sessionId)}` });
+  async sessionDetail(sessionId: string, signal?: AbortSignal): Promise<ProxyResult> {
+    return this.proxyJson({ method: "GET", pathname: `/sessions/${encodeURIComponent(sessionId)}`, signal });
   }
 
   async transcript(sessionId: string): Promise<ProxyResult> {

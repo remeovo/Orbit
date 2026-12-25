@@ -45,9 +45,35 @@ export async function verifyProductActions(page, modelId, csvEnabled) {
   const { skill } = await request("/api/skills/remote-prd-review/install", { version: "1.0.0" });
   assert.equal(skill.installedVersion, "1.0.0");
 
+  const { data: space } = await request("/api/local-agent-spaces", { name: "桌面 CSV 验收" });
+  const path = `/api/agent-spaces/${space.id}`;
+  await page.reload();
+  await page.getByRole("button", { name: `在 ${space.name} 新聊天`, exact: true }).click();
+  const upload = page.getByLabel("上传文件", { exact: true });
+  await upload.waitFor({ state: "attached" });
+  await page.evaluate(() => {
+    const live = new Set();
+    const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = blob => {
+      const url = create(blob);
+      if (blob instanceof File && blob.name.startsWith("desktop-memory-")) live.add(url);
+      return url;
+    };
+    URL.revokeObjectURL = url => { live.delete(url); revoke(url); };
+    globalThis.orbitSmokeLiveUploadUrls = live;
+  });
+  for (let index = 0; index < 3; index++) {
+    const name = `desktop-memory-${index}.csv`;
+    const uploaded = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === `${path}/files`);
+    await upload.setInputFiles({ name, mimeType: "text/csv", buffer: Buffer.from("region,sales\nEast,10\n") });
+    assert.equal((await uploaded).status(), 200);
+    await page.getByRole("link", { name: `下载 ${name}`, exact: true }).waitFor();
+  }
+  assert.equal(await page.evaluate(() => globalThis.orbitSmokeLiveUploadUrls.size), 0, "上传后应释放临时文件 URL");
+  await page.getByRole("list", { name: "最近对话" }).getByText("模型连接失败检查", { exact: true }).click();
+  await upload.waitFor({ state: "detached" });
+
   if (csvEnabled) {
-    const { data: space } = await request("/api/local-agent-spaces", { name: "桌面 CSV 验收" });
-    const path = `/api/agent-spaces/${space.id}`;
     await request(`${path}/agents`, { versionId: version.id });
     const { data: input } = await request(`${path}/files`, { name: "desktop.csv", csv: "region,sales\nEast,10\nEast,20\n" });
     const { data: session } = await request("/api/workbench/sessions", { modelId, workspaceId: space.id });

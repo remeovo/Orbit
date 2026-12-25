@@ -1,9 +1,12 @@
 import { open } from "node:fs/promises";
 import { JSONParser, TokenType } from "@streamparser/json";
-import type { StoredMastraWorkflowRun } from "./workflow-run-repository.js";
 
 /** 逐条读取 v1 历史，避免迁移时把旧文件整体放进内存。 */
-export async function* readLegacyWorkflowRuns(file: string): AsyncGenerator<StoredMastraWorkflowRun> {
+export async function* readLegacyRunRecords<T>(
+  file: string,
+  invalidMessage: string,
+  isRecord: (key: string, value: unknown) => value is T,
+): AsyncGenerator<T> {
   const handle = await open(file, "r").catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return undefined;
     throw error;
@@ -11,8 +14,8 @@ export async function* readLegacyWorkflowRuns(file: string): AsyncGenerator<Stor
   if (!handle) return;
 
   const parser = new JSONParser({ paths: ["$.schemaVersion", "$.records.*"], keepStack: false, stringBufferSize: 64 * 1024 });
-  const records: StoredMastraWorkflowRun[] = [];
-  const invalidHistory = () => new Error("旧版 Workflow 运行历史的格式无效。");
+  const records: T[] = [];
+  const invalidHistory = () => new Error(invalidMessage);
   let versionSeen = false;
   let recordsSeen = false;
   let depth = 0;
@@ -37,10 +40,8 @@ export async function* readLegacyWorkflowRuns(file: string): AsyncGenerator<Stor
       versionSeen = true;
       return;
     }
-    const record = value as StoredMastraWorkflowRun | undefined;
-    if (typeof key !== "string" || record?.snapshot?.id !== key || !record.ir || typeof record.nativeRunId !== "string"
-      || typeof record.runtimeWorkflowId !== "string") throw invalidHistory();
-    records.push(record);
+    if (typeof key !== "string" || !isRecord(key, value)) throw invalidHistory();
+    records.push(value);
   };
   try {
     for await (const chunk of handle.createReadStream()) {

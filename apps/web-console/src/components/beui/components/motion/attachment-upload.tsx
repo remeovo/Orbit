@@ -159,6 +159,17 @@ export function AttachmentUpload({
     [],
   );
 
+  useEffect(() => {
+    if (!ownedUrlsRef.current.size) return;
+    // 受控上传可直接把 File 交给父组件，只有显示在列表里的项目仍需保留 URL。
+    const visibleUrls = new Set(items.flatMap(item => [item.href, item.previewUrl]));
+    for (const url of ownedUrlsRef.current) {
+      if (visibleUrls.has(url)) continue;
+      URL.revokeObjectURL(url);
+      ownedUrlsRef.current.delete(url);
+    }
+  }, [items, uploadingIds]);
+
   const maxReached = items.length >= maxFiles;
   const scheduleLifecycle = useCallback(
     (callback: () => void, delay: number) => {

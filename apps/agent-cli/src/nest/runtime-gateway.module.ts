@@ -25,7 +25,7 @@ export class RuntimeGatewayModule {
         provide: AGENT_SESSIONS_SERVICE,
         useValue: {
           createSession: service.createSession.bind(service),
-          listSessions: service.listSessions.bind(service),
+          listSessionSummaries: service.listSessionSummaries.bind(service),
           deleteSession: service.deleteSession.bind(service),
           getSessionDetail: service.getSessionDetail.bind(service),
           compactSession: service.compactSession.bind(service),

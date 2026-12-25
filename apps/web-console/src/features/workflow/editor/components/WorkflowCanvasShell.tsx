@@ -152,6 +152,11 @@ export function WorkflowCanvasShell({
           editor.setShowJsonPanel(true);
           setInspectorOpen(true);
         }}
+        onImportError={(error) => {
+          editor.setJsonError(error);
+          editor.setShowJsonPanel(true);
+          setInspectorOpen(true);
+        }}
         onLayout={editor.autoLayout}
         onTogglePin={editor.toggleSelectedPinned}
         canTestNode={Boolean(editor.selectedNode)}

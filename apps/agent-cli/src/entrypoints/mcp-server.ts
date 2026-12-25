@@ -12,7 +12,7 @@ import { createMastraAgentService } from "../bootstrap/mastra-service.js";
 /** MCP 工具复用现有 AgentService，不创建另一套 Agent 执行循环。 */
 export type AgentMcpServiceLike = {
   createSession(): { id: string } | Promise<{ id: string }>;
-  listSessions(): unknown[];
+  listSessions(): unknown[] | Promise<unknown[]>;
   getSessionDetail(
     sessionId: string,
   ): Record<string, unknown> | null | Promise<Record<string, unknown> | null>;
@@ -53,7 +53,7 @@ export function createAgentMcpServer(service: AgentMcpServiceLike) {
         description: "List AgentService sessions.",
         inputSchema: z.object({}).strict(),
         outputSchema,
-        execute: async () => ({ ok: true, sessions: service.listSessions() }),
+        execute: async () => ({ ok: true, sessions: await service.listSessions() }),
       }),
       agent_get_session: createTool({
         id: "agent_get_session",
