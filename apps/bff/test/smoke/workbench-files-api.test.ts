@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createBffHttpServer } from "../../src/server.js";
-import type { WorkbenchRuntimeInput } from "@orbit/runtime-contracts";
+import { WORKBENCH_FILE_LIMITS, type WorkbenchRuntimeInput } from "@orbit/runtime-contracts";
+import { WORKFLOW_PAYLOAD_LIMITS } from "@orbit/workflow-core";
+import { WorkbenchFiles } from "../../src/workbench/workbench-files.service.js";
+import { createWorkbenchFixture } from "../fixtures/workbench.js";
 
 function onePagePdf() {
   let data = "%PDF-1.4\n";
@@ -93,3 +96,25 @@ it("通用附件仅绑定到所属消息，发送后原件与模型分段读取�
     await rm(root, { recursive: true, force: true });
   }
 }, 15000);
+
+
+it("试跑直传完整附件正文，拒绝未发送、无正文及超出运行容量的附件", async () => {
+  const qa = await createWorkbenchFixture();
+  try {
+    const files = new WorkbenchFiles(qa.db, qa.repository);
+    const session = qa.state.create({ modelId: "qa" });
+    const text = "a".repeat(WORKBENCH_FILE_LIMITS.chunkChars - 1) + "🚢\r\n最后一行\n";
+    const doc = await files.upload(session.id, "test.md", Buffer.from(text));
+    const checklist = await files.upload(session.id, "checklist.md", Buffer.from("- 验收点\n"));
+    const binary = await files.upload(session.id, "archive.bin", Buffer.from([0, 123]));
+    const oversized = await files.upload(session.id, "oversized.txt", Buffer.from("货".repeat(WORKFLOW_PAYLOAD_LIMITS.inputBytes / 2)));
+    const resolve = (id: string) => files.runInputs(session.id, [{ fileId: id, inputKey: "text" }], { urgent: false });
+    expect(() => resolve(doc.id)).toThrow("该会话没有已发送的附件");
+    qa.state.begin(session.id, { turnId: "send", revision: session.revision, message: "附件作为试跑输入", fileIds: [doc.id, checklist.id, binary.id, oversized.id] });
+    expect(doc.textChunks).toBe(2);
+    expect(resolve(doc.id)).toEqual({ text, urgent: false });
+    expect(files.runInputs(session.id, [{ fileId: doc.id, inputKey: "text" }, { fileId: checklist.id, inputKey: "draft" }])).toEqual({ text, draft: "- 验收点\n" });
+    expect(() => resolve(binary.id)).toThrow("没有可用于试跑的文本正文");
+    expect(() => resolve(oversized.id)).toThrow();
+  } finally { await qa.close(); }
+});

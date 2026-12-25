@@ -10,7 +10,7 @@ import "../agent-builder/agent-builder.css";
 /** 主对话的流程方案抽屉，复用原细调组件；角色与草稿写入继续通过主任务协调。 */
 export function WorkbenchWorkflowDrawer({ designSessionId, busy, sequence, onClose, onDirtyChange, onSave, onConfigureRole, onOpen, onAskAgent }: {
   designSessionId: string; busy: boolean; sequence: number; onClose: () => void; onDirtyChange: (dirty: boolean) => void;
-  onSave: () => Promise<boolean>; onConfigureRole: (roleId: string) => Promise<boolean>; onOpen: (id: string) => void; onAskAgent: () => void;
+  onSave: (revision: number) => Promise<boolean>; onConfigureRole: (roleId: string) => Promise<boolean>; onOpen: (id: string) => void; onAskAgent: () => void;
 }) {
   const builder = useAgentBuilder(undefined, undefined, "workflow", designSessionId);
   const [dirty, setDirty] = useState(false), [working, setWorking] = useState(false), [confirm, setConfirm] = useState(false);
@@ -25,7 +25,7 @@ export function WorkbenchWorkflowDrawer({ designSessionId, busy, sequence, onClo
       {builder.loading ? <p role="status">正在读取流程设计…</p> : null}
       {builder.error ? <p role="alert">{builder.error}</p> : null}
       <AgentBuilderProfile builder={builder} />
-      <AgentBuilderWorkflowPlan session={builder.session} busy={busy || builder.busy} onReload={builder.reload} onBusy={setWorking} onDirtyChange={setDirty} actionsRef={actions} managed onMaterialize={onSave} onConfigureRole={onConfigureRole} onOpen={async id => onOpen(id)} />
+      <AgentBuilderWorkflowPlan session={builder.session} busy={busy || builder.busy} onReload={builder.reload} onBusy={setWorking} onDirtyChange={setDirty} actionsRef={actions} managed onMaterialize={() => builder.session ? onSave(builder.session.revision) : Promise.resolve(false)} onConfigureRole={onConfigureRole} onOpen={async id => onOpen(id)} />
     </div>
     <footer className="orbit-drawer-footer"><Button variant="outline" size="sm" disabled={busy || dirty || working || !builder.session?.workflowDesign} onClick={onAskAgent}>让 Agent 调整</Button></footer>
   </aside>;

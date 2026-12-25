@@ -16,6 +16,7 @@ function workflowDecision(value: unknown) {
   if (!value || typeof value !== "object") return value;
   const design = value as Record<string, unknown>;
   return { ...references(design), canSaveDraft: design.canSaveDraft, openQuestions: design.openQuestions,
+    outputs: design.outputs,
     roles: Array.isArray(design.roles) ? design.roles.map(value => {
       const role = value as Record<string, unknown>;
       return { ...references(role), agentVersionId: role.agentVersionId, needsAgent: role.needsAgent };

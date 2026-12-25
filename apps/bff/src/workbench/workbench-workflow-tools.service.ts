@@ -5,6 +5,7 @@ import { AgentBuilderService, AgentBuilderError } from "../agent-builder/agent-b
 import { BuilderWorkflowService } from "../agent-builder/builder-workflow.service.js";
 import { AgentVersionNotFoundError, AgentVersionService } from "../agents/agent-version.service.js";
 import { AgentWorkbenchService } from "../agents/agent-workbench.service.js";
+import { WorkflowNotFoundError } from "../workflows/workflows.errors.js";
 import { WorkflowsService } from "../workflows/workflows.service.js";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
 import { WorkflowRunsService } from "../workflow-runs/workflow-runs.service.js";
@@ -169,6 +170,7 @@ export class WorkbenchWorkflowTools {
         throw new WorkbenchError("WORKBENCH_DESIGN_PENDING", error.message);
       }
       if (task && this.runner.active(scope) && this.state.get(sessionId).tasks.some(item => item.id === task!.id && item.status === "running")) this.state.updateTask(sessionId, turnId, task.id, { status: "failed" });
+      if (error instanceof WorkflowNotFoundError && call.tool === "design_workflow") throw new WorkbenchError("WORKBENCH_NOT_FOUND", "找不到指定的 Workflow 草稿。请核对草稿 ID，或明确从空白创建新方案。", 404);
       if (error instanceof AgentBuilderError) throw new WorkbenchError(error.code === "BUILDER_CONFLICT" ? "WORKBENCH_CONFLICT" : "WORKBENCH_DESIGN_FAILED", error.message, error.status);
       throw error;
     } finally { scope.activeDesign = false; }
@@ -226,8 +228,15 @@ export class WorkbenchWorkflowTools {
     if (roleId !== undefined && !design?.roles.some(role => role.id === roleId)) throw new WorkbenchError("WORKBENCH_NOT_FOUND", "流程角色不存在。", 404);
     const references = design?.roles.flatMap(role => role.agentVersionId ? [{ ...this.versions.get(role.agentVersionId), agentVersionId: role.agentVersionId }] : []) ?? [];
     const preview = design && previewBuilderWorkflowDesign(design, references);
+    const nodes = design?.draft.nodes ?? [];
+    // 给主助手可核对的交付来源，避免从同名输入字段推断输出内容。
+    const outputs = nodes.flatMap(node => node.kind === "builtin" && node.type === "end" ? node.config.outputs.map(({ id, dataType, value }) => ({
+      id, dataType, endNodeId: node.id,
+      ...(value?.scope === "node-output" ? { source: value, sourceNodeLabel: nodes.find(source => source.id === value.nodeId)?.label }
+        : value?.scope === "workflow-input" ? { source: value } : {}),
+    })) : []).slice(0, 8);
     return { taskId: task.id, designSessionId: session.id, revision: session.revision, workflowDraftId: session.workflowDraftId,
-      design: design && preview ? { name: design.draft.name, summary: design.draft.summary, openQuestions: design.openQuestions,
+      design: design && preview ? { name: design.draft.name, summary: design.draft.summary, openQuestions: design.openQuestions, outputs,
         canSaveDraft: preview.ok && design.openQuestions.length === 0 && design.roles.every(role => Boolean(role.agentVersionId)),
         roles: design.roles.map(role => role.id === roleId ? role : { id: role.id, purpose: role.purpose, agentVersionId: role.agentVersionId, name: role.plan?.name, modelId: role.plan?.modelId, testInputs: role.testInputs, needsAgent: Boolean(role.plan) }), nodes: design.draft.nodes.map(({ id, type, label }) => ({ id, type, label })), diagnostics: preview.diagnostics } : null };
   }

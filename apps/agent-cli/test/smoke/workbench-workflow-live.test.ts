@@ -189,7 +189,17 @@ it.skipIf(!process.env.ORBIT_WORKBENCH_WORKFLOW_LIVE).each(shapes)("云端主助
           expect.objectContaining({ nodeId: review!.nodeId, status: review!.status }),
           expect.objectContaining({ nodeId: translation!.nodeId, status: "succeeded" }),
         ]) } });
-        if (invalidBranchOutput) expect(view.turns.at(-1)?.reply).toMatch(/失败|不符合/);
+        if (invalidBranchOutput) {
+          expect(view.turns.at(-1)?.reply).toMatch(/失败|不符合/);
+          view = await turn(view, `请仅查询运行 ${runId} 的审校节点 ${review!.nodeId}。告诉我节点实际输入、错误及本次执行的完整固定 Agent 版本 ID，说明有没有记录有效输出。不要运行或修改。`);
+          const inspected = view.operations.filter(op => op.turnId === view.turns.at(-1)?.id);
+          expect(inspected.map(op => op.tool)).toEqual(["get_run"]);
+          expect(inspected[0]?.result).toMatchObject({ run: { id: runId, node: {
+            nodeId: review!.nodeId, status: "failed", attempt: 2, input: inputs, outputRecorded: false,
+            agentVersion: { id: versions[1]!.id }, error: { code: "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID" },
+          } } });
+          expect(view.turns.at(-1)?.reply).toContain(versions[1]!.id);
+        }
         expect(view.resources.filter(resource => resource.type === "run").map(resource => resource.id)).toEqual(linked);
         expect((await api<WorkflowDraft>(`/api/workflows/${workflowId}`)).revision).toBe(draft.revision);
         console.log("WORKFLOW_PARALLEL_COLLECT", JSON.stringify({ runId, invalidBranchOutput, turnId: view.turns.at(-1)?.id, reply: view.turns.at(-1)?.reply, output: run.output }));

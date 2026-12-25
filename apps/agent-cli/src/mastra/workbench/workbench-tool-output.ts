@@ -19,11 +19,15 @@ export function workbenchToolOutput(tool: WorkbenchToolCall["tool"], result: Rec
     return { ...receipt, planSummary, questionPreview: typeof question === "string" ? question.slice(0, 160) : undefined };
   }
   if (tool === "design_workflow" || tool === "get_workflow_design" && args?.roleId === undefined) {
-    const design = result.design;
-    if (!design || typeof design !== "object" || Array.isArray(design)) return { ...result, ...replyPreview };
-    // 决策需要修订、待确认事项与角色。右侧方案保留图节点和完整诊断。
-    const { nodes: _nodes, ...decision } = design as Record<string, unknown>;
-    return { ...result, design: decision, ...(tool === "design_workflow" ? replyPreview : {}) };
+    const { design, reply: _reply, executionUsage: _usage, ...identity } = result;
+    if (!design || typeof design !== "object" || Array.isArray(design)) return { ...identity, design, ...replyPreview };
+    // 主助手仅需要更新、确认和生成草稿所用的字段。完整设计和子 Agent 回复保留在产品记录。
+    const { name, canSaveDraft, openQuestions, roles, outputs, diagnostics } = design as Record<string, unknown>;
+    return { ...identity, design: {
+      name, canSaveDraft, openQuestions, ...(Array.isArray(outputs) && outputs.length ? { outputs } : {}),
+      roles: Array.isArray(roles) ? roles.map(({ id, name, agentVersionId, needsAgent }) => ({ id, name, agentVersionId, needsAgent })) : undefined,
+      ...(Array.isArray(diagnostics) && diagnostics.length ? { diagnostics: diagnostics.slice(0, 3) } : {}),
+    } };
   }
   if (tool === "save_workflow_design") {
     const { taskId, designSessionId, revision, workflowDraftId } = result;

@@ -2,7 +2,7 @@ import { Inject, Injectable, type OnModuleInit } from "@nestjs/common";
 import { setTimeout as delay } from "node:timers/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { stableSerialize } from "@orbit/workflow-core";
-import { parseWorkbenchToolCall, WORKBENCH_RUN_LIMITS, WORKBENCH_TOOLS, WORKBENCH_TOOL_MAX_RETRIES, isWorkbenchToolId, type WorkbenchOperation } from "@orbit/runtime-contracts";
+import { parseWorkbenchToolCall, WORKBENCH_RUN_LIMITS, WORKBENCH_TOOLS, WORKBENCH_TOOL_MAX_RETRIES, isWorkbenchToolId, type WorkbenchOperation, type WorkbenchWorkflowDraftSelection } from "@orbit/runtime-contracts";
 import { WorkbenchRepository } from "./workbench.repository.js";
 import { WorkbenchStateService } from "./workbench-state.service.js";
 import { WorkbenchGrants, type WorkbenchGrant } from "./workbench-grants.service.js";
@@ -49,6 +49,11 @@ export class WorkbenchOperations implements OnModuleInit {
   runSelectedSpace(scope: WorkbenchGrant) {
     const operationId = `space-${createHash("sha256").update(scope.turnId).digest("hex")}`;
     return this.execute(scope, { operationId, tool: "run_space_csv", arguments: {} }, true);
+  }
+  /** 右栏使用已确认的设计修订，复用对话工具的校验、写入与操作记录。 */
+  saveSelectedWorkflowDraft(scope: WorkbenchGrant, selection: WorkbenchWorkflowDraftSelection) {
+    const operationId = `draft-${createHash("sha256").update(scope.turnId).digest("hex")}`;
+    return this.execute(scope, { operationId, tool: "save_workflow_design", arguments: selection });
   }
   /** 从右栏复跑已关联运行，沿用原输入校验和操作记录。 */
   replaySelectedWorkflowRun(scope: WorkbenchGrant, sourceRunId: string) {

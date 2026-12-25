@@ -109,8 +109,8 @@ export function WorkbenchView({ workbench: wb, active, onAgent, onOpenWorkflow, 
       onImport={() => wb.send(`我确认导入当前会话的 Workflow 附件 ${previewAttachment.id}。使用 import_workflow_attachment 将它保存为可编辑草稿。`)} />
     : active && workflowId ? <WorkbenchWorkflowDraftPanel key={workflowId} id={workflowId} busy={Boolean(wb.busy)} sequence={wb.session?.lastSequence ?? 0} onDirtyChange={setDirty}
       onClose={() => setWorkflowId(undefined)} onOpenCanvas={() => onOpenWorkflow(workflowId)}
-      onAskAgent={() => askAgent(`请调整当前 Workflow 草稿 ${workflowId}。我想修改：`)} /> : active && task?.designSessionId && task.kind === "workflow-design" ? <WorkbenchWorkflowDrawer key={task.designSessionId} designSessionId={task.designSessionId} busy={Boolean(wb.busy)} sequence={wb.session?.lastSequence ?? 0} onDirtyChange={setDirty}
-      onClose={() => { setTaskId(undefined); setDirty(false); }} onSave={() => wb.send(`请读取流程任务 ${task.id} 的最新设计修订；确认角色已固定且无待解问题后生成可编辑 Workflow 草稿，不发布、不运行。`)}
+      onAskAgent={() => askAgent(`请调整当前 Workflow 草稿 ${workflowId}。我想修改：`)} /> : active && task?.designSessionId && task.kind === "workflow-design" ? <WorkbenchWorkflowDrawer key={task.designSessionId} designSessionId={task.designSessionId} busy={Boolean(wb.busy || wb.posting)} sequence={wb.session?.lastSequence ?? 0} onDirtyChange={setDirty}
+      onClose={() => { setTaskId(undefined); setDirty(false); }} onSave={revision => wb.send("生成可编辑 Workflow 草稿", { saveWorkflowDraft: { taskId: task.id, revision } })}
       onConfigureRole={roleId => wb.send(`请为流程任务 ${task.id} 的角色 ${roleId} 开启配置子任务，读取真实角色需求，先设计并和我确认，不保存卡片、不试跑。`)} onOpen={id => { setTaskId(undefined); setWorkflowId(id); }}
       onAskAgent={() => askAgent(`请调整当前 Workflow 设计任务 ${task.id} 的方案。我想修改：`)} /> : null;
   return <>

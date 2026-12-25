@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT_CONFIGURATION, validateWorkflowDraft, type AgentVersion, type WorkflowNode } from "@orbit/workflow-core";
+import { DEFAULT_AGENT_CONFIGURATION, LOCAL_MANUAL_APPROVAL_POLICY_ID, validateWorkflowDraft, type AgentVersion, type WorkflowNode } from "@orbit/workflow-core";
 import type { BuilderAgentReference, BuilderWorkflowDesign } from "./builder-workflow-design.js";
 /** 在创建任何卡片前，用临时角色快照复用正式图校验；不会发布或执行临时版本。 */
 export function previewBuilderWorkflowDesign(design: BuilderWorkflowDesign, references: BuilderAgentReference[] = []) {
@@ -14,7 +14,10 @@ export function previewBuilderWorkflowDesign(design: BuilderWorkflowDesign, refe
     if (!version) return node;
     return { ...node, config: { ...node.config, agentProfileId: version.agentProfileId, agentVersionId: version.id, outputSchema: version.outputSchema } };
   });
-  const result = validateWorkflowDraft({ ...design.draft, nodes }, { agentVersions: { resolvePublishedVersion: (profileId, versionId) => [...versions.values()].find(version => version.agentProfileId === profileId && version.id === versionId) } });
+  const result = validateWorkflowDraft({ ...design.draft, nodes }, {
+    agentVersions: { resolvePublishedVersion: (profileId, versionId) => [...versions.values()].find(version => version.agentProfileId === profileId && version.id === versionId) },
+    approvalPolicies: { hasPolicy: id => id === LOCAL_MANUAL_APPROVAL_POLICY_ID },
+  });
   // 助手生成的产物必须显式映射，不能依赖隐式输入或忽略模型猜测的 source 字段。
   for (const node of nodes) {
     if (node.kind !== "builtin" || node.type !== "end") continue;

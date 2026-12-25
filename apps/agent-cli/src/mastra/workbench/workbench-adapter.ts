@@ -16,6 +16,7 @@ import { redactMastraBoundaryValue } from "../adapters/redaction.js";
 import { createWorkbenchReplayTool, createWorkbenchToolClient, createWorkbenchTools } from "./workbench-tools.js";
 import { prepareWorkbenchContext } from "./workbench-context.js";
 import { summarizeBuilderHistory } from "../builder/builder-summary.js";
+import { usesOriginalWorkflowRequest } from "./workbench-identity.js";
 import { createWorkbenchDesignDelegation } from "./workbench-design-delegation.js";
 import { WorkbenchRuntimeError } from "./workbench-runtime-error.js";
 import { loadWorkbenchImages } from "./workbench-images.js";
@@ -48,6 +49,8 @@ export class MastraWorkbenchAdapter {
       let launchReply: string | undefined;
       const replay = workbenchReplayRequest(input);
       const sourceRunId = replay && "sourceRunId" in replay ? replay.sourceRunId : undefined;
+      let workflowPendingReply: string | undefined;
+      let savedWorkflowReview: string | undefined;
       let workflowActionError: WorkbenchRuntimeError | undefined;
       const failedReads = new Map<string, string>();
       const execute = createWorkbenchToolClient(input, signal, { ...this.options, onDelegation: usage => { delegated = { calls: Math.max(delegated.calls, usage.calls), reservedTokens: Math.max(delegated.reservedTokens, usage.reservedTokens), toolCalls: Math.max(delegated.toolCalls, usage.toolCalls) }; } });
@@ -59,11 +62,14 @@ export class MastraWorkbenchAdapter {
           const retryNote = retries && Number.isSafeInteger(retries) && retries > 0 && retries <= WORKBENCH_TOOL_MAX_RETRIES ? `（已重试 ${retries} 次）` : "";
           failedReads.set(tool, `${retryNote}。${message}`);
         }
-        if (receipt.status === "failed" && receipt.error && (tool === "run_workflow" && receipt.error.code === "WORKBENCH_WORKFLOW_INPUT_INVALID"
+        if (receipt.status === "failed" && receipt.error && ((tool === "run_workflow" || tool === "test_agent") && ["WORKBENCH_WORKFLOW_INPUT_INVALID", "WORKBENCH_ATTACHMENT_NOT_FOUND"].includes(receipt.error.code)
           || tool === "save_workflow_design" && receipt.error.code === "WORKBENCH_DESIGN_PENDING"
           || tool === "bind_workflow_draft_agent" && ["WORKBENCH_DESIGN_PENDING", "WORKBENCH_WORKFLOW_INPUT_INVALID", "WORKBENCH_CONFLICT"].includes(receipt.error.code))) {
           const message = String(redactMastraBoundaryValue(receipt.error.message, secrets)).slice(0, 380);
           workflowActionError = new WorkbenchRuntimeError(receipt.error.code, message);
+        }
+        if (tool === "design_workflow" && receipt.status === "succeeded" && receipt.result?.design === null) {
+          workflowPendingReply = typeof receipt.result.reply === "string" ? receipt.result.reply : "";
         }
         if ((tool === "test_agent" || tool === "run_workflow") && receipt.status === "succeeded"
           && typeof receipt.result?.runId === "string" && receipt.result.runId
@@ -81,10 +87,17 @@ export class MastraWorkbenchAdapter {
       };
       let delegationError: string | undefined;
       const rejectedNames = new Set<string>();
-      const designDelegation = createWorkbenchDesignDelegation(replay ? [] : input.toolIds, invoke, signal, (tool, message) => {
+      const designDelegation = createWorkbenchDesignDelegation(replay ? [] : input.toolIds, usesOriginalWorkflowRequest(input) ? input.message : undefined, invoke, signal, (tool, message) => {
         delegationError ??= message;
         rejectedTool = true;
         rejectedNames.add(tool);
+      }, receipt => {
+        if (typeof receipt.taskId !== "string" || !receipt.design || typeof receipt.design !== "object") return;
+        const design = receipt.design as Record<string, unknown>;
+        if (typeof design.name !== "string") return;
+        savedWorkflowReview = `已保存「${design.name}」的 Workflow 方案。可以在右栏查看并确认。`;
+        const questions = Array.isArray(design.openQuestions) ? design.openQuestions.filter((item): item is string => typeof item === "string") : [];
+        if (questions.length) savedWorkflowReview += `\n\n${questions.join("\n")}`;
       });
       const activeTools = [...Object.keys(tools), ...designDelegation.tools.map(({ tool }) => tool)];
       const registeredTools = new Set(activeTools);
@@ -137,7 +150,7 @@ export class MastraWorkbenchAdapter {
       const resolution = await resolver.resolve(command, { mastraResourceId: command.resourceId, mastraThreadId: command.threadId });
       const started = Date.now(), redactor = new BuilderTextRedactor(secrets.filter(Boolean));
       // 按产品回执结束已启动的后台运行及需要用户处理的流程操作。
-      const output = await resolution.executor.stream(command.messages, { ...resolution.executionOptions, images, activeTools, delegation: designDelegation.delegation, maxSteps: replay ? 1 : limits.maxSteps, stopWhen: () => launchReply !== undefined || workflowActionError !== undefined || failedReads.size > 0, inputProcessors: [guard("generation")], modelSettings: { maxOutputTokens: outputTokens, maxRetries: 0 }, runId: randomUUID(), abortSignal: signal });
+      const output = await resolution.executor.stream(command.messages, { ...resolution.executionOptions, images, activeTools, delegation: designDelegation.delegation, maxSteps: replay ? 1 : limits.maxSteps, stopWhen: () => launchReply !== undefined || savedWorkflowReview !== undefined || workflowPendingReply !== undefined || workflowActionError !== undefined || failedReads.size > 0, inputProcessors: [guard("generation"), designDelegation.inputProcessor], modelSettings: { maxOutputTokens: outputTokens, maxRetries: 0 }, runId: randomUUID(), abortSignal: signal });
       const completion = Promise.allSettled([output.text, output.finishReason, output.totalUsage]);
       let chars = 0;
       for await (const chunk of output.fullStream) {
@@ -168,6 +181,8 @@ export class MastraWorkbenchAdapter {
       if (budgetError) throw budgetError;
       if (rejectedTool) throw new WorkbenchRuntimeError("WORKBENCH_TOOL_FAILED", `本轮包含未完成的工具调用${delegationError ? `（${delegationError}）` : ""}${rejectedNames.size ? `：${[...rejectedNames].join("、")}` : ""}，请核对操作记录。`);
       const receipt = [launchReply ?? "",
+        workflowPendingReply === undefined ? "" : ["尚未保存可审阅的 Workflow 方案。", workflowPendingReply].filter(Boolean).join("\n\n"),
+        savedWorkflowReview ?? "",
         ...[...failedReads].map(([tool, message]) => `查询 ${tool} 未完成${message}`)].filter(Boolean).join("\n\n");
       if (!receipt && (text.status !== "fulfilled" || finish.status !== "fulfilled" || output.error || output.tripwire
         || ["error", "length"].includes(finish.value ?? "") || !replay && (!text.value.trim() || finish.value === "tool-calls"))) {

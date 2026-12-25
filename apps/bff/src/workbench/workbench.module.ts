@@ -2,7 +2,7 @@ import { WorkbenchWorkspaceTools } from "./workbench-workspace-tools.service.js"
 import { WorkbenchFiles } from "./workbench-files.service.js";
 import { WorkbenchFilesController } from "./workbench-files.controller.js";
 import { WorkbenchSpaceTools } from "./workbench-space-tools.service.js";
-import { WORKBENCH_FILE_TOOLS, WORKBENCH_AGENT_TOOLS, WORKBENCH_DESIGN_TASK_TOOLS, WORKBENCH_MODEL_TOOLS, WORKBENCH_PREFERENCE_TOOLS, WORKBENCH_PROFILE_TOOLS, WORKBENCH_SKILL_TOOLS, WORKBENCH_SPACE_TOOLS, WORKBENCH_WORKFLOW_TOOLS } from "@orbit/runtime-contracts";
+import { WORKBENCH_FILE_TOOLS, WORKBENCH_AGENT_TOOLS, WORKBENCH_DESIGN_TASK_TOOLS, WORKBENCH_MODEL_TOOLS, WORKBENCH_PREFERENCE_TOOLS, WORKBENCH_PROFILE_TOOLS, WORKBENCH_SKILL_TOOLS, WORKBENCH_SPACE_TOOLS, WORKBENCH_WORKFLOW_TOOLS, type WorkbenchToolCall, type WorkbenchRunInputFile } from "@orbit/runtime-contracts";
 import { WorkbenchModelTools } from "./workbench-model-tools.service.js";
 import { WorkbenchToolRegistry } from "./workbench-tool-registry.js";
 import { WorkbenchAttachments } from "./workbench-attachments.service.js";
@@ -25,6 +25,12 @@ import { WorkbenchRepository } from "./workbench.repository.js";
 
 /** 组装已启用模块，工具处理器由 Nest 显式注入。 */
 export function createWorkbenchToolRegistry(agent: WorkbenchAgentTools, tasks: WorkbenchTaskTools, workflow: WorkbenchWorkflowTools, skills: WorkbenchSkillTools, models: WorkbenchModelTools, spaces: WorkbenchSpaceTools, files: WorkbenchFiles, workspace: WorkbenchWorkspaceTools) {
+  // 保持操作日志中的原附件引用，只有领域服务收到已解析的运行输入。
+  const withRunInputs = (call: WorkbenchToolCall, sessionId: string) => {
+    const { inputFiles, ...args } = call.arguments;
+    if (!inputFiles) return call;
+    return { ...call, arguments: { ...args, inputs: files.runInputs(sessionId, inputFiles as WorkbenchRunInputFile[], args.inputs as Record<string, unknown> | undefined) } };
+  };
   return new WorkbenchToolRegistry([
     { definitions: WORKBENCH_SPACE_TOOLS, execute: (call, context) => spaces.execute(call, context) },
     { definitions: WORKBENCH_FILE_TOOLS, execute: async (call, { scope }) => {
@@ -35,8 +41,8 @@ export function createWorkbenchToolRegistry(agent: WorkbenchAgentTools, tasks: W
     { definitions: WORKBENCH_MODEL_TOOLS, execute: (call, { scope }) => models.execute(call, scope.controller.signal) },
     { definitions: { ...WORKBENCH_PROFILE_TOOLS, ...WORKBENCH_PREFERENCE_TOOLS }, execute: (call, { scope }) => workspace.execute(call, scope.controller.signal) },
     { definitions: WORKBENCH_DESIGN_TASK_TOOLS, execute: (call, { reservedId, scope }) => tasks.execute(call, reservedId, scope) },
-    { definitions: WORKBENCH_WORKFLOW_TOOLS, execute: (call, { reservedId, scope }) => workflow.execute(call, reservedId, scope) },
-    { definitions: WORKBENCH_AGENT_TOOLS, execute: (call, { reservedId, resources, scope }) => agent.execute(call, reservedId, resources, scope.controller.signal) },
+    { definitions: WORKBENCH_WORKFLOW_TOOLS, execute: (call, { reservedId, scope }) => workflow.execute(call.tool === "run_workflow" ? withRunInputs(call, scope.sessionId) : call, reservedId, scope) },
+    { definitions: WORKBENCH_AGENT_TOOLS, execute: (call, { reservedId, resources, scope }) => agent.execute(call.tool === "test_agent" ? withRunInputs(call, scope.sessionId) : call, reservedId, resources, scope.controller.signal) },
   ]);
 }
 

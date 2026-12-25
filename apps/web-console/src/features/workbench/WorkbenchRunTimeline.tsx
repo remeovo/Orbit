@@ -49,6 +49,8 @@ export function WorkbenchRunTimeline({ run, definition }: { run: WorkflowRunSnap
         const kindLabel = nodeKinds[kind] ?? typeLabel ?? kind;
         const phase = phases[step.status];
         const PhaseIcon = phase.icon;
+        const rejected = kind === "human-approval" ? step.output?.rejected : undefined;
+        const phaseLabel = rejected && typeof rejected === "object" && "action" in rejected && rejected.action === "reject" ? "已拒绝" : phase.label;
         const elapsed = step.durationMs ?? (step.startedAt !== undefined && step.finishedAt !== undefined ? step.finishedAt - step.startedAt : undefined);
         const offset = start !== undefined && step.startedAt !== undefined ? Math.max(0, step.startedAt - start) : undefined;
         const expanded = selection === step.nodeId;
@@ -68,7 +70,7 @@ export function WorkbenchRunTimeline({ run, definition }: { run: WorkflowRunSnap
               {offset !== undefined ? <span className="text-xs tabular-nums text-muted-foreground" title="从运行开始计时">+{formatRunDuration(offset)}</span> : null}
             </div>
             <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-              {kindLabel !== title ? <span>{kindLabel}</span> : null}<span className={phase.tone}>{phase.label}</span>
+              {kindLabel !== title ? <span>{kindLabel}</span> : null}<span className={phase.tone}>{phaseLabel}</span>
               {elapsed !== undefined ? <span className="tabular-nums">耗时 {formatRunDuration(Math.max(0, elapsed))}</span> : null}
               {step.attempt > 1 ? <span>第 {step.attempt} 次尝试</span> : null}
             </div>

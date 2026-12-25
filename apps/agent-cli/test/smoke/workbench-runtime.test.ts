@@ -131,7 +131,8 @@ it("Workflow 设计使用原生委派并沿用现有任务和产品操作回执"
   const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
   const adapter = new MastraWorkbenchAdapter({ mastra, catalog, env: {}, fetchImpl });
   try {
-    const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["design_agent", "design_workflow"], message: goal, sessionRevision: 4, history: [], tasks: [], resources: [], operations: [] };
+    const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["design_agent", "design_workflow"], message: goal, sessionRevision: 4, history: [],
+      tasks: [{ id: taskId, sessionId: "s", turnId: "earlier", kind: "workflow-design", goal: "设计汇总流程", status: "awaiting_user", resources: [], createdAt: 1, updatedAt: 1 }], resources: [], operations: [] };
     const result = await adapter.turn(input, () => {}, new AbortController().signal);
     expect(result.text).toBe("已更新汇总字段。");
     expect(fetchImpl).toHaveBeenCalledOnce();
@@ -144,6 +145,59 @@ it("Workflow 设计使用原生委派并沿用现有任务和产品操作回执"
     await adapter.turn({ ...input, toolIds: ["list_models"] }, () => {}, new AbortController().signal);
     expect(provider.requests[lastRequest]?.body.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(["list_models"]);
     expect(JSON.parse(String(fetchImpl.mock.calls.at(-1)?.[1]?.body))).toMatchObject({ tool: "list_models" });
+  } finally { await mastra.shutdown(); await provider.close(); }
+});
+
+it.each([false, true])("空白会话按委派目标结束设计回合或继续生成草稿（继续=%s）", async continueAfterDesign => {
+  const provider = await startModelProvider({ repeatTool: true, selectTool: body => {
+    const replies = body.messages.filter((message: { role: string }) => message.role === "tool");
+    if (replies.length === 0) return { name: "agent-workflow-designer", input: continueAfterDesign ? { continueAfterDesign: true } : {} };
+    if (replies.length === 1 && continueAfterDesign) return { name: "save_workflow_design", input: { taskId: "flow", revision: 1 } };
+  }, text: () => "主助手完成。" });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }) });
+  const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
+  const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["design_workflow", "save_workflow_design"],
+    message: continueAfterDesign ? "设计出货复核流程，并直接生成草稿。" : "设计出货复核流程，先在右栏看方案。", sessionRevision: 0, history: [], tasks: [], resources: [], operations: [] };
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+    const { operationId, tool } = JSON.parse(String(init?.body));
+    return Response.json({ ok: true, data: { id: operationId, tool, sessionId: input.sessionId, turnId: input.turnId, status: "succeeded", resources: [],
+      result: tool === "design_workflow" ? { taskId: "flow", revision: 1, design: { name: "出货复核", canSaveDraft: true, openQuestions: [] } }
+        : { taskId: "flow", revision: 1, workflowDraftId: "draft" } } });
+  });
+  try {
+    const adapter = new MastraWorkbenchAdapter({ mastra, catalog, env: {}, fetchImpl });
+    const result = await adapter.turn(input, () => {}, new AbortController().signal);
+    const calls = fetchImpl.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(calls[0]).toMatchObject({ tool: "design_workflow", arguments: { message: input.message } });
+    expect(calls[0].arguments).not.toHaveProperty("continueAfterDesign");
+    if (continueAfterDesign) {
+      expect(calls[1]).toMatchObject({ tool: "save_workflow_design", arguments: { taskId: "flow", revision: 1 } });
+      expect(result.text).toBe("主助手完成。");
+    } else {
+      expect(calls).toHaveLength(1);
+      expect(provider.requests).toHaveLength(1);
+      expect(result.text).toContain("已保存「出货复核」的 Workflow 方案");
+    }
+  } finally { await mastra.shutdown(); await provider.close(); }
+});
+
+it("设计委派没有候选时直接报告实际状态并保留澄清问题", async () => {
+  const provider = await startModelProvider({ tool: { name: "agent-workflow-designer", input: {} }, text: () => "方案已经保存。" });
+  const mastra = new Mastra({ storage: new InMemoryStore({ id: randomUUID() }) });
+  const catalog = new ModelCatalog({ env: {}, config: { providers: { fixture: { provider: "openai-compatible", baseUrl: provider.baseUrl } } } });
+  const input: WorkbenchRuntimeInput = { sessionId: "s", turnId: "t", modelId: "fixture/test", grant: "g".repeat(64), toolIds: ["design_workflow"],
+    message: "设计出货复核流程", sessionRevision: 0, history: [], tasks: [], resources: [], operations: [] };
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+    const { operationId, tool } = JSON.parse(String(init?.body));
+    return Response.json({ ok: true, data: { id: operationId, tool, sessionId: input.sessionId, turnId: input.turnId, status: "succeeded", resources: [],
+      result: { taskId: "flow", design: null, reply: "最终需要仅输出中文，还是中英双语？" } } });
+  });
+  try {
+    const adapter = new MastraWorkbenchAdapter({ mastra, catalog, env: {}, fetchImpl });
+    const result = await adapter.turn(input, () => {}, new AbortController().signal);
+    expect(result.text).toContain("尚未保存可审阅的 Workflow 方案");
+    expect(result.text).toContain("最终需要仅输出中文，还是中英双语？");
+    expect(provider.requests).toHaveLength(1);
   } finally { await mastra.shutdown(); await provider.close(); }
 });
 

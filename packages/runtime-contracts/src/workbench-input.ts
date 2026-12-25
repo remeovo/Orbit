@@ -28,7 +28,7 @@ export function parseWorkbenchCreate(value: unknown): WorkbenchCreateInput {
 }
 /** 请求 ID 与修订在幂等核对之前保持原语义；只规范化消息首尾空白。 */
 export function parseWorkbenchMessage(value: unknown): WorkbenchMessageInput {
-  const input = record(value, ["turnId", "revision", "message", "spaceRun", "workflowRun", "replayWorkflowRun", "fileIds"]);
+  const input = record(value, ["turnId", "revision", "message", "spaceRun", "workflowRun", "saveWorkflowDraft", "replayWorkflowRun", "fileIds"]);
   if (typeof input.revision !== "number") throw new Error("revision 必须为整数。");
   const ids = input.fileIds;
   if (ids !== undefined && (!Array.isArray(ids) || ids.length > WORKBENCH_FILE_LIMITS.maxPerMessage || new Set(ids).size !== ids.length)) throw new Error("消息附件无效或数量超限。");
@@ -36,10 +36,16 @@ export function parseWorkbenchMessage(value: unknown): WorkbenchMessageInput {
   if (fileIds.length && (input.spaceRun !== undefined || input.workflowRun !== undefined)) throw new Error("空间运行不能同时提交消息附件。");
   const result = { turnId: workbenchId(input.turnId), revision: workbenchInteger(input.revision), message: text(input.message, WORKBENCH_FILE_LIMITS.pasteThreshold), ...(fileIds.length ? { fileIds } : {}) };
   if (input.replayWorkflowRun !== undefined) {
-    if (input.spaceRun !== undefined || input.workflowRun !== undefined || fileIds.length) {
+    if (input.spaceRun !== undefined || input.workflowRun !== undefined || input.saveWorkflowDraft !== undefined || fileIds.length) {
       throw new Error("复跑只能使用原运行保存的输入。");
     }
     return { ...result, replayWorkflowRun: workbenchId(input.replayWorkflowRun) };
+  }
+  if (input.saveWorkflowDraft !== undefined) {
+    if (input.spaceRun !== undefined || input.workflowRun !== undefined || fileIds.length) throw new Error("生成草稿不能同时运行任务或提交附件。");
+    const draft = record(input.saveWorkflowDraft, ["taskId", "revision"]);
+    if (typeof draft.revision !== "number") throw new Error("设计修订必须为整数。");
+    return { ...result, saveWorkflowDraft: { taskId: workbenchId(draft.taskId), revision: workbenchInteger(draft.revision) } };
   }
   if (input.workflowRun !== undefined) {
     if (input.spaceRun !== undefined) throw new Error("每轮只能选择一种空间任务。");

@@ -2,7 +2,8 @@ import { Inject, Injectable } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
-import { WORKBENCH_FILE_LIMITS as limits, type WorkbenchFile } from "@orbit/runtime-contracts";
+import { WORKBENCH_FILE_LIMITS as limits, type WorkbenchFile, type WorkbenchRunInputFile } from "@orbit/runtime-contracts";
+import { assertWorkflowInputBudget, WorkflowResourceLimitError, WORKFLOW_PAYLOAD_LIMITS } from "@orbit/workflow-core";
 import { extractText, getDocumentProxy } from "unpdf";
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { WorkbenchRepository } from "./workbench.repository.js";
@@ -101,6 +102,26 @@ export class WorkbenchFiles {
       return code >= 0xdc00 && code <= 0xdfff ? index - 1 : index;
     };
     return { file, part, text: text.slice(boundary((part - 1) * limits.chunkChars), boundary(part * limits.chunkChars)), ...(part < file.textChunks ? { nextPart: part + 1 } : {}) };
+  }
+
+  /** 直接映射已发送附件的完整提取文本，沿用运行输入容量限制。 */
+  runInputs(sessionId: string, references: WorkbenchRunInputFile[], inputs?: Record<string, unknown>) {
+    const textInputs = references.map(({ fileId, inputKey }) => {
+      const { file } = this.boundFile(sessionId, fileId);
+      if (!file.textChunks) throw new WorkbenchError("WORKBENCH_WORKFLOW_INPUT_INVALID", "该附件没有可用于试跑的文本正文。");
+      // 提取文本每个非末段至少占用 chunkChars 个 UTF-8 字节，过长时不用读完整文件。
+      if ((file.textChunks - 1) * limits.chunkChars >= WORKFLOW_PAYLOAD_LIMITS.inputBytes) {
+        throw new WorkbenchError("WORKBENCH_WORKFLOW_INPUT_INVALID", "附件正文超过运行输入容量上限。");
+      }
+      return [inputKey, this.readBlob(file.id, true).toString("utf8")] as const;
+    });
+    const resolved = { ...inputs, ...Object.fromEntries(textInputs) };
+    try { assertWorkflowInputBudget(resolved); }
+    catch (error) {
+      if (error instanceof WorkflowResourceLimitError) throw new WorkbenchError("WORKBENCH_WORKFLOW_INPUT_INVALID", error.message);
+      throw error;
+    }
+    return resolved;
   }
 
   private boundFile(sessionId: string, id: string) {

@@ -21,7 +21,18 @@ it("默认读取轻量方案摘要，按需读取完整方案和问题，始终�
 
   const reply = "设计说明".repeat(200);
   const output = workbenchToolOutput("design_workflow", { revision: 4, reply, design: { openQuestions: ["输入是什么？"], nodes: [{ id: "start", label: "流程入口" }] } });
-  expect(output).toEqual({ revision: 4, reply: reply.slice(0, 480), replyTruncated: true, design: { openQuestions: ["输入是什么？"] } });
+  expect(output).toEqual({ revision: 4, design: { openQuestions: ["输入是什么？"] } });
+  expect(workbenchToolOutput("design_workflow", { revision: 4, reply, design: null }))
+    .toEqual({ revision: 4, design: null, reply: reply.slice(0, 480), replyTruncated: true });
+  const expanded = { id: "review", agentVersionId: "review-v1", purpose: "出货条款原样保留", testInputs: { text: "Orbit shipped 37 items." }, needsAgent: false };
+  const outputs = [{ id: "text", dataType: "string", sourceNodeLabel: "复核", source: { scope: "node-output", nodeId: "review", portId: "result", path: ["text"] } }];
+  const savedResult = { taskId: "flow", revision: 4, reply, executionUsage: { calls: 3 }, design: {
+    name: "出货复核", summary: "设计说明正文", canSaveDraft: true, openQuestions: [], roles: [expanded], outputs,
+  } };
+  expect(workbenchToolOutput("design_workflow", savedResult)).toEqual({ taskId: "flow", revision: 4, design: {
+    name: "出货复核", canSaveDraft: true, openQuestions: [], roles: [{ id: "review", agentVersionId: "review-v1", needsAgent: false }], outputs,
+  } });
+  expect(workbenchToolOutput("get_workflow_design", savedResult, { roleId: "review" })).toEqual(savedResult);
   expect(workbenchToolOutput("save_workflow_design", { revision: 4, workflowDraftId: "draft", design: { nodes: [{ id: "start" }] } }))
     .toEqual({ taskId: undefined, designSessionId: undefined, revision: 4, workflowDraftId: "draft", detailTool: "get_workflow" });
 });

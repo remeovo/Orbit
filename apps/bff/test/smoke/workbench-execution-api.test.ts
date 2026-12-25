@@ -16,7 +16,8 @@ it("主会话 HTTP 启动幂等、真实工具回调授权、刷新查询与停�
     if (path !== "/workbench/turn") throw new Error(`Unexpected ${path}`);
     modelCalls++;
     const input: WorkbenchRuntimeInput = JSON.parse(String(init?.body)); grant = input.grant;
-    expect(input.toolIds).toEqual(expect.arrayContaining(["create_agent", "design_agent", "run_workflow", "import_skill_attachment", "list_models"]));
+    expect(input.toolIds).toEqual(expect.arrayContaining(["create_agent", "design_agent", "run_workflow", "list_models"]));
+    expect(input.toolIds.filter(tool => /^(get|import)_(skill|workflow)_attachment$/.test(tool))).toEqual([]);
     const activeMode = mode;
     const contextSnapshot = { sessionRevision: input.sessionRevision, memoryRevision: 0, includedMessageIds: input.history.flatMap(pair => [`w${pair.ordinal}-user`, `w${pair.ordinal}-assistant`]), estimatedInputTokens: 2000, inputBudgetTokens: 7808, contextWindowTokens: 16000, outputReserveTokens: 4096, toolReserveTokens: 4096, estimator: "tokenx-1.3-margin-20pct", summaryCalls: 0 };
     if (activeMode === "clarify") {

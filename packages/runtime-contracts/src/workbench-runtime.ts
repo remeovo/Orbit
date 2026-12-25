@@ -6,8 +6,8 @@ import type { BuilderRunProgress } from "./agent-builder-run.js";
 import { parseBuilderRunProgress } from "./agent-builder-run.js";
 import type { WorkbenchResource, WorkbenchTask, WorkbenchOperation } from "./workbench.js";
 
-/** 主助手执行预算由部署固定，不能通过消息或工具参数覆盖。 */
-export const WORKBENCH_RUN_LIMITS = Object.freeze({ timeoutMs: 60_000, maxSteps: 8, maxModelCalls: 16, maxToolCalls: 12, maxOutputTokens: 2048, maxOutputChars: 20000, maxContextTokens: 16000, maxReservedTokens: 128000 });
+/** 主助手与 BFF 共用回合时限，为委派及查询后试跑等多次模型调用预留时间。 */
+export const WORKBENCH_RUN_LIMITS = Object.freeze({ timeoutMs: 120_000, maxSteps: 8, maxModelCalls: 16, maxToolCalls: 12, maxOutputTokens: 2048, maxOutputChars: 20000, maxContextTokens: 16000, maxReservedTokens: 128000 });
 /** 主助手内部无法继续整理上下文的诊断，产品层使用已保存的操作回执给出后续入口。 */
 export function isWorkbenchContextError(code?: string) {
   return code === "WORKBENCH_CONTEXT_LIMIT" || code === "WORKBENCH_CONTEXT_FAILED" || code === "WORKBENCH_CONTEXT_INVALID";

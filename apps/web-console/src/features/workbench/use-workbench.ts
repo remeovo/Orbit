@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { WORKBENCH_FILE_LIMITS as fileLimits, type AgentBuilderCatalog, type AgentSpaceRunSelection, type WorkbenchMessageInput, type WorkbenchSession, type WorkbenchAttachment } from "@orbit/runtime-contracts";
+import { WORKBENCH_FILE_LIMITS as fileLimits, type AgentBuilderCatalog, type AgentSpaceRunSelection, type WorkbenchMessageInput, type WorkbenchSession, type WorkbenchAttachment, type WorkbenchWorkflowDraftSelection } from "@orbit/runtime-contracts";
 import { agentBuilderApi } from "../../api/agent-builder";
 import { workbenchApi as api } from "../../api/workbench";
 import { getErrorMessage } from "../../lib/errors/error-factory";
@@ -117,10 +117,10 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>, wor
       return created.id;
     } finally { locked.current = false; if (mounted.current) setPosting(false); }
   }
-  async function send(message = draft, { spaceRun, onCreated, replayWorkflowRun }: {
-    spaceRun?: AgentSpaceRunSelection; onCreated?: (sessionId: string) => void; replayWorkflowRun?: string;
+  async function send(message = draft, { spaceRun, onCreated, saveWorkflowDraft, replayWorkflowRun }: {
+    spaceRun?: AgentSpaceRunSelection; onCreated?: (sessionId: string) => void; saveWorkflowDraft?: WorkbenchWorkflowDraftSelection; replayWorkflowRun?: string;
   } = {}) {
-    const manual = replayWorkflowRun !== undefined;
+    const manual = saveWorkflowDraft || replayWorkflowRun;
     const withDraft = !manual && message === draft;
     const sentFiles = withDraft && !spaceRun ? draftFiles : [];
     if ((!message.trim() && (spaceRun || !sentFiles.length)) || designDirty || busy || locked.current || (id && state.session?.id !== id) || state.loading || state.session?.lifecycle !== undefined && state.session.lifecycle !== "active") return false;
@@ -156,9 +156,10 @@ export function useWorkbench(onResourcesChanged: () => void | Promise<void>, wor
       const previousRequest = retryable.current;
       const reuse = previousRequest?.sessionId === target.id && previousRequest.input.message === prompt && previousRequest.input.revision === target.revision
         && JSON.stringify(previousRequest.input.spaceRun) === JSON.stringify(spaceRun)
+        && JSON.stringify(previousRequest.input.saveWorkflowDraft) === JSON.stringify(saveWorkflowDraft)
         && previousRequest.input.replayWorkflowRun === replayWorkflowRun
         && JSON.stringify(previousRequest.input.fileIds ?? []) === JSON.stringify(fileIds);
-      const input = reuse ? previousRequest.input : { turnId: crypto.randomUUID(), revision: target.revision, message: prompt, ...(spaceRun ? { spaceRun } : {}), ...(replayWorkflowRun ? { replayWorkflowRun } : {}), ...(fileIds.length ? { fileIds } : {}) };
+      const input = reuse ? previousRequest.input : { turnId: crypto.randomUUID(), revision: target.revision, message: prompt, ...(spaceRun ? { spaceRun } : {}), ...(saveWorkflowDraft ? { saveWorkflowDraft } : {}), ...(replayWorkflowRun ? { replayWorkflowRun } : {}), ...(fileIds.length ? { fileIds } : {}) };
       const request = { sessionId: target.id, input, draftText: manual ? "" : draftText, sentFiles }; pending.current = request;
       await api.send(target.id, input);
       if (!mounted.current || epoch !== generation.current) return false;

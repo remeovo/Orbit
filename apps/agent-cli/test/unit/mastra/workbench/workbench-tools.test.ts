@@ -13,7 +13,7 @@ it("新输入与历史复跑使用独立的工具参数", () => {
   const tools = createWorkbenchTools({ toolIds: ["run_workflow"] }, invoke);
   const fresh = standardSchemaToJSONSchema(tools.run_workflow!.inputSchema!);
   const replay = standardSchemaToJSONSchema(createWorkbenchReplayTool("old-run", invoke).inputSchema!);
-  expect(Object.keys(fresh.properties ?? {})).toEqual(["workflowId", "revision", "inputs"]);
+  expect(Object.keys(fresh.properties ?? {})).toEqual(["workflowId", "revision", "inputFiles", "inputs"]);
   expect(Object.keys(replay.properties ?? {})).toEqual(["sourceRunId"]);
   expect(replay.required).toEqual(["sourceRunId"]);
 });
