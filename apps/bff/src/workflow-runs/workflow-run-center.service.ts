@@ -54,8 +54,8 @@ export class WorkflowRunCenterService {
     const statusRefreshIncomplete = await this.refreshActive();
     const rows = this.records.listLocalCenterActivity(filter, pageSize + 1, after);
     return {
-      items: rows.slice(0, pageSize).map(({ terminal, versionId, startedAt, finishedAt, ...row }) => ({
-        ...row, versionId: versionId ?? undefined, startedAt: startedAt ?? undefined, finishedAt: finishedAt ?? undefined,
+      items: rows.slice(0, pageSize).map(({ terminal, versionId, startedAt, finishedAt, scheduleId, ...row }) => ({
+        ...row, ...(scheduleId ? { scheduleId } : {}), versionId: versionId ?? undefined, startedAt: startedAt ?? undefined, finishedAt: finishedAt ?? undefined,
       })),
       ...(rows.length > pageSize ? { nextCursor: workflowRunActivityCursor(rows[pageSize - 1]!) } : {}),
       ...(statusRefreshIncomplete ? { statusRefreshIncomplete } : {}),

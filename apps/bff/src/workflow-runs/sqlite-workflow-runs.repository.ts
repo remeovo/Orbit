@@ -224,11 +224,12 @@ export class SqliteWorkflowRunsRepository implements WorkflowRunsRepository {
     return this.storage.database.prepare(`
       with activity as (
         select r.id, r.workflow_id as workflowId, r.version_id as versionId, r.mode, r.status,
-          r.created_at as createdAt, r.started_at as startedAt, r.finished_at as finishedAt, v.version,
+          r.created_at as createdAt, r.started_at as startedAt, r.finished_at as finishedAt, v.version, d.schedule_id as scheduleId,
           coalesce(nullif(json_extract(v.content_json, '$.metadata.name'), ''), w.name,
             json_extract(r.definition_json, '$.name'), r.workflow_id) as workflowName,
           case when r.status in ('succeeded', 'failed', 'cancelled') then 1 else 0 end as terminal
         from workflow_runs r
+        left join workflow_schedule_dispatches d on d.run_id=r.id
         left join workflow_versions v on v.issuer=r.issuer and v.tenant_id=r.tenant_id and v.id=r.version_id
         left join workflow_drafts w on w.issuer=r.issuer and w.tenant_id=r.tenant_id and w.id=r.workflow_id
         where r.issuer='' and r.tenant_id=''
@@ -244,7 +245,8 @@ export class SqliteWorkflowRunsRepository implements WorkflowRunsRepository {
     `).all({ workflowId: filter.workflowId ?? null, mode: filter.mode ?? null, status: filter.status ?? null, limit,
       agentTest: `${AGENT_TEST_WORKFLOW_PREFIX}*`,
       terminal: after?.terminal ?? null, createdAt: after?.createdAt ?? null, id: after?.id ?? null,
-    }) as (Omit<WorkflowRunCenterItem, "versionId" | "startedAt" | "finishedAt"> & {
+    }) as (Omit<WorkflowRunCenterItem, "versionId" | "startedAt" | "finishedAt" | "scheduleId"> & {
+      scheduleId: string | null;
       versionId: string | null; startedAt: number | null; finishedAt: number | null; terminal: 0 | 1;
     })[];
   }

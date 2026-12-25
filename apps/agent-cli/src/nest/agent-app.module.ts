@@ -22,6 +22,7 @@ import { ModelsModule } from "./models/models.module.js";
 export type AgentAppModuleOptions = {
   service: AgentService;
   mastra: Mastra;
+  localWorkflowSchedules?: boolean;
   cleanupMastra: (signal?: string) => Promise<void>;
 };
 
@@ -37,7 +38,7 @@ export class AgentAppModule {
         AgentRuntimeModule.register(runtime),
         AgentBuilderRuntimeModule.register(options.mastra),
         WorkbenchRuntimeModule.register(options.mastra),
-        WorkflowRuntimeModule.register(runtime),
+        WorkflowRuntimeModule.register(runtime, options.localWorkflowSchedules ? options.mastra : undefined),
         ToolExecutionModule.register(runtime),
         MemoryRuntimeModule.register(runtime),
         SessionsModule.register(runtime),

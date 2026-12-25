@@ -1,0 +1,226 @@
+.workflow-schedules {
+  margin: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.workflow-schedules .workflow-schedules-trigger {
+  min-height: 48px;
+  border-radius: 7px;
+  padding: 8px 12px;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.workflow-schedules :is(button, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.workflow-schedules-icon {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  flex: none;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.workflow-schedules-count {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* BeUI Select expands inside the drawer and may open above the form. */
+.workflow-schedules-reveal[data-state="open"] { overflow: visible; }
+.workflow-schedules:has(.workspace-select [aria-expanded="true"]) { position: relative; z-index: 2; }
+
+.workflow-schedules-body {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.workflow-schedules-muted {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.workflow-schedules-policy { line-height: 1.5; }
+
+.workflow-schedules .workflow-schedules-add {
+  width: 100%;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.workflow-schedules :is(.workflow-schedule-card, .workflow-schedule-form-card) {
+  min-width: 0;
+  padding: 0;
+  gap: 0;
+  border-color: var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  color: inherit;
+}
+
+.workflow-schedule-card-main {
+  display: grid;
+  gap: 11px;
+  padding: 13px;
+}
+
+.workflow-schedule-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.workflow-schedule-cadence {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.workflow-schedule-clock {
+  color: var(--text-primary);
+  font-family: var(--ff-mono);
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  letter-spacing: -0.045em;
+}
+
+.workflow-schedule-state-dot,
+.workflow-schedule-result-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.workflow-schedule-next {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: 6px;
+  background: var(--panel-bg-strong);
+  overflow-wrap: anywhere;
+}
+
+.workflow-schedule-next[data-active="true"] {
+  background: color-mix(in srgb, var(--accent-soft) 70%, var(--panel-bg));
+}
+
+.workflow-schedule-next svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent-strong);
+}
+
+.workflow-schedule-next p { margin: 0; font-weight: 550; }
+.workflow-schedule-next time { margin-left: 3px; }
+.workflow-schedule-next span { color: var(--text-muted); font-size: 11px; }
+
+.workflow-schedule-inputs pre {
+  max-height: 128px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--panel-bg-strong);
+  font: 11px/1.5 var(--ff-mono);
+}
+
+.workflow-schedule-history {
+  border-top: 1px solid var(--border-subtle);
+  padding: 9px 13px 5px;
+}
+
+.workflow-schedule-history-title {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.workflow-schedule-history ul {
+  display: grid;
+  max-height: 156px;
+  overflow: auto;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workflow-schedule-history li {
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 7px;
+  padding: 7px 0;
+}
+
+.workflow-schedule-history li + li { border-top: 1px solid var(--border-subtle); }
+.workflow-schedule-result-dot { margin-top: 6px; color: var(--text-muted); }
+.workflow-schedule-result-dot[data-status="started"] { color: var(--accent); }
+.workflow-schedule-result-dot[data-status="failed"] { color: var(--danger); }
+.workflow-schedule-result-dot:is([data-status="missed"], [data-status="overlap"]) { color: var(--warn); }
+
+.workflow-schedule-history-entry { display: grid; gap: 1px; overflow-wrap: anywhere; }
+.workflow-schedule-history-entry :is(time, small) { color: var(--text-muted); font-size: 11px; }
+.workflow-schedule-history li button { align-self: center; height: 26px; padding-inline: 6px; white-space: nowrap; }
+
+.workflow-schedule-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid var(--border-subtle);
+  padding: 8px 13px;
+}
+
+.workflow-schedules :is(.workflow-schedule-actions, .workflow-schedule-form-actions) button { border-radius: 6px; }
+.workflow-schedule-confirm { width: 100%; }
+.workflow-schedule-confirm p { margin: 0 0 4px; }
+.workflow-schedule-confirm div { display: flex; gap: 6px; }
+.workflow-schedule-confirm button:first-child { color: var(--danger); }
+
+.workflow-schedule-form {
+  display: grid;
+  gap: 11px;
+  padding: 13px;
+}
+
+.workflow-schedule-form h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.workflow-schedule-fields { display: grid; gap: 9px; grid-template-columns: 1fr 1fr; }
+.workflow-schedule-field { display: grid; gap: 4px; min-width: 0; }
+.workflow-schedule-field label { color: var(--text-primary); font-size: 11px; font-weight: 550; }
+.workflow-schedule-field label span { color: var(--text-muted); margin-left: 3px; font-weight: 400; }
+.workflow-schedule-field input[type="time"] { font-variant-numeric: tabular-nums; }
+
+.workflow-schedule-field textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--composer-bg);
+  padding: 7px 9px;
+  font: 12px/1.5 var(--ff-mono);
+}
+
+.workflow-schedule-form-actions { display: flex; justify-content: flex-end; gap: 6px; }

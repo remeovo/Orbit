@@ -39,11 +39,11 @@ const MASTRA_RUNTIME_VERSION = "1.52.1";
 export async function createMastraAgentService(
   deps: Pick<AgentAppRuntimeDeps, "toolService" | "modelPolicyService" | "model" | "promptSource">,
   host: AgentHost,
-  options: { localSpace?: boolean; organizationModels?: MastraWorkflowAgentResolver & Partial<OrganizationTextGenerator>; recoverOrganizationWorkflows?: boolean } = {},
+  options: { localSpace?: boolean; localWorkflowSchedules?: boolean; organizationModels?: MastraWorkflowAgentResolver & Partial<OrganizationTextGenerator>; recoverOrganizationWorkflows?: boolean } = {},
 ): Promise<AgentService> {
   const organizationModels = options.organizationModels ?? createOrganizationModelResolver();
   const modelCatalog = new ModelCatalog();
-  const shared = await getOrCreateMastraRuntime();
+  const shared = await getOrCreateMastraRuntime({ localWorkflowSchedules: options.localWorkflowSchedules });
   const memory = new MastraMemoryRuntimeAdapter(shared.memory);
   const chatAccess = process.env.AGENT_SAAS_CHAT_ACCESS ?? "disabled";
   if (chatAccess !== "disabled" && chatAccess !== "restricted") throw new Error("AGENT_SAAS_CHAT_ACCESS must be disabled or restricted");

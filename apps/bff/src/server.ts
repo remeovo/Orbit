@@ -1,3 +1,4 @@
+import { WorkflowSchedulesService } from "./workflow-runs/workflow-schedules.service.js";
 import { PersonalWorkbench } from "./workbench/personal-workbench.service.js";
 import { WorkbenchExecution } from "./workbench/workbench-execution.service.js";
 import { WorkbenchOperations } from "./workbench/workbench-operations.service.js";
@@ -96,6 +97,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
       app.use("/api/agent-spaces", localBuilderBoundary);
       app.use("/api/workbench", localBuilderBoundary);
       app.use("/api/search", localBuilderBoundary);
+      app.use("/api/workflow-schedules", localBuilderBoundary);
 
       app.use((_req: unknown, res: { setHeader(name: string, value: string): void }, next: () => void) => {
         applyHeaderSetters(res);
@@ -116,7 +118,11 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
     server.once("close", () => {
       void (async () => {
         // 已接收的主回合和工具副作用先收敛，再让 Nest 关闭共享存储。
-        if (!saas) { await app.get(WorkbenchExecution).onModuleDestroy(); await app.get(WorkbenchOperations).drain(); }
+        if (!saas) {
+          await app.get(WorkflowSchedulesService).onModuleDestroy();
+          await app.get(WorkbenchExecution).onModuleDestroy();
+          await app.get(WorkbenchOperations).drain();
+        }
         if (organizationWorkbenchEnabled || identityConfig.mode === "saas" && identityConfig.personalAccess === "restricted") await app.get(PersonalWorkbench).shutdown();
         await app.close();
       })().finally(() => { saas?.store.close(); traffic?.close(); }).then(

@@ -4,6 +4,7 @@ import type { WorkflowRunSnapshot } from "@orbit/workflow-core";
 export type WorkflowRunCenterItem = Pick<WorkflowRunSnapshot, "id" | "workflowId" | "versionId" | "mode" | "status" | "createdAt" | "startedAt" | "finishedAt"> & {
   workflowName: string;
   version: number | null;
+  scheduleId?: string;
 };
 
 /** 运行中心可组合的筛选条件。 */
