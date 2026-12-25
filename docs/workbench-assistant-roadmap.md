@@ -506,6 +506,48 @@ Chrome 使用真实 Qwen3 4B Instruct 完成设计、附件试跑与拒绝。随
 
 独立的审批 Runtime 快照通过构建、结构、Workflow 边界及 20 项回归。完整快照通过 `pnpm build`、`pnpm check:structure`、`pnpm check:workflow-boundaries`、`git diff --check`，以及 Runtime 90 项、BFF 与 Chrome 协议回归 65 项、Web 36 项和共享契约 43 项，另有 2 项真实模型浏览器用例。真实对话复跑使用 `ORBIT_WORKBENCH_REPLAY_CHAT=1` 运行 `test/live/workbench-workflow-approval-browser.test.ts`。浏览器协议回归另行验证右栏复跑。
 
+#### 图书馆交接文档的真实主对话对照
+
+在 Chrome 主对话分别给单 Agent 和协作 Workflow 上传同一份带 CRLF 和末尾换行的馆际交接附件，要求逐条保留全部 18 条，只审校 `LB-03`、`LB-08` 和 `LB-14`。正常版 1,420 字符，冲突版 1,433 字符，同时允许和拒绝 `LB-14` 的字符串 `"locker"`。Workflow 图预先配置，拆解和合并审校绑定两个固定版本，其余校验和汇总由 Code 节点执行。本次主助手工具选择和业务 Agent 均使用本机 Qwen3 4B Instruct。验收核对 BFF 传给两次运行的实际输入，均与附件逐字相同。
+
+| 场景 | 单 Agent | 双 Agent Workflow |
+| --- | --- | --- |
+| 正常交付 | 45.46 秒，只交付三条，漏 15 条，两条引号被转义 | 53.84 秒，按原顺序逐字交付 18 条 |
+| `LB-14` 冲突 | 44.17 秒，漏 15 条和冲突，直接交付 | 48.78 秒进入正确审批，批准前无输出，沿原运行交付 18 条 |
+
+耗时从业务运行启动算至最终交付或首次观察到审批等待，不含主对话选择工具和人工等待。Langfuse 按运行 ID 查到单 Agent 各 1 次、Workflow 各 2 次生成。这轮验证只覆盖同一份图书馆样本及其冲突变体。 [单 Agent 正常](http://127.0.0.1:3300/project/orbit-runtime/traces/1e8782170401a9d738001477b6650e0c) · [单 Agent 冲突](http://127.0.0.1:3300/project/orbit-runtime/traces/7bcca0d589b6df37401008b93d49ad3c) · [Workflow 正常](http://127.0.0.1:3300/project/orbit-runtime/traces/dcdddee6de53ba0f9e1c881794cded2f) · [Workflow 冲突](http://127.0.0.1:3300/project/orbit-runtime/traces/f7895709f447ece3d3f7771aabeb04b9)
+
+首轮正常用例的主对话回合 `c102eccc-451e-4b79-8d3a-3379299130ae` 声称已启动，但没有工具调用或实际运行。明确指定 Workflow ID、本轮单份附件和输入字段时，主助手现在核对读到的草稿修订和输入引用，只依据对应的启动回执播报成功。业务参数和启动授权继续由 BFF 核验。相同请求修复后，三轮真实 Chrome 对照均通过。
+
+条件分支里的审批缺少拒绝出口时，拒绝会结束该路径，公共汇总和结束节点均保持 `skipped`、`attempt: 0`。仓储批量审校回归分别验证正常、同意、拒绝及无效决定。无效决定导致汇总失败时，节点和运行状态保留实际规则错误，清单保持未交付。新启动的运行使用更新后的拒绝路由。已按旧结构暂停的运行使用原编译身份恢复，回归覆盖 Runtime 重启后继续审批。
+
+编译结构调整后单独复跑真实冲突路径，单 Agent 42.37 秒交付并漏报冲突，Workflow 43.31 秒进入 `LB-14` 审批，通过后原运行 `b9dcae5c-8d19-4b96-8c6f-d2dc6dffbf1e` 完整交付。此次 Trace 分别有 1 次和 2 次生成。 [新版单 Agent 对照](http://127.0.0.1:3300/project/orbit-runtime/traces/15969bb041cb5813e4aef853b6d9022a) · [新版 Workflow 审批](http://127.0.0.1:3300/project/orbit-runtime/traces/e7cdb9fb1e60ffe9d3a6d93c35d72a94)
+
+复跑前执行 `pnpm build`。为 `ORBIT_WORKBENCH_LONG_REVIEW_MODEL` 设置 `qwen3:4b-instruct-2507-q4_K_M`，为 `ORBIT_WORKBENCH_LONG_REVIEW_MODEL_URL` 设置隔离 Ollama 的 OpenAI 兼容 `/v1` 地址。`ORBIT_BROWSER_EXECUTABLE` 可指定本机 Chrome。验证 Trace 时从既有本地环境加载 Langfuse 配置，再启动测试。
+
+```sh
+pnpm --filter agent-bff exec vitest run --no-cache test/live/workbench-long-review-browser.test.ts --maxWorkers 1 --minWorkers 1
+pnpm --filter agent-runtime exec vitest run test/smoke/workbench-structured-review.test.ts -t batch
+```
+
+最终构建通过 `pnpm build`、`pnpm check:structure`、`pnpm check:workflow-boundaries` 和 `git diff --check`。Runtime 133 项通过，含 `ORBIT_WORKBENCH_TOOL_HTTP=1` 的主对话 HTTP 回归、旧版审批重启和长文档回归。BFF 与 Chrome 协议回归 61 项通过，另有真实模型 Chrome 对照及新版冲突复跑通过。
+
+#### 馆际 Workflow 发布前回归
+
+将馆际拆解 v1 和审校 v1 发布为基准 Workflow v1。草稿修订 1 只替换拆解 Agent 为故意遗漏 `LB-10` 的 v2。主对话上传相同原文发起试跑，右栏显示 v2 收到含 `LB-10` 的输入，输出只保留 17 条。校验节点按实际缺失拒绝交付。从「发布 → 发布前回归」打开坏草稿的运行详情，也可以在只读画布核对该版拆解节点。浏览器发现运行控制台的下拉选项被滚动区裁切、最近运行列表漏掉本次回归新建的记录。修复后，鼠标可选节点、切换到同批次的另一条运行。
+
+正常用例逐字断言对外交付的完整清单 `text`。逐条审校结果保留在汇总节点，真实模型给引号加反斜线后由审校恢复原文，记录为已修正。冲突用例使用 `expectedApproval` 指定 `confirm` 及 `review` 字段的 `LB-14` 原句和值。回归核对两边审批前均无输出，运行生成的审批 ID 和截止时间不参与比较。坏草稿的两个用例均未达预期。草稿修订 2 恢复拆解 v1 后，使用浏览器保存的原用例重跑，两边正常条款和审批状态分别一致。对基准和草稿的两条等待记录分别在运行详情批准，同一运行沿用原 Agent 子运行并交付 18 条。浏览器协议验收使用真实 Web、BFF 和 Runtime，模型返回由协议夹具控制。
+
+Qwen3 4B Instruct 真实模型复跑通过。主对话回合 `aae6ac97-8a39-4d6c-a051-62b9db1cc4e7` 启动修订 1。Chrome 两轮发布前回归共执行 8 次，另有主对话诊断的 1 次运行，验收用例总耗时约 375 秒。Langfuse 在坏草稿诊断、修复后的正常运行及批准交付的两条运行中均记录到每次 2 次生成。Qwen3 1.7B 的补测在 `get_workflow` 工具参数校验失败，未创建运行。 [坏草稿诊断](http://127.0.0.1:3300/project/orbit-runtime/traces/332629ffbff8955c8ac6846c54375c42) · [修复后正常交付](http://127.0.0.1:3300/project/orbit-runtime/traces/9fd34cd5f918a18aa17a7673de6c2982) · [基准审批](http://127.0.0.1:3300/project/orbit-runtime/traces/9c057298d986f7897b1e965aee02e0f1) · [草稿审批](http://127.0.0.1:3300/project/orbit-runtime/traces/e894bd5c74c849e500ee5fbb99aa1682)
+
+面板的「通过 · 等待审批」表示达到预期等待点，最终交付在人工批准后核实。复跑前先执行 `pnpm build`。设置 `ORBIT_WORKBENCH_LONG_REVIEW_RELEASE_FIXTURE=1` 运行协议版本，或在已有真实模型变量之外设置 `ORBIT_WORKBENCH_LONG_REVIEW_RELEASE=1`。
+
+```sh
+pnpm --filter agent-bff exec vitest run --no-cache test/live/workbench-long-review-browser.test.ts -t 发布前回归 --maxWorkers 1 --minWorkers 1
+```
+
+全仓构建、结构、Workflow 边界和 diff 检查通过。Web 工作流与工作台 116 项、BFF 124 项、Runtime 62 项及 Chrome 协议回归 4 项通过。
+
 ## 4. 关键数据与接口
 
 W1 已实现会话、回合、任务、资源引用与有序事件的基础契约，W2 已接入操作记录与主助手预算；后续摘要、子任务和实时展示在 W3–W4 接入，不新增一套近似 Agent/Workflow 运行协议。

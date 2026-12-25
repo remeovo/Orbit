@@ -38,11 +38,12 @@ export function useWorkflowRun(input: {
 
   useEffect(() => {
     let disposed = false;
+    // 发布前回归在控制台之外启动运行，打开预览时重新读取最近记录。
     void fetchWorkflowRuns(workflowId).then((items) => {
       if (!disposed) setHistory(items);
     }).catch((error) => { if (!disposed) setMessage(getErrorMessage(error)); });
     return () => { disposed = true; };
-  }, [workflowId]);
+  }, [workflowId, open]);
 
   const runId = run?.id;
   useEffect(() => {

@@ -17,8 +17,9 @@ function Result({ label, test, run, onOpenRun }: { label: string; test: Regressi
   const verdict = evaluateRegressionRun(test, run);
   const id = run.id;
   return <details>
-    <summary>{label} · {verdict === "incomplete" ? labels[run.status] : verdicts[verdict]}</summary>
+    <summary>{label} · {verdict === "incomplete" ? labels[run.status] : verdicts[verdict]}{verdict !== "incomplete" && run.status === "waiting" ? " · 等待审批" : null}</summary>
     {id ? <p className="break-all text-xs">运行 ID {id}</p> : <p className="text-xs">{labels[run.status]}</p>}
+    {run.waiting ? <p className="break-words text-xs">等待节点 {run.waiting.nodeId}</p> : null}
     {run.error ? <p className="break-words text-xs">{run.error.code} · {run.error.message}</p> : null}
     {run.output ? <pre className="overflow-x-auto text-xs">{JSON.stringify(run.output, null, 2)}</pre> : null}
     {id && onOpenRun ? <Button size="sm" variant="ghost" type="button" onClick={() => onOpenRun(id)}>打开运行详情</Button> : null}
@@ -82,7 +83,7 @@ export function WorkflowRegressionPanel({ draft, versions, canRun, onOpenRun }: 
       <p>用例保存在当前浏览器，每组最多 {WORKFLOW_REGRESSION_LIMIT} 条。执行会调用流程配置的模型和工具。</p>
       <label><span>回归用例 JSON</span><textarea rows={7} maxLength={WORKFLOW_REGRESSION_TEXT_LIMIT} value={text} placeholder={example} disabled={busy}
         onChange={event => { setText(event.target.value); setNotice(""); }} /></label>
-      <p>每条用例填写 name、inputs，以及 expected（完整输出）或 expectedError（错误码）。</p>
+      <p>每条用例填写 name、inputs，以及 expected（完整输出）、expectedError（错误码）或 expectedApproval（审批节点 nodeId，可选 displayFields）。</p>
       {baseline ? <label><span>基准版本</span><WorkspaceSelect aria-label="基准版本" disabled={busy} value={baseline.id} onValueChange={setVersionId}>
         {versions.map(version => <option key={version.id} value={version.id}>v{version.version}</option>)}
       </WorkspaceSelect></label> : <p>发布首个版本后可作为基准。</p>}
@@ -98,7 +99,7 @@ export function WorkflowRegressionPanel({ draft, versions, canRun, onOpenRun }: 
       {batch ? <div className="grid gap-2" aria-label="回归结果">
         <p>基准 v{batch.baseline} · 草稿 rev {batch.revision}</p>
         {batch.rows.map(({ test, baseline, draft }) => {
-          const diff = compareRegressionRuns(baseline, draft);
+          const diff = compareRegressionRuns(baseline, draft, test);
           return <article key={test.name} className="min-w-0 rounded-md border border-border p-2" aria-label={test.name}>
             <strong className="break-words">{test.name}</strong> · {{ same: "结果一致", changed: "结果有变化", incomplete: "对比未完成" }[diff]}
             <Result label="发布版本" test={test} run={baseline} onOpenRun={busy ? undefined : onOpenRun} />
