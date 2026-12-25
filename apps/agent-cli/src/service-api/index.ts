@@ -1,3 +1,4 @@
+import type { WorkbenchSearchInput } from "@orbit/runtime-contracts";
 import type { AgentSpaceExecutionService } from "../services/agent-space/agent-space-execution.js";
 import { type AgentRuntimePort, type RuntimeGateway } from "@orbit/runtime-contracts";
 import type { ToolServiceLike } from "../tools/service.js";
@@ -89,6 +90,11 @@ export class AgentService {
 
   listSessionSummaries() {
     return this.host.listSessionSummaries();
+  }
+
+  /** 查询本机普通会话摘要，供 BFF 合并搜索结果。 */
+  searchSessionTitles(input: WorkbenchSearchInput) {
+    return this.host.searchSessionTitles(input);
   }
 
   getSession(sessionId: string) {

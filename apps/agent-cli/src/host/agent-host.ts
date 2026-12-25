@@ -1,3 +1,4 @@
+import { rankWorkbenchSearch, type WorkbenchSearchHit, type WorkbenchSearchInput } from "@orbit/runtime-contracts";
 import type { AgentSessionRecord, AgentSessionSummary } from "../service-api/sessions.js";
 import { createAgentSessionRecord } from "../service-api/sessions.js";
 import type { AgentRuntimeContext } from "../service-api/sessions.js";
@@ -59,6 +60,28 @@ export class AgentHost {
       if (summary && !summary.busy) result.set(id, { ...summary, busy: true });
     }
     return sortSessionsByCreatedAt(result.values());
+  }
+
+  /** 搜索普通会话标题，扫描摘要并只保留有限候选项。 */
+  searchSessionTitles(input: WorkbenchSearchInput) {
+    assertLocalSessionAccess();
+    return rankWorkbenchSearch(input, this.sessionSearchHits(input.targetId));
+  }
+
+  private *sessionSearchHits(targetId?: string): Iterable<WorkbenchSearchHit> {
+    if (targetId) {
+      const record = this.sessions.get(targetId)?.record;
+      const summary = record ? summarizeSession(record) : this.summaries.get(targetId);
+      if (summary?.title) yield { kind: "session", id: targetId, title: summary.title, updatedAt: summary.updatedAt };
+      return;
+    }
+    for (const { id, title, updatedAt } of this.summaries.values()) {
+      if (title && !this.sessions.has(id)) yield { kind: "session", id, title, updatedAt };
+    }
+    for (const { record } of this.sessions.values()) {
+      const { id, title, updatedAt } = summarizeSession(record);
+      if (title) yield { kind: "session", id, title, updatedAt };
+    }
   }
 
   /** 为兼容需要完整会话的内部调用，按顺序读取，列表不留在宿主内。 */

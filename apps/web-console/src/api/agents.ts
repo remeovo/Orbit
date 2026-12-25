@@ -229,8 +229,8 @@ export function normalizeAgentVersion(value: unknown): AgentVersionCatalogItem {
 }
 
 /** Fetches locally persisted agent profiles through the BFF business API. */
-export async function fetchAgents(): Promise<AgentProfile[]> {
-  const response = await requestJson<JsonObject>("/api/agents");
+export async function fetchAgents(signal?: AbortSignal): Promise<AgentProfile[]> {
+  const response = await requestJson<JsonObject>("/api/agents", { signal });
   const agents = Array.isArray(response.agents) ? response.agents : [];
   return agents.map(normalizeAgentProfile).filter((agent) => agent.id);
 }

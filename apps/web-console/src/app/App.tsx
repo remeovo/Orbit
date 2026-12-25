@@ -1,3 +1,6 @@
+import type { WorkbenchSearchHit } from "@orbit/runtime-contracts";
+import { WorkbenchSearchDialog } from "../features/search/WorkbenchSearchDialog";
+import { isSessionHidden } from "../features/chat/lib/session-metadata";
 import { readChatNavigation, saveChatNavigation } from "../features/chat/lib/chat-navigation-storage";
 import { useSpaceNavigation } from "../features/agent-spaces/use-space-navigation";
 import { useWorkbench } from "../features/workbench/use-workbench";
@@ -43,6 +46,20 @@ export function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialSettingsSection ?? "profile",
   );
+  const [searchOpen, setSearchOpen] = useState(false);
+  const macSearchShortcut = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+  const searchShortcut = macSearchShortcut ? "⌘⇧K" : "Ctrl+Shift+K";
+  useEffect(() => {
+    function onSearchShortcut(event: globalThis.KeyboardEvent) {
+      const modifier = macSearchShortcut ? event.metaKey : event.ctrlKey;
+      if (!modifier || !event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing || event.key.toLowerCase() !== "k") return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+      event.preventDefault();
+      setSearchOpen(true);
+    }
+    window.addEventListener("keydown", onSearchShortcut);
+    return () => window.removeEventListener("keydown", onSearchShortcut);
+  }, [macSearchShortcut]);
   const [requestedAgentId, setRequestedAgentId] = useState<string | null>(null);
   const [agentCreating, setAgentCreating] = useState(false);
   const viewScroller = useRef<HTMLDivElement>(null);
@@ -83,6 +100,7 @@ export function App() {
     agentSkillPreflight,
     agentSkillPreflightLoading,
     refreshAgentsSafely,
+    refreshAgents,
     selectAgent,
     handleCreateAgent,
     handleAgentDraftChange,
@@ -157,6 +175,24 @@ export function App() {
     } else {
       setChatMode("business");
       selectSession(id);
+    }
+  }
+
+  async function openSearchResult(hit: WorkbenchSearchHit, signal: AbortSignal) {
+    if (hit.kind === "workbench" || hit.kind === "session") {
+      if (chatLocked) throw new Error("请等当前对话操作完成，或先保存方案，再切换会话。");
+      if (hit.kind === "session" && !sessions.some(session => session.id === hit.id)) await refreshSessions(signal);
+      signal.throwIfAborted();
+      openConversation(hit.kind === "workbench" ? `workbench:${hit.id}` : hit.id);
+    } else if (hit.kind === "agent") {
+      const current = agents.some(agent => agent.id === hit.id) ? agents : await refreshAgents(false, signal);
+      signal.throwIfAborted();
+      if (!current.some(agent => agent.id === hit.id)) throw new Error("此 Agent 已不存在，请重新查找。");
+      navigate("agent");
+      setRequestedAgentId(hit.id);
+    } else {
+      setRequestedWorkflowId(hit.id);
+      navigate("builder");
     }
   }
 
@@ -360,6 +396,8 @@ export function App() {
           }}
           onMoreSessions={workbench.nextCursor ? () => void workbench.refreshSessions(true).catch(cause => setError(getErrorMessage(cause))) : undefined}
           onNewChat={() => newWorkspaceChat()}
+          onSearch={() => setSearchOpen(true)}
+          searchShortcut={searchShortcut}
           onSelectSession={openConversation}
         />
         <AnimatedSidebarInset className="workspace-main min-h-0 bg-background">
@@ -506,6 +544,8 @@ export function App() {
           </div>
         </AnimatedSidebarInset>
       </ChatApp>
+      {searchOpen && <WorkbenchSearchDialog shortcut={searchShortcut} onClose={() => setSearchOpen(false)} onOpenResult={openSearchResult}
+        isVisible={hit => hit.kind !== "session" || !isSessionHidden(hit.id, sessionMetadata)} />}
     </div>
   );
 }

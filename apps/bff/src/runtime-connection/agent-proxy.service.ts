@@ -1,3 +1,4 @@
+import type { WorkbenchSearchInput } from "@orbit/runtime-contracts";
 import { writeStreamChunk } from "../stream-utils.js";
 import { Injectable } from "@nestjs/common";
 import { resolveAgentServiceToken, resolveServiceEndpoint, currentServiceTenant, encodeServiceTenant, workflowTraceHeaders, logWorkflowUpstreamFailure,
@@ -117,6 +118,11 @@ export class AgentProxyService {
 
   async sessions(): Promise<ProxyResult> {
     return this.proxyJson({ method: "GET", pathname: "/sessions" });
+  }
+
+  /** 查询数量受限的普通会话标题，并在客户端断开时取消。 */
+  searchSessionTitles(input: WorkbenchSearchInput, signal: AbortSignal) {
+    return this.proxyJson({ method: "POST", pathname: "/sessions/search", body: { ...input, kind: "session" }, signal, timeoutMs: 450 });
   }
 
   async createSession(body: JsonObject = {}): Promise<ProxyResult> {

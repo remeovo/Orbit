@@ -1,3 +1,4 @@
+import { rankWorkbenchSearch, type WorkbenchSearchHit, type WorkbenchSearchInput } from "@orbit/runtime-contracts";
 import { hasLocalWorkspace } from "../agent-spaces/agent-space-catalog.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { requireOrganizationPermission } from "../identity/organization-authorization.js";
@@ -60,6 +61,15 @@ export class WorkbenchRepository {
     const result = this.db.prepare("update workbench_sessions set revision=?,lifecycle=?,content_json=?,updated_at=? where id=? and revision=? and tenant_id=?")
       .run(session.revision, session.lifecycle, JSON.stringify(session), session.updatedAt, session.id, session.revision - 1, this.tenantId);
     if (result.changes !== 1) throw new WorkbenchError("WORKBENCH_CONFLICT", "主会话修订已变化，请刷新。", 409);
+  }
+  /** 逐行读取活跃会话元数据，避开回合和内存正文。 */
+  searchSessionTitles(input: WorkbenchSearchInput) {
+    const select = `select 'workbench' as kind, id, json_extract(content_json, '$.title') as title,
+      updated_at as updatedAt from workbench_sessions where tenant_id=? and lifecycle='active'`;
+    const rows = input.targetId
+      ? this.db.prepare(`${select} and id=?`).iterate(this.tenantId, input.targetId)
+      : this.db.prepare(select).iterate(this.tenantId);
+    return rankWorkbenchSearch(input, rows as Iterable<WorkbenchSearchHit>);
   }
   list(lifecycle: string, limit: number, anchor?: { id: string; updatedAt: number }) {
     const rows = anchor

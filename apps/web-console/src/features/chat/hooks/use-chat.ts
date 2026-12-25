@@ -364,7 +364,7 @@ export function useChat(
 
   useEffect(() => {
     function handleGlobalKeyDown(event: KeyboardEvent): void {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && !event.defaultPrevented && event.key.toLowerCase() === "k") {
         event.preventDefault();
         textareaRef.current?.focus();
       }

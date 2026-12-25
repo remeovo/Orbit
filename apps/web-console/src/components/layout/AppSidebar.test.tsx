@@ -13,7 +13,7 @@ function renderSidebar({ conversations = [], spaces = [], assignments = {}, acti
   return renderToStaticMarkup(
     <AnimatedSidebarProvider labels={{ toggle: "切换侧栏" }}>
       <AppSidebar current="agent" theme="dark" onNavigate={vi.fn()} onSettings={vi.fn()} onThemeToggle={vi.fn()}
-        newChatDisabled={false} activeSessionId={activeId} onNewChat={vi.fn()} onSelectSession={vi.fn()}
+        newChatDisabled={false} onSearch={vi.fn()} searchShortcut="⌘⇧K" activeSessionId={activeId} onNewChat={vi.fn()} onSelectSession={vi.fn()}
         spaceTree={{ conversations, activeWorkspaceId: activeId ? assignments[activeId] : undefined, onNewChat: vi.fn(), onPin: vi.fn(), onDelete: vi.fn(),
           directory: { spaces, assignments, ready: true, error: undefined, load: vi.fn(), create: vi.fn(), move: vi.fn(), assign: vi.fn(), forget: vi.fn() } }} />
     </AnimatedSidebarProvider>,
@@ -23,7 +23,7 @@ function renderSidebar({ conversations = [], spaces = [], assignments = {}, acti
 describe("AppSidebar", () => {
   it("保留工作台入口，并在目录下方展示最近对话", () => {
     const markup = renderSidebar();
-    for (const label of ["新聊天", "主页", "Agent", "Workflow", "Skills", "设置"]) {
+    for (const label of ["新聊天", "快速查找", "主页", "Agent", "Workflow", "Skills", "设置"]) {
       expect(markup).toContain(`aria-label="${label}"`);
     }
     expect(markup.indexOf('aria-label="主页"')).toBeLessThan(markup.indexOf('aria-label="Agent"'));

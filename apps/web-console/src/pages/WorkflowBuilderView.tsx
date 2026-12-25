@@ -116,13 +116,13 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
     if (!active || !requestedWorkflowId) return;
     onConsumeWorkflow?.();
     if (hasPendingChanges || autoSaveInFlightRef.current || pendingAutoSaveRef.current) { setMessage("当前画布有未保存修改，请先保存或撤销后再打开另一工作流。"); return; }
-    void fetchWorkflowDraft(requestedWorkflowId).then(handleEdit).catch(cause => setMessage(getErrorMessage(cause)));
+    void handleEdit(requestedWorkflowId);
   }, [active, requestedWorkflowId]);
 
-  async function handleEdit(draft: WorkflowDraft): Promise<void> {
+  async function handleEdit(id: string): Promise<void> {
     setMessage("");
     try {
-      const serverDraft = await fetchWorkflowDraft(draft.id);
+      const serverDraft = await fetchWorkflowDraft(id);
       const recovery = readWorkflowRecovery(window.localStorage, serverDraft);
       adoptEditing(recovery ? { ...recovery, revision: serverDraft.revision, createdAt: serverDraft.createdAt } : serverDraft);
       setSaveState(recovery ? "error" : "saved");
@@ -363,7 +363,7 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
     onOpenWorkflow={async id => {
       if (hasPendingChanges) throw new Error("请先保存当前画布，再打开生成的草稿。");
       const draft = await fetchWorkflowDraft(id);
-      await loadDrafts(); await handleEdit(draft); await onAgentsChanged?.(); setComposition(undefined);
+      await loadDrafts(); await handleEdit(draft.id); await onAgentsChanged?.(); setComposition(undefined);
     }}
   /> : null;
 
@@ -424,7 +424,7 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
       {loadState === "loading" ? <div className="workflow-list-status">正在加载服务端 Workflow 草稿…</div> : null}
       {message ? loadState === "error" ? <ErrorNotice message={message} onRetry={() => void loadDrafts()} /> : <div className="workflow-list-status">{message}</div> : null}
       {compositionPanel}
-      <WorkflowList onCompose={() => setComposition({ requirement: "" })} validations={listValidation.items} validationState={listValidation.state} validationMessage={listValidation.message} onRefreshValidation={listValidation.refresh} drafts={drafts} query={query} onEdit={(draft) => { void handleEdit(draft); }} onNew={() => { void handleNew(); }} onDelete={(id) => { void handleDelete(id); }} />
+      <WorkflowList onCompose={() => setComposition({ requirement: "" })} validations={listValidation.items} validationState={listValidation.state} validationMessage={listValidation.message} onRefreshValidation={listValidation.refresh} drafts={drafts} query={query} onEdit={(draft) => { void handleEdit(draft.id); }} onNew={() => { void handleNew(); }} onDelete={(id) => { void handleDelete(id); }} />
     </section>
   );
 }
