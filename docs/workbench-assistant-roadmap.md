@@ -548,6 +548,12 @@ pnpm --filter agent-bff exec vitest run --no-cache test/live/workbench-long-revi
 
 全仓构建、结构、Workflow 边界和 diff 检查通过。Web 工作流与工作台 116 项、BFF 124 项、Runtime 62 项及 Chrome 协议回归 4 项通过。
 
+### 主对话 Workflow Agent 结项
+
+2026-12-25，本阶段以本地 `master` 合并提交 `c2965822` 收尾。六级流程的真实主对话验收覆盖审批停等、Runtime 重启后沿同一运行 ID 恢复、保留前半段结果和重复审批幂等。馆际交接验收覆盖附件原文、漏项定位和修复、草稿与固定发布版本对照，以及批准后完整交付。两条链路的真实模型记录见[长流程验收](workbench-modules-roadmap.md#3-迁移-workflow-设计子-agent)和[馆际 Workflow 发布前回归](#馆际-workflow-发布前回归)。
+
+合并复验通过 `pnpm build`、`pnpm check:structure`、`pnpm check:workflow-boundaries` 及 982 项测试。其中 5 条 Chrome 链路使用模型协议夹具。SQLite v30 迁移保留已有附件和调度记录。Qwen3 1.7B 的工具参数校验失败仍作为模型兼容性问题记录。后续按实际复现的缺陷或明确的新需求立项。
+
 ## 4. 关键数据与接口
 
 W1 已实现会话、回合、任务、资源引用与有序事件的基础契约，W2 已接入操作记录与主助手预算；后续摘要、子任务和实时展示在 W3–W4 接入，不新增一套近似 Agent/Workflow 运行协议。
