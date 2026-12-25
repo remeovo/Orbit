@@ -1,3 +1,4 @@
+import { parseWorkbenchSearchInput, type WorkbenchSearchInput } from "@orbit/runtime-contracts";
 import { Body, Controller, Delete, Get, Inject, Param, Post, Res } from "@nestjs/common";
 import type { ServerResponse } from "node:http";
 import type { AgentService } from "../../service-api/index.js";
@@ -11,7 +12,7 @@ export class SessionsController {
     @Inject(AGENT_SESSIONS_SERVICE)
     private readonly service: Pick<
       AgentService,
-      "createSession" | "listSessionSummaries" | "getSessionDetail" | "compactSession" | "deleteSession"
+      "createSession" | "listSessionSummaries" | "searchSessionTitles" | "getSessionDetail" | "compactSession" | "deleteSession"
     >,
   ) {}
 
@@ -27,6 +28,19 @@ export class SessionsController {
   async create(@Body() body: { agent?: unknown }, @Res() res: ServerResponse): Promise<void> {
     const session = await this.service.createSession(body.agent);
     writeJson(res, 201, { ok: true, session: summarizeSession(session) });
+  }
+
+  @Post("search")
+  search(@Body() body: unknown, @Res() res: ServerResponse): void {
+    let input: WorkbenchSearchInput;
+    try {
+      input = parseWorkbenchSearchInput(body);
+      if (input.kind !== "session") throw new Error("仅支持搜索普通会话。");
+    } catch (error) {
+      writeJson(res, 400, { ok: false, error: { code: "SEARCH_INPUT_INVALID", message: (error as Error).message } });
+      return;
+    }
+    writeJson(res, 200, { ok: true, ...this.service.searchSessionTitles(input) });
   }
 
   @Get(":sessionId")

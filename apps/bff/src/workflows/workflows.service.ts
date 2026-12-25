@@ -1,3 +1,4 @@
+import type { WorkbenchSearchInput } from "@orbit/runtime-contracts";
 import { assertOrganizationWorkflowModels } from "../models/workflow-model-references.js";
 import { OrganizationModelConnectionsRepository } from "../models/organization-model-connections.repository.js";
 import { Inject, Injectable } from "@nestjs/common";
@@ -77,6 +78,12 @@ export class WorkflowsService {
   listDrafts(): WorkflowDraft[] {
     this.operations.require("workflow.read");
     return this.repository.listDrafts();
+  }
+
+  /** 按 Workflow 读取权限查询草稿名称。 */
+  searchNames(input: WorkbenchSearchInput) {
+    this.operations.require("workflow.read");
+    return this.repository.searchNames(input);
   }
 
   /** 批量返回与发布相同的校验结果，包含产品版本解析和 Runtime 能力门禁。 */

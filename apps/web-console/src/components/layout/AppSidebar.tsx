@@ -1,4 +1,4 @@
-import { Bot, Boxes, House, Moon, Settings, SquarePen, Sun, Workflow } from "lucide-react";
+import { Bot, Boxes, House, Moon, Search, Settings, SquarePen, Sun, Workflow } from "lucide-react";
 import type { AppView } from "../../app/types";
 import type { ThemeMode } from "../../features/settings/lib/theme";
 import {
@@ -21,6 +21,8 @@ type SidebarProps = {
   onSettings: () => void;
   onThemeToggle: () => void;
   onNewChat: () => void;
+  onSearch: () => void;
+  searchShortcut: string;
   onSelectSession: (id: string) => void;
   onMoreSessions?: () => void;
 };
@@ -35,7 +37,7 @@ const destinations = [
 /** BeUI 侧栏中的图标导航与会话历史。 */
 export function AppSidebar({
   current, theme, newChatDisabled, activeSessionId, spaceTree,
-  onNavigate, onSettings, onThemeToggle, onNewChat, onSelectSession, onMoreSessions,
+  onNavigate, onSettings, onThemeToggle, onNewChat, onSearch, searchShortcut, onSelectSession, onMoreSessions,
 }: SidebarProps) {
   const { isMobile, setOpenMobile } = useAnimatedSidebar();
   const ThemeIcon = theme === "dark" ? Sun : Moon;
@@ -78,6 +80,11 @@ export function AppSidebar({
           <Button type="button" variant="ghost" size="sm" className="orbit-sidebar-new-chat mb-2 justify-start px-2" aria-label="新聊天"
             disabled={newChatDisabled} onClick={() => { onNewChat(); closeMobileSidebar(); }}>
             <SquarePen size={15} aria-hidden="true" />新聊天
+          </Button>
+          <Button type="button" variant="ghost" size="sm" className="mb-2 justify-start gap-2 px-2" aria-haspopup="dialog" aria-label="快速查找"
+            aria-keyshortcuts="Meta+Shift+K Control+Shift+K" onClick={onSearch}>
+            <Search size={15} aria-hidden="true" /><span className="min-w-0 flex-1 truncate text-left">快速查找</span>
+            <kbd className="shrink-0 text-xs font-normal text-muted-foreground" aria-hidden="true">{searchShortcut}</kbd>
           </Button>
           <SpaceConversationTree {...spaceTree} activeId={activeSessionId} locked={newChatDisabled}
             onSelect={id => { onSelectSession(id); closeMobileSidebar(); }}

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright";
 import { desktopHost } from "../src/endpoint.mjs";
+import { verifyWorkbenchSearch } from "./workbench-search-smoke.mjs";
 import { verifyDesktopDiagnostics } from "./diagnostics.mjs";
 
 const executablePath = fileURLToPath(new URL(`../dist/Orbit-darwin-${process.arch}/Orbit.app/Contents/MacOS/Orbit`, import.meta.url));
@@ -84,6 +85,11 @@ try {
   const sessions = join(profile, "workspace", ".sessions");
   await mkdir(sessions, { recursive: true });
   await writeFile(join(sessions, `session_${legacySession.id}.json`), JSON.stringify(legacySession));
+  const duplicateSession = { ...legacySession, id: "duplicate-search-chat", createdAt: 3, updatedAt: 1,
+    agent: { id: "search-agent", name: "桌面验收助手", skills: [] },
+    history: [legacySession.history[0], { role: "assistant", content: "同名会话的验收回复" }],
+  };
+  await writeFile(join(sessions, `session_${duplicateSession.id}.json`), JSON.stringify(duplicateSession));
   const started = performance.now();
   app = await electron.launch({ executablePath, args: [`--user-data-dir=${profile}`], env, timeout: 30_000 });
   const page = await app.firstWindow({ timeout: 30_000 });
@@ -200,6 +206,14 @@ try {
   await page.waitForFunction(name => document.querySelector('input[aria-label="流程名称"]')?.value === name, importedName);
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await page.locator(".workflow-document-save").getByText("已保存", { exact: true }).waitFor();
+
+  const searchWorkflow = { ...draft, id: "desktop-search-workflow", name: "桌面搜索验收 Workflow", revision: 0 };
+  const createdSearchWorkflow = await page.evaluate(async workflow => (await fetch("/api/workflows", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft: workflow }),
+  })).status, searchWorkflow);
+  assert.equal(createdSearchWorkflow, 201);
+  await verifyWorkbenchSearch(page, { workbenchTitle: prompt, sessionId: legacySession.id,
+    sessionTitle: legacySession.history[0].content, workflowId: searchWorkflow.id, workflowTitle: searchWorkflow.name });
 
   const savedBounds = await app.evaluate(({ BrowserWindow, screen }) => {
     const window = BrowserWindow.getAllWindows()[0];

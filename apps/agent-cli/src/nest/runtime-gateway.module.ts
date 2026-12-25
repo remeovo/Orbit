@@ -1,4 +1,5 @@
 import { Module, type DynamicModule } from "@nestjs/common";
+import type { WorkbenchSearchInput } from "@orbit/runtime-contracts";
 import type { AgentService } from "../service-api/index.js";
 import {
   AGENT_CHAT_SERVICE,
@@ -26,6 +27,7 @@ export class RuntimeGatewayModule {
         useValue: {
           createSession: service.createSession.bind(service),
           listSessionSummaries: service.listSessionSummaries.bind(service),
+          searchSessionTitles: (input: WorkbenchSearchInput) => service.searchSessionTitles(input),
           deleteSession: service.deleteSession.bind(service),
           getSessionDetail: service.getSessionDetail.bind(service),
           compactSession: service.compactSession.bind(service),

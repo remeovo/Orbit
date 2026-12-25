@@ -1,3 +1,4 @@
+import { SessionSearchService } from "./session-search.service.js";
 import { Module, type DynamicModule } from "@nestjs/common";
 import { SessionsController } from "./sessions.controller.js";
 
@@ -5,6 +6,6 @@ import { SessionsController } from "./sessions.controller.js";
 @Module({})
 export class SessionsModule {
   static register(runtime: DynamicModule): DynamicModule {
-    return { module: SessionsModule, imports: [runtime], controllers: [SessionsController] };
+    return { module: SessionsModule, imports: [runtime], controllers: [SessionsController], providers: [SessionSearchService], exports: [SessionSearchService] };
   }
 }

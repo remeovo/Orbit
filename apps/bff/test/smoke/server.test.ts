@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createTestDraft } from "../unit/workflows/test-fixtures.js";
 import { createBffHttpServer } from "../../src/server.js";
 
 type SeenRequest = {
@@ -1904,6 +1905,62 @@ describe("bff server", () => {
       pathname: "/events",
       search: "?since_id=7",
     });
+  });
+
+  it("searches local metadata, returns partial results, and rejects cross-site requests", async () => {
+    let upstreamAvailable = true;
+    const upstream = createServer((req, res) => {
+      if (req.method === "GET" && req.url === "/model-connections") {
+        json(res, 200, { connections: [], configuredModels: ["qa"], defaultModel: "qa" });
+        return;
+      }
+      if (req.method !== "POST" || req.url !== "/sessions/search" || !upstreamAvailable) {
+        json(res, 503, { ok: false });
+        return;
+      }
+      req.resume();
+      json(res, 200, { ok: true, items: [{ kind: "session", id: "s1", title: "周报", updatedAt: 1, agentName: "周报助手" }], hasMore: false });
+    });
+    const base = await startBff(await listen(upstream));
+    const post = (path: string, input: unknown, headers: HeadersInit = {}) => fetch(`${base}${path}`, {
+      method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(input),
+    });
+    const agent = await post("/api/agents", { name: "周报 Agent", systemPrompt: "只出现在提示词" });
+    expect(agent.status).toBe(201);
+    const { agent: { id } } = await agent.json();
+    const { data: space } = await post("/api/local-agent-spaces", { name: "报告工作区" }).then(res => res.json());
+    const created = await post("/api/workbench/sessions", { title: "归档前的周报对话", modelId: "qa", workspaceId: space.id }).then(res => res.json());
+    expect(await post("/api/search/query", { query: "周报", kind: "workbench" }).then(res => res.json())).toMatchObject({
+      items: [{ id: created.data.id, title: "归档前的周报对话", workspaceId: space.id }],
+    });
+    const archived = await fetch(`${base}/api/workbench/sessions/${created.data.id}/lifecycle`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revision: 0, lifecycle: "archived" }),
+    });
+    expect(archived.ok).toBe(true);
+    expect(await post("/api/search/query", { query: "周报", kind: "workbench" }).then(res => res.json())).toMatchObject({ items: [] });
+
+    const workflowResponse = await post("/api/workflows", { draft: { ...createTestDraft("search-workflow"), name: "ABC 报告流程" } });
+    expect(workflowResponse.status).toBe(201);
+    const { data: workflow } = await workflowResponse.json();
+    expect(await post("/api/search/query", { query: "ａｂＣ", kind: "workflow" }).then(res => res.json())).toMatchObject({
+      items: [{ kind: "workflow", id: workflow.id, title: "ABC 报告流程" }],
+    });
+    const response = await post("/api/search/query", { query: "周报" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, items: [
+      { kind: "session", id: "s1", title: "周报", updatedAt: 1, agentName: "周报助手" },
+      { kind: "agent", id, title: "周报 Agent", updatedAt: expect.any(Number) },
+    ], unavailable: [], hasMore: false });
+    expect((await post("/api/search/query", { query: "只出现在提示词", kind: "agent" }).then(res => res.json())).items).toEqual([]);
+    expect((await post("/api/search/query", { query: "周报", targetId: id })).status).toBe(400);
+    expect((await post("/api/search/query", { query: "周报" }, { Origin: "https://other.example" })).status).toBe(403);
+
+    upstreamAvailable = false;
+    expect(await post("/api/search/query", { query: "周报" }).then(res => res.json())).toMatchObject({
+      items: [{ kind: "agent", id }], unavailable: ["session"], hasMore: false,
+    });
+    expect((await fetch(`${base}/api/agents/${id}`, { method: "DELETE" })).ok).toBe(true);
+    expect((await post("/api/search/query", { query: "周报", kind: "agent", targetId: id }).then(res => res.json())).items).toEqual([]);
   });
 
   it("cancels the upstream transcript download when the client switches sessions", async () => {

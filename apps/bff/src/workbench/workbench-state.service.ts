@@ -1,3 +1,4 @@
+import type { WorkbenchSearchInput } from "@orbit/runtime-contracts";
 import { Inject, Injectable, type OnModuleInit } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -43,6 +44,11 @@ export class WorkbenchStateService implements OnModuleInit {
     this.parse(() => { workbenchId(id); workbenchId(turnId); });
     this.repository.session(id); return this.repository.turn(id, turnId);
   }
+  /** 查找当前范围内可见的主会话标题。 */
+  searchSessionTitles(input: WorkbenchSearchInput) {
+    return this.repository.searchSessionTitles(input);
+  }
+
   /** 按生命周期与不透明游标分页，不包含其他会话类型。 */
   list(value: unknown = {}) {
     const query = this.parse(() => parseWorkbenchPage(value));

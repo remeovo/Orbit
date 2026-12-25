@@ -1,3 +1,4 @@
+import { rankWorkbenchSearch, type WorkbenchSearchInput, type WorkbenchSearchHit } from "@orbit/runtime-contracts";
 import { Inject, Injectable } from "@nestjs/common";
 import { isWorkflowDraft, normalizeWorkflowDraft, type WorkflowDraft, type WorkflowVersion } from "@orbit/workflow-core";
 import { randomUUID } from "node:crypto";
@@ -66,6 +67,17 @@ export class SqliteWorkflowsRepository implements WorkflowsRepository {
     const { issuer, tenantId } = this.storage.tenantScope();
     const rows = this.storage.database.prepare("select content_json from workflow_drafts where issuer is ? and tenant_id is ? order by updated_at desc").all(issuer, tenantId) as DraftRow[];
     return rows.map((row) => parseDraft(row.content_json));
+  }
+
+  /** 读取名称列，查找时无需解析 Workflow 草稿图。 */
+  searchNames(input: WorkbenchSearchInput) {
+    const { issuer, tenantId } = this.storage.tenantScope();
+    const select = `select 'workflow' as kind, id, name as title, updated_at as updatedAt
+      from workflow_drafts where issuer is ? and tenant_id is ?`;
+    const rows = input.targetId
+      ? this.storage.database.prepare(`${select} and id=?`).iterate(issuer, tenantId, input.targetId)
+      : this.storage.database.prepare(select).iterate(issuer, tenantId);
+    return rankWorkbenchSearch(input, rows as Iterable<WorkbenchSearchHit>);
   }
 
   getDraft(id: string): WorkflowDraft | null {

@@ -47,9 +47,9 @@ export async function fetchWorkflowValidations(): Promise<WorkflowDraftValidatio
 }
 
 /** 读取一份服务端 Workflow 草稿。 */
-export async function fetchWorkflowDraft(id: string): Promise<WorkflowDraft> {
+export async function fetchWorkflowDraft(id: string, signal?: AbortSignal): Promise<WorkflowDraft> {
   const response = await requestJson<{ data?: unknown }>(
-    `/api/workflows/${encodeURIComponent(id)}`,
+    `/api/workflows/${encodeURIComponent(id)}`, { signal },
   );
   return workflowDraft(response.data);
 }

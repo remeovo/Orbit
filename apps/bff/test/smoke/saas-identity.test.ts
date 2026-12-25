@@ -253,6 +253,7 @@ describe("SaaS identity and shared database boundary", () => {
     }
     expect((await write("/api/workbench/sessions/s/messages", "POST", { turnId: "t", revision: 0, message: "x" })).status).toBe(403);
     expect((await write("/api/workbench/internal/tools", "POST", {})).status).toBe(403);
+    expect((await write("/api/search/query", "POST", { query: "private" })).status).toBe(403);
     expect((await write("/api/agent-builder/sessions/s/plan/undo", "POST", {})).status).toBe(403);
     expect((await write("/api/agent-builder/sessions/s/profile", "POST", {})).status).toBe(403);
     expect((await write("/api/agent-builder/sessions", "POST", { modelId: "qa" })).status).toBe(403);

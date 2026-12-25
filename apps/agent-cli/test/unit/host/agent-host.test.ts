@@ -52,6 +52,31 @@ describe("host/agent-host", () => {
     });
   });
 
+  it("按旧会话的标题搜索，不读取正文，候选结果有上限", async () => {
+    tempDir = await mkdtemp(path.join(tmpdir(), "agent-host-search-"));
+    const store = new SessionStore(tempDir);
+    const old = createAgentSessionRecord("old", 1);
+    old.history.push({ role: "user", content: "周报" });
+    old.agent = { id: "writer", name: "周报助手", skills: [] };
+    const other = createAgentSessionRecord("body-only", 2);
+    other.history.push({ role: "user", content: "例会" }, { role: "assistant", content: "周报" });
+    await store.save(old);
+    await store.save(other);
+    const host = new AgentHost(store);
+    await host.initialize();
+    const load = vi.spyOn(store, "load");
+    for (let index = 0; index < 60; index++) {
+      host.createSessionWithId(`recent-${index}`).history.push({ role: "user", content: `周报 ${index}` });
+    }
+    const results = host.searchSessionTitles({ query: "周报", kind: "session" });
+    expect(results.items).toHaveLength(20);
+    expect(results.hasMore).toBe(true);
+    expect(results.items[0]).toEqual({ kind: "session", id: "old", title: "周报", updatedAt: 1, agentName: "周报助手" });
+    expect(host.searchSessionTitles({ query: "周报", kind: "session", targetId: "old" }).items).toEqual([results.items[0]]);
+    expect(host.searchSessionTitles({ query: "周报", kind: "session", targetId: "body-only" }).items).toEqual([]);
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it("loads persisted sessions on initialize", async () => {
     tempDir = await mkdtemp(path.join(tmpdir(), "agent-host-test-"));
     const sessionStore = new SessionStore(path.join(tempDir, ".sessions"));

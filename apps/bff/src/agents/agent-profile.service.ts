@@ -1,3 +1,4 @@
+import { rankWorkbenchSearch, type WorkbenchSearchHit, type WorkbenchSearchInput } from "@orbit/runtime-contracts";
 import { AgentConfigurationError, normalizeAgentConfiguration, type AgentConfiguration, type AgentVersionSkillBinding } from "@orbit/workflow-core";
 import { Inject, Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
@@ -215,6 +216,24 @@ export class AgentProfileService {
   async listAgents(): Promise<AgentProfile[]> {
     const agents = await this.readAgents();
     return [...agents].sort((left, right) => right.updatedAt - left.updatedAt);
+  }
+
+  /** 本地标题搜索只投影配置身份与名称，兼容既有名称和时间格式。 */
+  async searchNames(input: WorkbenchSearchInput) {
+    const profiles = await this.store.list();
+    function* hits(): Iterable<WorkbenchSearchHit> {
+      const seen = new Set<string>();
+      for (const profile of Array.isArray(profiles) ? profiles : []) {
+        const row = asRecord(profile);
+        const id = cleanText(row.id, "", 80);
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const title = cleanText(row.name, "", 36);
+        const updatedAt = cleanTimestamp(row.updatedAt, cleanTimestamp(row.createdAt, 0));
+        if (title) yield { kind: "agent", id, title, updatedAt };
+      }
+    }
+    return rankWorkbenchSearch(input, hits());
   }
 
   /** Returns one current editable profile, or null when it does not exist. */

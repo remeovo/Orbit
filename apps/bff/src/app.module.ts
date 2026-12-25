@@ -1,3 +1,4 @@
+import { SearchModule } from "./search/search.module.js";
 import type { OrganizationWorkbenchSession } from "./workbench/personal-workbench.service.js";
 import { PersonalWorkbenchModule } from "./workbench/personal-workbench.module.js";
 import { LocalSpaceConversationsModule } from "./agent-spaces/local-space-conversations.module.js";
@@ -50,6 +51,8 @@ export class AppModule {
       : undefined;
     const models = OrganizationModelConnectionsModule.register(database, options.modelCredentials);
     const builder = AgentBuilderModule.register([store, agents, skills, runtime, workflows, runs]);
+    const sessions = SessionsModule.register(runtime);
+    const workbench = options.requireTenantContext ? undefined : WorkbenchModule.register(database, runtime, agents, runs, builder, workflows, skills, store, spaces, options);
     return {
       module: AppModule,
       imports: [
@@ -62,7 +65,7 @@ export class AppModule {
         ...(organizationSpaces ? [organizationSpaces] : []),
         ...(!options.requireTenantContext ? [LocalSpaceConversationsModule.register(database, runtime)] : []),
         WorkspaceModule.register(store),
-        SessionsModule.register(runtime),
+        sessions,
         skills,
         workflows,
         runs,
@@ -72,7 +75,7 @@ export class AppModule {
           ? [PersonalWorkbenchModule.register({ database, spaces, models, runtime, capture: options.organizationWorkbenchSession,
             organizationCsv: Boolean(options.organizationSpaceCsvEnabled),
             ...(organizationSpaces && options.organizationSpaceWorkflowsEnabled ? { workflows: [organizationSpaces, runs] } : {}) })] : []),
-        ...(!options.requireTenantContext ? [WorkbenchModule.register(database, runtime, agents, runs, builder, workflows, skills, store, spaces, options)] : []),
+        ...(workbench ? [workbench, SearchModule.register([workbench, sessions, agents, workflows])] : []),
       ],
     };
   }

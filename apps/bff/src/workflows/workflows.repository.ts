@@ -1,3 +1,4 @@
+import type { WorkbenchSearchInput, WorkbenchSearchPage } from "@orbit/runtime-contracts";
 import type { WorkflowDraft, WorkflowVersion } from "@orbit/workflow-core";
 import type { WorkflowTemplate, WorkflowVersionSummary } from "./workflows.types.js";
 
@@ -6,6 +7,7 @@ export type PublishVersionRecord = Omit<WorkflowVersion, "id" | "version">;
 /** Workflow 持久化边界；业务规则由 service 处理，驱动实现只负责事务与数据映射。 */
 export interface WorkflowsRepository {
   listDrafts(): WorkflowDraft[];
+  searchNames(input: WorkbenchSearchInput): WorkbenchSearchPage;
   getDraft(id: string): WorkflowDraft | null;
   createDraft(draft: WorkflowDraft): WorkflowDraft;
   updateDraft(id: string, expectedRevision: number, draft: WorkflowDraft): WorkflowDraft;

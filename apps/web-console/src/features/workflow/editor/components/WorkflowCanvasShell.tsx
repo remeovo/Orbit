@@ -116,7 +116,7 @@ export function WorkflowCanvasShell({
     const draft = currentDraftRef.current();
     recoveryChangeRef.current?.(draft);
     const timer = window.setTimeout(() => {
-      void autoSaveRef.current?.(currentDraftRef.current());
+      void autoSaveRef.current?.(draft);
     }, 900);
     return () => window.clearTimeout(timer);
   }, [editor.dirtyRevision]);

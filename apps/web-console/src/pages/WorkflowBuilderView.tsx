@@ -1,8 +1,8 @@
 import { AgentBuilderDialog } from "../features/agent-builder/AgentBuilderDialog";
 import { Button } from "../components/beui/components/motion/button/base";
 import { ErrorNotice } from "../components/feedback/ErrorNotice";
-import { getErrorMessage } from "../lib/errors/error-factory";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { getErrorMessage, UserInputError } from "../lib/errors/error-factory";
+import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import {
   ApiRequestError,
   autoSaveWorkflowDraft,
@@ -38,8 +38,10 @@ function conflictFromError(error: unknown, local: WorkflowDraft): DraftConflict 
   return { local, remote: current as WorkflowDraft };
 }
 
-/** Workflow Builder 入口：BFF 保存 Workflow 草稿，localStorage 保存未提交恢复副本。 */
-export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatRequest, onConsumeChatRequest, onAgentsChanged, requestedWorkflowId, onConsumeWorkflow }: {
+/** 供工作台导航等待画布接受草稿切换。 */
+export type WorkflowBuilderHandle = { openDraft: (id: string, signal?: AbortSignal) => Promise<void> };
+
+type WorkflowBuilderProps = {
   requestedWorkflowId?: string; onConsumeWorkflow?: () => void;
   onAgentsChanged?: () => void | Promise<void>;
   active: boolean;
@@ -48,7 +50,12 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
   onThemeToggle: () => void;
   chatRequest?: string;
   onConsumeChatRequest?: () => void;
-}) {
+};
+
+/** Workflow Builder 入口：BFF 保存 Workflow 草稿，localStorage 保存未提交恢复副本。 */
+export const WorkflowBuilderView = forwardRef<WorkflowBuilderHandle, WorkflowBuilderProps>(function WorkflowBuilderView({
+  active, query, theme, onThemeToggle, chatRequest, onConsumeChatRequest, onAgentsChanged, requestedWorkflowId, onConsumeWorkflow,
+}, ref) {
   const [composition, setComposition] = useState<{ requirement: string }>();
   useEffect(() => {
     if (chatRequest === undefined) return;
@@ -72,6 +79,8 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
   const [versions, setVersions] = useState<WorkflowVersionSummary[]>([]);
   const listValidation = useWorkflowListValidation(active && mode === "list" && loadState === "ready", drafts);
   const editingRef = useRef<WorkflowDraft | null>(null);
+  const unsavedDraftRef = useRef<WorkflowDraft | null>(null);
+  const manualSaveInFlightRef = useRef(false);
   const autoSaveInFlightRef = useRef(false);
   const pendingAutoSaveRef = useRef<WorkflowDraft | null>(null);
 
@@ -109,30 +118,54 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
   }, []);
 
   useEffect(() => {
-    if (active) void loadDrafts();
-  }, [active, loadDrafts]);
+    if (active && mode === "list") void loadDrafts();
+  }, [active, mode, loadDrafts]);
+
+  function trackChanges(draft: WorkflowDraft | null) {
+    unsavedDraftRef.current = draft;
+    setHasPendingChanges(Boolean(draft));
+  }
+
+  function assertCanSwitchDraft() {
+    if (editingRef.current && (unsavedDraftRef.current || manualSaveInFlightRef.current || autoSaveInFlightRef.current || pendingAutoSaveRef.current || conflict)) {
+      throw new UserInputError("当前画布有未保存修改，请先保存后再打开另一工作流。");
+    }
+  }
+
+  async function openDraft(id: string, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const previousId = editingRef.current?.id;
+    if (previousId === id) return;
+    assertCanSwitchDraft();
+    const serverDraft = await fetchWorkflowDraft(id, signal);
+    signal?.throwIfAborted();
+    if (editingRef.current?.id === id) return;
+    assertCanSwitchDraft();
+    if (editingRef.current?.id !== previousId) throw new UserInputError("画布已切换，请重新打开此流程。");
+    const recovery = readWorkflowRecovery(window.localStorage, serverDraft);
+    adoptEditing(recovery ? { ...recovery, revision: serverDraft.revision, createdAt: serverDraft.createdAt } : serverDraft);
+    setSaveState(recovery ? "error" : "saved");
+    trackChanges(recovery);
+    setMessage(recovery ? "已恢复浏览器中尚未提交的修改。" : "");
+    setConflict(null);
+    setLifecycleOpen(false);
+    setVersions([]);
+    setRequestedRunId(undefined);
+    setCanvasGeneration(value => value + 1);
+    setMode("canvas");
+  }
+
+  useImperativeHandle(ref, () => ({ openDraft }));
 
   useEffect(() => {
     if (!active || !requestedWorkflowId) return;
     onConsumeWorkflow?.();
-    if (hasPendingChanges || autoSaveInFlightRef.current || pendingAutoSaveRef.current) { setMessage("当前画布有未保存修改，请先保存或撤销后再打开另一工作流。"); return; }
-    void fetchWorkflowDraft(requestedWorkflowId).then(handleEdit).catch(cause => setMessage(getErrorMessage(cause)));
+    void handleEdit(requestedWorkflowId);
   }, [active, requestedWorkflowId]);
 
-  async function handleEdit(draft: WorkflowDraft): Promise<void> {
-    setMessage("");
+  async function handleEdit(id: string): Promise<void> {
     try {
-      const serverDraft = await fetchWorkflowDraft(draft.id);
-      const recovery = readWorkflowRecovery(window.localStorage, serverDraft);
-      adoptEditing(recovery ? { ...recovery, revision: serverDraft.revision, createdAt: serverDraft.createdAt } : serverDraft);
-      setSaveState(recovery ? "error" : "saved");
-      setHasPendingChanges(Boolean(recovery));
-      setMessage(recovery ? "已恢复浏览器中尚未提交的修改。" : "");
-      setConflict(null);
-      setLifecycleOpen(false);
-      setVersions([]);
-      setCanvasGeneration((value) => value + 1);
-      setMode("canvas");
+      await openDraft(id);
     } catch (error) {
       setLoadState("error");
       setMessage(getErrorMessage(error));
@@ -146,7 +179,7 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
       updateDraftList(created);
       adoptEditing(created);
       setSaveState("saved");
-      setHasPendingChanges(false);
+      trackChanges(null);
       setConflict(null);
       setLifecycleOpen(false);
       setVersions([]);
@@ -158,24 +191,37 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
     }
   }
 
+  function applySavedDraft(saved: WorkflowDraft, submitted: WorkflowDraft | null, confirmation: string) {
+    updateDraftList(saved);
+    if (editingRef.current?.id !== saved.id) return;
+    adoptEditing(saved);
+    const latest = unsavedDraftRef.current;
+    // 保存期间可能有新编辑，将恢复副本更新为最新的服务端 revision。
+    if (latest && latest !== submitted) {
+      writeWorkflowRecovery(window.localStorage, saved.revision, latest);
+      setSaveState("idle");
+      setMessage("有修改正在等待自动保存…");
+      return;
+    }
+    clearWorkflowRecovery(window.localStorage, saved.id);
+    trackChanges(null);
+    setSaveState("saved");
+    setMessage(confirmation);
+  }
+
   async function flushAutoSave(): Promise<void> {
-    if (autoSaveInFlightRef.current || conflict) return;
+    if (manualSaveInFlightRef.current || autoSaveInFlightRef.current || conflict) return;
     autoSaveInFlightRef.current = true;
-    setSaveState("saving");
     try {
       while (pendingAutoSaveRef.current) {
         const local = pendingAutoSaveRef.current;
         pendingAutoSaveRef.current = null;
         const base = editingRef.current;
         if (!base || base.id !== local.id) break;
+        setSaveState("saving");
         try {
           const saved = await autoSaveWorkflowDraft(base.id, base.revision, local);
-          adoptEditing(saved);
-          updateDraftList(saved);
-          clearWorkflowRecovery(window.localStorage, saved.id);
-          setSaveState("saved");
-          setHasPendingChanges(false);
-          setMessage("已自动保存到本地 BFF");
+          applySavedDraft(saved, local, "已自动保存到本地 BFF");
         } catch (error) {
           const nextConflict = conflictFromError(error, local);
           if (nextConflict) {
@@ -196,6 +242,7 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
   }
 
   function handleAutoSave(draft: WorkflowDraft): void {
+    if (unsavedDraftRef.current !== draft) return;
     pendingAutoSaveRef.current = draft;
     void flushAutoSave();
   }
@@ -203,24 +250,23 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
   function handleRecoveryChange(draft: WorkflowDraft): void {
     const serverRevision = editingRef.current?.revision ?? draft.revision;
     writeWorkflowRecovery(window.localStorage, serverRevision, draft);
-    setHasPendingChanges(true);
-    setSaveState("idle");
-    setMessage("有修改正在等待自动保存…");
+    trackChanges(draft);
+    if (!manualSaveInFlightRef.current && !autoSaveInFlightRef.current) {
+      setSaveState("idle");
+      setMessage("有修改正在等待自动保存…");
+    }
   }
 
   async function handleSave(draft: WorkflowDraft): Promise<void> {
     const base = editingRef.current;
-    if (!base) return;
+    if (!base || manualSaveInFlightRef.current || autoSaveInFlightRef.current) return;
+    const submitted = unsavedDraftRef.current;
     pendingAutoSaveRef.current = null;
+    manualSaveInFlightRef.current = true;
     setSaveState("saving");
     try {
       const saved = await saveWorkflowDraftRemote(base.id, base.revision, draft);
-      clearWorkflowRecovery(window.localStorage, saved.id);
-      updateDraftList(saved);
-      adoptEditing(saved);
-      setSaveState("saved");
-      setHasPendingChanges(false);
-      setMessage("草稿已保存");
+      applySavedDraft(saved, submitted, "草稿已保存");
     } catch (error) {
       const nextConflict = conflictFromError(error, draft);
       if (nextConflict) {
@@ -231,7 +277,11 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
       }
       setSaveState("error");
       setMessage(getErrorMessage(error));
+      return;
+    } finally {
+      manualSaveInFlightRef.current = false;
     }
+    if (pendingAutoSaveRef.current) void flushAutoSave();
   }
 
   async function handleDelete(id: string): Promise<void> {
@@ -249,13 +299,13 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
     }
   }
 
-  async function handleBack(): Promise<void> {
+  function handleBack(): void {
     pendingAutoSaveRef.current = null;
     adoptEditing(null);
+    trackChanges(null);
     setConflict(null);
     setLifecycleOpen(false);
     setMode("list");
-    await loadDrafts();
   }
 
   function useRemoteConflictDraft(): void {
@@ -265,7 +315,7 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
     updateDraftList(conflict.remote);
     setConflict(null);
     setSaveState("saved");
-    setHasPendingChanges(false);
+    trackChanges(null);
     setMessage("已加载服务端最新草稿。 ");
     setCanvasGeneration((value) => value + 1);
   }
@@ -279,7 +329,7 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
       updateDraftList(saved);
       setConflict(null);
       setSaveState("saved");
-      setHasPendingChanges(false);
+      trackChanges(null);
       setMessage("本地修改已基于最新 revision 保存。 ");
     } catch (error) {
       setMessage(getErrorMessage(error));
@@ -295,7 +345,7 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
       updateDraftList(copy);
       setConflict(null);
       setSaveState("saved");
-      setHasPendingChanges(false);
+      trackChanges(null);
       setMessage("已将本地修改另存为独立草稿。 ");
       setCanvasGeneration((value) => value + 1);
     } catch (error) {
@@ -344,7 +394,7 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
       const restored = await createDraftFromWorkflowVersion(draft.id, versionId);
       updateDraftList(restored);
       adoptEditing(restored);
-      setHasPendingChanges(false);
+      trackChanges(null);
       setSaveState("saved");
       setLifecycleOpen(false);
       setVersions([]);
@@ -363,7 +413,7 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
     onOpenWorkflow={async id => {
       if (hasPendingChanges) throw new Error("请先保存当前画布，再打开生成的草稿。");
       const draft = await fetchWorkflowDraft(id);
-      await loadDrafts(); await handleEdit(draft); await onAgentsChanged?.(); setComposition(undefined);
+      await loadDrafts(); await handleEdit(draft.id); await onAgentsChanged?.(); setComposition(undefined);
     }}
   /> : null;
 
@@ -393,7 +443,7 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
             onSave={handleSave}
             onAutoSave={handleAutoSave}
             onRecoveryChange={handleRecoveryChange}
-            onBack={() => { void handleBack(); }}
+            onBack={handleBack}
             onOpenLifecycle={openLifecycle}
             requestedRunId={requestedRunId}
             onConsumeRun={() => setRequestedRunId(undefined)}
@@ -424,7 +474,7 @@ export function WorkflowBuilderView({ active, query, theme, onThemeToggle, chatR
       {loadState === "loading" ? <div className="workflow-list-status">正在加载服务端 Workflow 草稿…</div> : null}
       {message ? loadState === "error" ? <ErrorNotice message={message} onRetry={() => void loadDrafts()} /> : <div className="workflow-list-status">{message}</div> : null}
       {compositionPanel}
-      <WorkflowList onCompose={() => setComposition({ requirement: "" })} validations={listValidation.items} validationState={listValidation.state} validationMessage={listValidation.message} onRefreshValidation={listValidation.refresh} drafts={drafts} query={query} onEdit={(draft) => { void handleEdit(draft); }} onNew={() => { void handleNew(); }} onDelete={(id) => { void handleDelete(id); }} />
+      <WorkflowList onCompose={() => setComposition({ requirement: "" })} validations={listValidation.items} validationState={listValidation.state} validationMessage={listValidation.message} onRefreshValidation={listValidation.refresh} drafts={drafts} query={query} onEdit={(draft) => { void handleEdit(draft.id); }} onNew={() => { void handleNew(); }} onDelete={(id) => { void handleDelete(id); }} />
     </section>
   );
-}
+});

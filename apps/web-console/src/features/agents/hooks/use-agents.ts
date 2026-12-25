@@ -54,10 +54,11 @@ export function useAgents() {
     };
   }
 
-  async function refreshAgents(selectFirst = false): Promise<AgentProfile[]> {
+  async function refreshAgents(selectFirst = false, signal?: AbortSignal): Promise<AgentProfile[]> {
     const request = ++refreshRequest.current;
     const startedAt = interaction.current;
-    const nextAgents = await fetchAgents();
+    const nextAgents = await fetchAgents(signal);
+    signal?.throwIfAborted();
     // 旧列表也可能尚不包含新卡片；期间有选择或编辑时，丢弃整个旧快照。
     if (request !== refreshRequest.current || startedAt !== interaction.current) return nextAgents;
     setAgents(nextAgents);
@@ -208,6 +209,7 @@ export function useAgents() {
     agentSkillPreflight,
     agentSkillPreflightLoading,
     refreshAgentsSafely,
+    refreshAgents,
     selectAgent,
     handleCreateAgent,
     handleAgentDraftChange,
