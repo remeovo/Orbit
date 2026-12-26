@@ -79,3 +79,24 @@ test("waits for a sampled gate and writes the portable evidence object to stdout
   const evidence = await exec(process.execPath, [entry, "eval", "export", "sampled", "--url", url]);
   assert.deepEqual(JSON.parse(evidence.stdout), artifact);
 });
+
+test("retests a saved evaluation with the requested candidate", async (t) => {
+  const input = { name: "复测", candidate: "v3" };
+  const saved = { ok: true, data: { id: "next", sourceEvaluationId: "previous", total: 4 } };
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    assert.equal(req.method, "POST");
+    assert.equal(req.url, "/api/evaluations/previous/retest");
+    assert.deepEqual(JSON.parse(Buffer.concat(chunks)), input);
+    res.writeHead(202, { "Content-Type": "application/json" }).end(JSON.stringify(saved));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const output = await new Promise((resolve, reject) => {
+    const child = execFile(process.execPath, [entry, "eval", "retest", "previous", "--file", "-", "--url", `http://127.0.0.1:${server.address().port}`],
+      (error, stdout) => error ? reject(error) : resolve(stdout));
+    child.stdin.end(JSON.stringify(input));
+  });
+  assert.deepEqual(JSON.parse(output), saved);
+});

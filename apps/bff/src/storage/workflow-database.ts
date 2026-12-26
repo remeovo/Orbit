@@ -31,7 +31,7 @@ export type WorkflowDatabaseOptions = {
   requireTenantContext?: boolean;
 };
 
-const latestMigrationVersion = 32;
+const latestMigrationVersion = 33;
 
 function readPragmaValue(row: unknown, key: string): string {
   if (!row || typeof row !== "object") return "";
@@ -127,7 +127,7 @@ export class WorkflowDatabase implements OnModuleDestroy {
         "select run_id,schedule_id,scheduled_at,status,message from workflow_schedule_dispatches limit 0",
         "select session_id,id,turn_id,content_json from workbench_files limit 0",
         "select hash,body_json from evaluation_datasets limit 0",
-        "select id,name,dataset_hash,target_json,arms_json,scorer,created_at,cancel_requested,samples_per_case from evaluation_experiments limit 0",
+        "select id,name,dataset_hash,target_json,arms_json,scorer,created_at,cancel_requested,samples_per_case,source_evaluation_id from evaluation_experiments limit 0",
         "select experiment_id,case_index,sample_index,arm,run_id,status,started_at,result_json from evaluation_tasks limit 0",
         "select session_id,id,turn_id,content_json from workbench_operations limit 0",
         "select id,revision,lifecycle,content_json from workbench_sessions limit 0",
@@ -582,6 +582,10 @@ export class WorkflowDatabase implements OnModuleDestroy {
       migrateEvaluations(database);
     }
     if (current.version < 32) migrateEvaluationSampling(database);
+    if (current.version < 33) database.transaction(() => {
+      database.exec("alter table evaluation_experiments add column source_evaluation_id text references evaluation_experiments(id)");
+      database.prepare("insert into schema_migrations values (?,?)").run(33, Date.now());
+    }).immediate();
     const after = database.prepare("select coalesce(max(version), 0) as version from schema_migrations").get() as { version: number };
     if (after.version !== latestMigrationVersion) throw new WorkflowStorageError(`不支持的 Workflow 数据库迁移版本：${after.version}。`);
   }

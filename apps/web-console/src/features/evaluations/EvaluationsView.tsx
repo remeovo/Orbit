@@ -64,22 +64,28 @@ export function EvaluationsView({ seed }: { seed?: EvaluationSeed }) {
     setError(""); setCreating(false); setId(undefined); setReport(undefined);
   }
 
+  function openReport(nextId: string) {
+    setError(""); setId(nextId); setReport(undefined);
+  }
+
   const isHistory = !id && !creating;
+  const source = creating && report?.id === id ? report : undefined;
   return <div className="evaluation-view">
     <header>
-      {isHistory ? <h1>评测记录</h1> : <Button type="button" size="sm" variant="ghost" onClick={showHistory}>
+      {isHistory ? <h1>评测记录</h1> : !source && <Button type="button" size="sm" variant="ghost" onClick={showHistory}>
         <ArrowLeft size={16} aria-hidden="true" />返回评测记录
       </Button>}
       {isHistory && <Button size="sm" onClick={() => { setError(""); setCreating(true); }}><Plus size={16} aria-hidden="true" />新建评测</Button>}
-      {id && report && report.completed < report.total && <Button size="sm" variant="outline" disabled={cancelling} onClick={() => void cancel(report)}>停止评测</Button>}
+      {!creating && id && report?.id === id && report.completed < report.total && <Button size="sm" variant="outline" disabled={cancelling} onClick={() => void cancel(report)}>停止评测</Button>}
     </header>
     {error && <ErrorNotice message={error} onRetry={() => setReload(value => value + 1)} />}
-    {creating ? <EvaluationForm seed={seed} onClose={showHistory} onCreate={async input => {
-      const next = await evaluationsApi.create(input);
+    {creating ? <EvaluationForm seed={seed} source={source} onClose={source ? () => setCreating(false) : showHistory} onCreate={async input => {
+      const next = source ? await evaluationsApi.retest(source.id, { name: input.name, candidate: input.target.candidate, samplesPerCase: input.samplesPerCase })
+        : await evaluationsApi.create(input);
       setCursors([]); setHistory(undefined); setId(next.id); setReport(next); setCreating(false);
     }} /> : <div className="evaluation-workspace">
-      {id && report?.id === id ? <EvaluationReportView key={id} report={report} /> : !id && history ? <EvaluationHistory page={history}
-        onOpen={id => { setError(""); setId(id); }}
+      {id && report?.id === id ? <EvaluationReportView key={id} report={report} onRetest={() => { setError(""); setCreating(true); }} onOpenReport={openReport} /> : !id && history ? <EvaluationHistory page={history}
+        onOpen={openReport}
         onPrevious={cursor ? () => { setHistory(undefined); setCursors(values => values.slice(0, -1)); } : undefined}
         onNext={next => { setHistory(undefined); setCursors(values => [...values, next]); }} />
         : !error && <div className="flex items-center gap-2"><Loader size={16} label="正在读取评测" />正在读取评测…</div>}

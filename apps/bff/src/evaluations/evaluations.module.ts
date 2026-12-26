@@ -38,6 +38,10 @@ class EvaluationsController {
     });
   }
 
+  @Post(":id/retest") retest(@Param("id") id: string, @Body() input: unknown, @Res() response: ServerResponse) {
+    return respondWorkflowRun(response, 202, () => this.evaluations.retest(id, input));
+  }
+
   @Post(":id/cancel") cancel(@Param("id") id: string, @Res() response: ServerResponse) {
     return respondWorkflowRun(response, 202, async () => this.evaluations.cancel(id));
   }

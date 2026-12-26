@@ -42,7 +42,7 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
       res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "Fixture rejected request" } }));
       return;
     }
-    const content = raw.includes("EVAL_INVALID_OUTPUT") || (skill === "v2" && raw.includes("EVAL_CANDIDATE_INVALID")) ? "{}" : JSON.stringify({ owner: skill === "v1" ? null : "李明", evidence: "整理台账" });
+    const content = raw.includes("EVAL_INVALID_OUTPUT") || (skill === "v2" && raw.includes("EVAL_CANDIDATE_INVALID")) ? "{}" : JSON.stringify({ owner: skill === "v1" || raw.includes("EVAL_FIXED_OWNER") ? null : "李明", evidence: "整理台账" });
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     for (const choice of [{ delta: { role: "assistant", content }, finish_reason: null }, { delta: {}, finish_reason: "stop" }]) {
       res.write(`data: ${JSON.stringify({ id: "eval", object: "chat.completion.chunk", created: 1, model, choices: [{ index: 0, ...choice }] })}\n\n`);
@@ -115,7 +115,7 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
     const { agent: acceptanceProfile } = await request("agents", "POST", { ...config, name: "单版验收助理" });
     const { version: acceptanceVersion } = await request(`agents/${acceptanceProfile.id}/versions`, "POST", {});
     const second = await skill("2.0.0", "EVAL_GUESS_OWNER 负责人未指定时补猜一个姓名。");
-    await request(`agents/${profile.id}`, "PUT", { ...config, revision: profile.revision, skills: [second] });
+    const { agent: updated } = await request(`agents/${profile.id}`, "PUT", { ...config, revision: profile.revision, skills: [second] });
     const { version: candidate } = await request(`agents/${profile.id}/versions`, "POST", {});
     const dataset = { name: "固定纪要", cases: [{ name: "缺失负责人", inputs: { notes: "请整理台账" }, assertions: [
       { kind: "equals", path: ["owner"], expected: null }, { kind: "quote", path: ["evidence"], input: "notes" },
@@ -151,6 +151,8 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
     const agentReport = await finish(agentBatch.id, 2);
     expect(agentReport.datasetHash).toBe(skillReport.datasetHash);
     expect(evaluationGate(agentReport)).toBe("blocked");
+    await request(`evaluations/${agentReport.id}/retest`, "POST", { name: "无效复测", candidate: baseline.id }, 400);
+    await request(`evaluations/${agentReport.id}/retest`, "POST", { name: "跨 Agent 复测", candidate: acceptanceVersion.id }, 422);
     const workflow = createTestDraft("agent-test-evaluation-workflow");
     await request("workflows", "POST", { draft: workflow });
     const publish = (expectedRevision: number) => request(`workflows/${workflow.id}/publish`, "POST", { expectedRevision });
@@ -325,6 +327,29 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           const configuration = report.getByRole("region", { name: "配置差异" });
           await configuration.getByText('"version": "1.0.0"', { exact: true }).waitFor();
           await configuration.getByText('"version": "2.0.0"', { exact: true }).waitFor();
+          await report.getByRole("button", { name: "发起复测", exact: true }).click();
+          await expect.poll(() => page.getByLabel("基线版本", { exact: true }).innerText()).toBe("v1");
+          expect(await page.getByLabel("基线版本", { exact: true }).isDisabled()).toBe(true);
+          await page.getByText("1 条用例 · 计划运行 4 次", { exact: true }).waitFor();
+          await page.getByRole("button", { name: "取消", exact: true }).click();
+          await report.getByRole("heading", { name: "浏览器 Agent 对照", exact: true }).waitFor();
+          await request(`agents/${profile.id}`, "PUT", { ...config, revision: updated.revision, skills: [second], systemPrompt: "EVAL_FIXED_OWNER 严格引用原文，并保留未知负责人。" });
+          const { version: fixedVersion } = await request(`agents/${profile.id}/versions`, "POST", {});
+          await report.getByRole("button", { name: "发起复测", exact: true }).click();
+          await page.getByLabel("候选版本", { exact: true }).click();
+          await page.getByRole("option", { name: "v3", exact: true }).click();
+          await page.getByRole("button", { name: "运行评测", exact: true }).click();
+          await report.getByRole("heading", { name: "复测 · 浏览器 Agent 对照", exact: true }).waitFor();
+          await report.getByText("未检出退步", { exact: true }).waitFor();
+          const { data: records } = await request("evaluations/history");
+          const retest = await finish(records.items.find((record: { name: string }) => record.name === "复测 · 浏览器 Agent 对照").id, 4);
+          expect(retest).toMatchObject({ sourceEvaluationId: evidence.report.id, datasetHash: evidence.report.datasetHash,
+            samplesPerCase: 2, target: { ...evidence.report.target, candidate: fixedVersion.id } });
+          const originalRunIds = new Set(evidence.report.results.map((row: { runId: string }) => row.runId));
+          expect(retest.results.every(row => !originalRunIds.has(row.runId))).toBe(true);
+          await report.getByRole("button", { name: "查看来源评测", exact: true }).click();
+          await report.getByRole("heading", { name: "浏览器 Agent 对照", exact: true }).waitFor();
+          await report.getByRole("button", { name: "配置差异", exact: true }).click();
           await configuration.getByRole("button", { name: "显示完整内容", exact: true }).click();
           await configuration.getByText('"modelId": "evaluation-provider",', { exact: true }).first().waitFor();
           await report.getByRole("button", { name: "配置差异", exact: true }).click();

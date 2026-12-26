@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, GitCompare, X } from "lucide-react";
+import { ArrowUpRight, GitCompare, Repeat2, X } from "lucide-react";
 import { evaluationCaseChange, evaluationGate, evaluationMetrics, summarizeEvaluationSamples, type EvaluationReport, type EvaluationResult, type ModelConnectionCatalog, type WorkflowRunCenterItem } from "@orbit/runtime-contracts";
 import { AnimatedBadge } from "../../components/beui/components/motion/animated-badge";
 import { Button } from "../../components/beui/components/motion/button/base";
@@ -22,13 +22,16 @@ const gateTones = { pending: "loading", passed: "success", blocked: "danger", in
 type CaseRow = { item: EvaluationReport["dataset"]["cases"][number]; results: EvaluationResult[]; regression: boolean; improved: boolean; priority: number };
 
 /** 用例对照、断言证据与原始运行详情。 */
-export function EvaluationReportView({ report }: { report: EvaluationReport }) {
+export function EvaluationReportView({ report, onRetest, onOpenReport }: {
+  report: EvaluationReport; onRetest: () => void; onOpenReport: (id: string) => void;
+}) {
   const [run, setRun] = useState<WorkflowRunCenterItem>();
   const [caseName, setCaseName] = useState<string>();
   const [sampleIndex, setSampleIndex] = useState(0);
   const [showConfiguration, setShowConfiguration] = useState(false);
   const [catalog, setCatalog] = useState<ModelConnectionCatalog>();
   const gate = evaluationGate(report);
+  const sourceId = report.sourceEvaluationId;
   const samplesPerCase = report.samplesPerCase ?? 1;
   const metrics = evaluationMetrics(report);
   const single = report.target.mode === "single";
@@ -116,9 +119,15 @@ export function EvaluationReportView({ report }: { report: EvaluationReport }) {
         })}
       </CardContent>
       <CardFooter className="grid gap-3">
-        <div className="flex flex-wrap items-start gap-2"><EvaluationExportButton id={report.id} />
-        {baseline && candidate && <Button size="sm" variant="outline" className="justify-self-start" aria-expanded={showConfiguration}
-          onClick={() => setShowConfiguration(value => !value)}><GitCompare size={15} aria-hidden="true" />配置差异</Button>}</div>
+        <div className="flex flex-wrap items-start gap-2">
+          {report.completed === report.total && <Button size="sm" variant="outline" onClick={onRetest}>
+            <Repeat2 size={15} aria-hidden="true" />发起复测
+          </Button>}
+          <EvaluationExportButton id={report.id} />
+          {baseline && candidate && <Button size="sm" variant="outline" aria-expanded={showConfiguration}
+            onClick={() => setShowConfiguration(value => !value)}><GitCompare size={15} aria-hidden="true" />配置差异</Button>}
+          {sourceId && <Button size="sm" variant="ghost" onClick={() => onOpenReport(sourceId)}>查看来源评测</Button>}
+        </div>
         {baseline && candidate && showConfiguration && <EvaluationConfigurationDiff kind={report.target.kind} id={report.target.id} baseline={baseline} candidate={candidate} />}
       </CardFooter>
     </Card>

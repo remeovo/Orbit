@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { EVALUATION_SCORER, parseEvaluationInput, scoreEvaluationCase, type EvaluationCase, type EvaluationTarget } from "@orbit/runtime-contracts";
+import { EVALUATION_SCORER, parseEvaluationInput, scoreEvaluationCase, type EvaluationCase, type EvaluationReport, type EvaluationTarget } from "@orbit/runtime-contracts";
 import { createContentHash, isTerminalWorkflowRunStatus, type WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
 import { WorkflowRunsService } from "../workflow-runs/workflow-runs.service.js";
@@ -36,14 +36,28 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
     await this.active;
   }
 
-  async create(body: unknown) {
+  /** 复测从保存的来源读取数据集和基线，再走正常发布版本校验。 */
+  retest(id: string, body: unknown) {
+    const source = this.repository.get(id);
+    if (source.completed !== source.total) throw new WorkflowRunControlError(409, "EVALUATION_BUSY", "请等来源评测结束后再复测。");
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new WorkflowRunControlError(400, "EVALUATION_INPUT_INVALID", "复测配置需要 JSON 对象。");
+    const options = body as Record<string, unknown>;
+    const { name, candidate = source.target.candidate, samplesPerCase = source.samplesPerCase } = options;
+    return this.create({ name, target: { ...source.target, candidate }, samplesPerCase, dataset: source.dataset }, source);
+  }
+
+  async create(body: unknown, source?: EvaluationReport) {
     let input;
     try { input = parseEvaluationInput(body); }
     catch (error) { throw new WorkflowRunControlError(400, "EVALUATION_INPUT_INVALID", error instanceof Error ? error.message : "评测配置无效。"); }
     const arms = await this.targets.resolve(input.target);
     const hash = await createContentHash(input.dataset);
+    if (source && (source.datasetHash !== hash || source.arms.some(original => original.key !== "candidate"
+      && !arms.some(arm => arm.key === original.key && arm.versionId === original.versionId && arm.contentHash === original.contentHash)))) {
+      throw new WorkflowRunControlError(409, "EVALUATION_SOURCE_CHANGED", "来源数据集或基线与保存记录不一致，无法复测。");
+    }
     const id = randomUUID();
-    this.repository.create(id, input, hash, arms);
+    this.repository.create(id, input, hash, arms, source?.id);
     const report = this.repository.get(id);
     this.wake();
     return report;

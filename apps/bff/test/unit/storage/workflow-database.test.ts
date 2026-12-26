@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { migrateEvaluationSampling } from "../../../src/storage/migrations/evaluation-sampling.js";
 import { migrateEvaluations } from "../../../src/storage/migrations/evaluations.js";
 import { migrateOrganizationSkills } from "../../../src/storage/migrations/organization-skills.js";
 import { WorkflowDatabase } from "../../../src/storage/workflow-database.js";
@@ -26,7 +27,7 @@ describe("WorkflowDatabase", () => {
   it("启用 WAL 并创建显式迁移表、Workflow 运行表和 AgentVersion，但不创建审批产品表", async () => {
     const database = new WorkflowDatabase({ workflowDataRoot: await root() });
     try {
-      expect(database.health()).toMatchObject({ ok: true, journalMode: "wal", migrationVersion: 32 });
+      expect(database.health()).toMatchObject({ ok: true, journalMode: "wal", migrationVersion: 33 });
       const tables = database.database.prepare("select name from sqlite_master where type = 'table' order by name").all() as Array<{ name: string }>;
       expect(tables.map((item) => item.name)).toEqual(expect.arrayContaining([
         "schema_migrations",
@@ -79,7 +80,7 @@ describe("WorkflowDatabase", () => {
       const upgraded = new WorkflowDatabase({ workflowDataRoot });
       try {
         const db = upgraded.database;
-        expect(upgraded.health().migrationVersion).toBe(32);
+        expect(upgraded.health().migrationVersion).toBe(33);
         expect(new SqliteWorkflowsRepository(upgraded).getDraft(draft.id)?.name).toBe(draft.name);
         expect(db.pragma("foreign_key_check")).toEqual([]);
         if (branch === "agent-space") {
@@ -116,7 +117,7 @@ describe("WorkflowDatabase", () => {
 
     const database = new WorkflowDatabase({ workflowDataRoot, requireTenantContext: true });
     try {
-      expect(database.health().migrationVersion).toBe(32);
+      expect(database.health().migrationVersion).toBe(33);
       const write = database.database.prepare("insert into agent_space_workflows values (?,?,?,?)");
       expect(() => write.run(issuer, "alpha", "space", foreign.id)).toThrow(/FOREIGN KEY/);
       expect(() => write.run(issuer, "beta", "space", foreign.id)).toThrow(/FOREIGN KEY/);
@@ -168,7 +169,7 @@ describe("WorkflowDatabase", () => {
     const restored = new WorkflowDatabase(options);
     try {
       const db = restored.database;
-      expect(restored.health().migrationVersion).toBe(32);
+      expect(restored.health().migrationVersion).toBe(33);
       expect(db.prepare("select count(*) from workbench_files").pluck().get()).toBe(0);
       expect(db.prepare("select tenant_id,space_id,version_id from agent_space_workflows").get())
         .toEqual({ tenant_id: actor.tenantId, space_id: "space", version_id: versionId });
@@ -202,7 +203,7 @@ describe("WorkflowDatabase", () => {
     const upgraded = new WorkflowDatabase(options);
     try {
       const db = upgraded.database;
-      expect(upgraded.health().migrationVersion).toBe(32);
+      expect(upgraded.health().migrationVersion).toBe(33);
       expect(db.prepare("select id from workbench_files").pluck().all()).toEqual(version === 28 ? ["attachment"] : []);
       expect(db.prepare("select run_id from workflow_schedule_dispatches").pluck().all()).toEqual(version === 29 ? ["run"] : []);
       expect(db.prepare("select name from sqlite_schema where type='trigger' and name='organization_skill_discard_references'").pluck().get())
@@ -211,7 +212,7 @@ describe("WorkflowDatabase", () => {
     } finally { upgraded.onModuleDestroy(); }
   });
 
-  it.each(["attachments-v30", "evaluations-v30", "unified-v31"])("从 %s 备份升级并保留历史记录", async branch => {
+  it.each(["attachments-v30", "evaluations-v30", "unified-v31", "sampling-v32"])("从 %s 备份升级并保留历史记录", async branch => {
     const options = { workflowDataRoot: await root() };
     const fixture = new WorkflowDatabase(options);
     const backup = await fixture.backup("legacy-v30");
@@ -233,17 +234,22 @@ describe("WorkflowDatabase", () => {
           values ('saved','历史评测','dataset','{}','[]','json-assertions/v1',1);
         insert into evaluation_tasks (experiment_id,case_index,arm,run_id,status,result_json)
           values ('saved',0,'candidate','run','passed','{"durationMs":10}');`);
+      if (branch === "sampling-v32") {
+        migrateEvaluationSampling(legacy);
+        legacy.exec("update evaluation_experiments set samples_per_case = 2; update evaluation_tasks set sample_index = 1");
+      }
     } finally { legacy.close(); fixture.onModuleDestroy(); }
 
     await WorkflowDatabase.restoreOffline(options, backup);
     const reopened = new WorkflowDatabase(options);
     try {
-      expect(reopened.health().migrationVersion).toBe(32);
+      expect(reopened.health().migrationVersion).toBe(33);
       const db = reopened.database;
       expect(db.prepare("select name from workbench_files").pluck().all()).toEqual(branch === "evaluations-v30" ? [] : ["附件.txt"]);
-      expect(db.prepare("select name,samples_per_case from evaluation_experiments").all()).toEqual(branch === "attachments-v30" ? [] : [{ name: "历史评测", samples_per_case: 1 }]);
+      expect(db.prepare("select name,samples_per_case,source_evaluation_id from evaluation_experiments").all()).toEqual(
+        branch === "attachments-v30" ? [] : [{ name: "历史评测", samples_per_case: branch === "sampling-v32" ? 2 : 1, source_evaluation_id: null }]);
       expect(db.prepare("select run_id,sample_index,result_json from evaluation_tasks").all()).toEqual(
-        branch === "attachments-v30" ? [] : [{ run_id: "run", sample_index: 0, result_json: '{"durationMs":10}' }]);
+        branch === "attachments-v30" ? [] : [{ run_id: "run", sample_index: branch === "sampling-v32" ? 1 : 0, result_json: '{"durationMs":10}' }]);
       expect(db.pragma("foreign_key_check")).toEqual([]);
     } finally { reopened.onModuleDestroy(); }
   });
@@ -410,9 +416,9 @@ describe("WorkflowDatabase", () => {
     const upgraded = new WorkflowDatabase({ workflowDataRoot });
     try {
       const db = upgraded.database;
-      expect(upgraded.health().migrationVersion).toBe(32);
+      expect(upgraded.health().migrationVersion).toBe(33);
       expect(db.prepare("select version from schema_migrations where version >= 15 order by version").pluck().all())
-        .toEqual([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]);
+        .toEqual([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
       expect(db.prepare("select count(*) from workbench_sessions").pluck().get()).toBe(0);
       expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
       expect(db.prepare("select state,revision,package_json from organization_skill_versions where reference='skill-ref'").get())
@@ -467,7 +473,7 @@ describe("WorkflowDatabase", () => {
     } finally { legacy.close(); }
     const database = new WorkflowDatabase({ workflowDataRoot: dataRoot, requireTenantContext: true });
     try {
-      expect(database.health().migrationVersion).toBe(32);
+      expect(database.health().migrationVersion).toBe(33);
       for (const table of ["workflow_drafts", "workflow_versions", "workflow_templates", "agent_versions"]) {
         const row = database.database.prepare(`select issuer, tenant_id from ${table}`).get() as { issuer: string; tenant_id: string };
         expect(row).toEqual({ issuer: "", tenant_id: "" });

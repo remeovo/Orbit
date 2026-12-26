@@ -68,6 +68,13 @@ export const commands = {
     options: file,
     run: async (api, _, { file }) => api("evaluations", "POST", await readJsonObject(file)),
   },
+  "eval retest": {
+    summary: "沿用来源评测的基线和数据集启动新一批评测",
+    args: ["source-evaluation-id"],
+    usage: "--file <json>",
+    options: file,
+    run: async (api, [id], { file }) => api(`evaluations/${pathId(id)}/retest`, "POST", await readJsonObject(file)),
+  },
   "eval show": {
     summary: "查看版本评测报告",
     args: ["evaluation-id"],

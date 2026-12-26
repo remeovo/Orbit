@@ -22,6 +22,8 @@ export type EvaluationTarget = { id: string; candidate: string } & (
   ))
 );
 export type EvaluationInput = { name: string; target: EvaluationTarget; dataset: EvaluationDataset; samplesPerCase?: number };
+/** 复用来源记录的目标、基线和数据集，可更换候选版本与采样次数。 */
+export type EvaluationRetestInput = { name: string; candidate?: string; samplesPerCase?: number };
 export type EvaluationArm = {
   key: "control" | "baseline" | "candidate"; versionId: string; version: number; contentHash: string;
   skillVersion?: string; modelId?: string; outputMode?: AgentOutputMode;
@@ -39,6 +41,7 @@ export type EvaluationSummary = {
 /** 评测记录按创建时间从新到旧分页。 */
 export type EvaluationHistoryPage = { items: EvaluationSummary[]; nextCursor?: string };
 export type EvaluationReport = EvaluationSummary & {
+  sourceEvaluationId?: string;
   dataset: EvaluationDataset; datasetHash: string; scorer: typeof EVALUATION_SCORER;
   arms: EvaluationArm[]; results: EvaluationResult[];
 };

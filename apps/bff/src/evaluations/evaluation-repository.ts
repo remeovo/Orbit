@@ -5,7 +5,7 @@ import { stableSerialize } from "@orbit/workflow-core";
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
 
-type ExperimentRow = { id: string; name: string; target_json: string; arms_json: string; dataset_hash: string; dataset_name: string; created_at: number; samples_per_case: number; scorer: typeof EVALUATION_SCORER; total: number; completed: number };
+type ExperimentRow = { id: string; name: string; target_json: string; arms_json: string; dataset_hash: string; dataset_name: string; created_at: number; samples_per_case: number; source_evaluation_id: string | null; scorer: typeof EVALUATION_SCORER; total: number; completed: number };
 /** Persisted task identity used by the local runner. */
 export type EvaluationTaskRow = { experiment_id: string; case_index: number; sample_index: number; arm: EvaluationArm["key"]; run_id: string; status: EvaluationStatus; started_at: number | null; cancel_requested: number; result_json: string | null };
 const summarize = (row: ExperimentRow): EvaluationSummary => ({ id: row.id, name: row.name, target: JSON.parse(row.target_json) as EvaluationTarget,
@@ -21,7 +21,7 @@ const experimentQuery = `select e.*, json_extract(d.body_json, '$.name') as data
 export class EvaluationRepository {
   constructor(@Inject(WorkflowDatabase) private readonly storage: WorkflowDatabase) {}
 
-  create(id: string, input: EvaluationInput, datasetHash: string, arms: EvaluationArm[]) {
+  create(id: string, input: EvaluationInput, datasetHash: string, arms: EvaluationArm[], sourceId?: string) {
     const db = this.storage.database;
     const datasetJson = stableSerialize(input.dataset);
     const samplesPerCase = input.samplesPerCase ?? 1;
@@ -30,8 +30,8 @@ export class EvaluationRepository {
         throw new WorkflowRunControlError(409, "EVALUATION_BUSY", "已有评测在运行，请等待完成。");
       }
       db.prepare("insert or ignore into evaluation_datasets values (?,?)").run(datasetHash, datasetJson);
-      db.prepare("insert into evaluation_experiments(id,name,dataset_hash,target_json,arms_json,scorer,created_at,samples_per_case) values (?,?,?,?,?,?,?,?)")
-        .run(id, input.name, datasetHash, JSON.stringify(input.target), JSON.stringify(arms), EVALUATION_SCORER, Date.now(), samplesPerCase);
+      db.prepare("insert into evaluation_experiments(id,name,dataset_hash,target_json,arms_json,scorer,created_at,samples_per_case,source_evaluation_id) values (?,?,?,?,?,?,?,?,?)")
+        .run(id, input.name, datasetHash, JSON.stringify(input.target), JSON.stringify(arms), EVALUATION_SCORER, Date.now(), samplesPerCase, sourceId ?? null);
       const insert = db.prepare("insert into evaluation_tasks(experiment_id, case_index, sample_index, arm, run_id, status) values (?,?,?,?,?,'queued')");
       input.dataset.cases.forEach((_, index) => {
         for (let sample = 0; sample < samplesPerCase; sample++) {
@@ -62,7 +62,7 @@ export class EvaluationRepository {
     if (!row) throw new WorkflowRunControlError(404, "EVALUATION_NOT_FOUND", "评测记录不存在。");
     const dataset = db.prepare("select body_json from evaluation_datasets where hash=?").pluck().get(row.dataset_hash) as string;
     const tasks = db.prepare("select * from evaluation_tasks where experiment_id=? order by case_index, sample_index, rowid").all(id) as EvaluationTaskRow[];
-    return { ...summarize(row), dataset: JSON.parse(dataset) as EvaluationDataset, datasetHash: row.dataset_hash, scorer: row.scorer,
+    return { ...summarize(row), ...(row.source_evaluation_id ? { sourceEvaluationId: row.source_evaluation_id } : {}), dataset: JSON.parse(dataset) as EvaluationDataset, datasetHash: row.dataset_hash, scorer: row.scorer,
       arms: JSON.parse(row.arms_json) as EvaluationArm[], results: tasks.map(task => ({ caseIndex: task.case_index, sampleIndex: task.sample_index,
         arm: task.arm, runId: task.run_id, status: task.status, ...(task.result_json ? JSON.parse(task.result_json) as Pick<EvaluationResult, "runStatus" | "durationMs" | "checks" | "error"> : {}) })) };
   }
