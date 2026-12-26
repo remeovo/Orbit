@@ -161,7 +161,7 @@ describe("mastra/storage/workflow-run-repository", () => {
     await repository.confirmToolDispatch(runId, first);
     await repository.update(running);
     const reopened = new MastraWorkflowRunRepository({ root, persistenceEnabled: true });
-    await expect(reopened.get(runId)).resolves.toMatchObject({ pendingToolWrites: { [second]: { nodeId: "writer", toolId: "write_file" } } });
+    await expect(reopened.get(runId)).resolves.toMatchObject({ pendingToolWrites: { [second]: { nodeId: "writer", toolId: "write_file" } }, confirmedToolWrites: ["writer"] });
     expect(Object.keys((await reopened.get(runId))!.pendingToolWrites!)).toEqual([second]);
     await reopened.confirmToolDispatch(runId, second);
     await reopened.update({ ...running, snapshot: { ...running.snapshot, status: "succeeded" } });

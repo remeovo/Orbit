@@ -38,6 +38,8 @@ export type StoredMastraWorkflowRun = {
   recoveryClaim?: { id: string; nodeId: string; attempt: number };
   /** 已派发、尚无成功回执的写入，只保留本次调用的身份。 */
   pendingToolWrites?: Record<string, { nodeId: string; toolId: string }>;
+  /** 本次运行已收到成功回执的 Tool 节点 ID。 */
+  confirmedToolWrites?: string[];
   retentionExpiresAt?: number;
 };
 
@@ -111,6 +113,7 @@ export class MastraWorkflowRunRepository {
       if (isTerminalWorkflowRunStatus(current.snapshot.status)) return current;
       const terminal = isTerminalWorkflowRunStatus(record.snapshot.status);
       const next = { ...record, pendingToolWrites: terminal ? undefined : current.pendingToolWrites,
+        confirmedToolWrites: current.confirmedToolWrites,
         retentionExpiresAt: record.retentionExpiresAt ?? (terminal ? this.now() + this.terminalRetentionMs : undefined) };
       this.assertBudget(next);
       await this.repository.put(db, next);
@@ -133,12 +136,16 @@ export class MastraWorkflowRunRepository {
     return callId;
   }
 
-  /** 成功回执已收到，原子清除对应调用的待核对标记。 */
+  /** 原子登记成功回执并清除对应的待核对标记。 */
   async confirmToolDispatch(runId: string, callId: string): Promise<void> {
     await this.repository.write(async (db) => {
       const current = await this.repository.get(db, runId);
-      if (!current?.pendingToolWrites?.[callId]) return;
-      delete current.pendingToolWrites[callId];
+      const pending = current?.pendingToolWrites;
+      const call = pending?.[callId];
+      if (!current || !pending || !call) return;
+      delete pending[callId];
+      current.confirmedToolWrites = [...new Set([...(current.confirmedToolWrites ?? []), call.nodeId])];
+      this.assertBudget(current);
       await this.repository.put(db, current);
     });
   }

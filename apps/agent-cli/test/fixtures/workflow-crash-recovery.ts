@@ -35,19 +35,20 @@ function workflow(versions: AgentVersion[]): WorkflowDraft {
 }
 
 /** 运行真实本地产品服务，只以可中断的 HTTP 夹具替代模型供应商。 */
-export async function startContractRecoveryFixture(options: { holdTool?: "write_file" | "read_file" } = {}) {
+export async function startContractRecoveryFixture(options: { holdTool?: "write_file" | "read_file"; archiveThenReport?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "orbit-workflow-crash-recovery-"));
   let fixture: Awaited<ReturnType<typeof startModelProvider>> | undefined;
   let qa: Awaited<ReturnType<typeof createBuilderLiveHttp>> | undefined;
   try {
     let draft: WorkflowDraft;
-    const fault = { holdAnalysis: true };
+    const fault = { holdAnalysis: true, failReport: Boolean(options.archiveThenReport) };
     fixture = await startModelProvider({ repeatTool: true, selectTool: body => {
       if (body.model !== "driver") return;
       const receipts = body.messages.filter((message: { role: string }) => message.role === "tool");
       if (receipts.length === 0) return { name: "get_workflow", input: { workflowId: draft.id } };
       if (receipts.length === 1) return { name: "run_workflow", input: { workflowId: draft.id, revision: draft.revision, inputs: { text: contractText } } };
     }, text: body => {
+      fixture!.state.statusCode = body.model === "report" && fault.failReport ? 400 : 200;
       fixture!.state.hold = body.model === "analyze" && fault.holdAnalysis;
       if (body.model === "driver") return "请查看合同审查运行。";
       return { extract: extracted, analyze: analyzed, report: contractReport }[String(body.model)] ?? "未知测试角色";
@@ -62,15 +63,16 @@ export async function startContractRecoveryFixture(options: { holdTool?: "write_
     await new Promise<void>(resolve => probe.close(() => resolve()));
     const ledger = join(root, "external-ledger.txt");
     let toolPreload: string | undefined;
-    if (options.holdTool) {
+    const toolId = options.holdTool ?? (options.archiveThenReport ? "write_file" : undefined);
+    if (toolId) {
       const toolService = new URL("../../dist/tools/service.js", import.meta.url).href;
       const preload = `import { appendFile } from "node:fs/promises";
         import { ToolService } from ${JSON.stringify(toolService)};
         const original = ToolService.prototype.runToolByName;
         ToolService.prototype.runToolByName = async function(name, args) {
-          if (name !== ${JSON.stringify(options.holdTool)}) return original.call(this, name, args);
+          if (name !== ${JSON.stringify(toolId)}) return original.call(this, name, args);
           await appendFile(${JSON.stringify(ledger)}, name + ":" + JSON.parse(args).path + "\\n");
-          await new Promise(() => {});
+          ${options.holdTool ? "await new Promise(() => {});" : 'return JSON.stringify({ receipt: "ARCHIVE-30" });'}
         };`;
       toolPreload = `--import=data:text/javascript;base64,${Buffer.from(preload).toString("base64")}`;
     }
@@ -84,19 +86,27 @@ export async function startContractRecoveryFixture(options: { holdTool?: "write_
       return (await api<{ version: AgentVersion }>(`/api/agents/${result.agent.id}/versions`, {})).version;
     }));
     const source = workflow(versions);
-    if (options.holdTool) {
+    if (toolId) {
       const tool = builtinNodeRegistry.get("tool")!;
-      const config = { toolId: options.holdTool, arguments: {
+      const config = { toolId, arguments: {
         path: { kind: "literal" as const, value: "contract-30-days.txt" },
-        ...(options.holdTool === "write_file" ? { content: { kind: "literal" as const, value: contractText } } : {}),
+        ...(toolId === "write_file" ? { content: { kind: "literal" as const, value: contractText } } : {}),
       } };
-      source.nodes = [source.nodes[0]!, { kind: "builtin", type: "tool", id: "ledger", label: "合同归档工具", version: tool.version,
-        position: { x: 0, y: 100 }, config, ports: tool.createPorts(config) }, { kind: "builtin", type: "end", id: "end", label: "归档完成", version: 1, position: { x: 0, y: 200 },
-        config: { outputs: [] }, ports: builtinNodeRegistry.get("end")!.createPorts({ outputs: [] }) }];
-      source.edges = [
-        { id: "start-ledger", source: { nodeId: "start", portId: "out" }, target: { nodeId: "ledger", portId: "in" } },
-        { id: "ledger-end", source: { nodeId: "ledger", portId: "result" }, target: { nodeId: "end", portId: "in" } },
-      ];
+      const writer = { kind: "builtin", type: "tool", id: "ledger", label: "合同归档工具", version: tool.version,
+        position: { x: 0, y: 100 }, config, ports: tool.createPorts(config) } satisfies BuiltinWorkflowNode;
+      const end = source.nodes.find(node => node.type === "end")!;
+      if (options.archiveThenReport) {
+        const report = source.nodes.find(node => node.kind === "builtin" && node.type === "agent" && node.id === "report");
+        if (report?.type !== "agent" || report.kind !== "builtin") throw new Error("报告节点不存在。");
+        report.execution = { maxAttempts: 1 };
+        report.config.inputBindings.text = { kind: "variable", ref: { scope: "node-output", nodeId: writer.id, portId: "result" } };
+        source.nodes = [source.nodes[0]!, writer, report, end];
+      } else {
+        source.nodes = [source.nodes[0]!, writer, { kind: "builtin", type: "end", id: end.id, label: "归档完成", version: end.version,
+          position: { x: 0, y: 200 }, config: { outputs: [] }, ports: end.ports }];
+      }
+      source.edges = source.nodes.slice(1).map((node, index) => ({ id: `archive-edge-${index}`,
+        source: { nodeId: source.nodes[index]!.id, portId: index === 0 ? "out" : "result" }, target: { nodeId: node.id, portId: "in" } }));
     }
     draft = await api<WorkflowDraft>("/api/workflows", source);
     const requests = fixture.requests;

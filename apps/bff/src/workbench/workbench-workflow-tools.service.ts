@@ -1,4 +1,4 @@
-import { createContentHash, stableSerialize, WORKFLOW_TOOL_RECONCILIATION_REQUIRED } from "@orbit/workflow-core";
+import { createContentHash, stableSerialize, WORKFLOW_TOOL_RECONCILIATION_REQUIRED, workflowRunReplayBlock } from "@orbit/workflow-core";
 import { Inject, Injectable } from "@nestjs/common";
 import { parseBuilderWorkflowDesign, previewBuilderWorkflowDesign, type AgentBuilderSession, type WorkbenchResource, type WorkbenchTask, type WorkbenchToolCall } from "@orbit/runtime-contracts";
 import { AgentBuilderService, AgentBuilderError } from "../agent-builder/agent-builder.service.js";
@@ -82,9 +82,9 @@ export class WorkbenchWorkflowTools {
           throw new WorkbenchError("WORKBENCH_FORBIDDEN", "原运行不属于当前主会话。", 403);
         }
         const source = await this.runs.get(sourceRunId, signal);
-        if (source.error?.code === WORKFLOW_TOOL_RECONCILIATION_REQUIRED) {
-          throw new WorkbenchError("WORKBENCH_RECONCILIATION_REQUIRED", source.error.message, 409);
-        }
+        const blocked = workflowRunReplayBlock(source);
+        if (blocked) throw new WorkbenchError(source.error?.code === WORKFLOW_TOOL_RECONCILIATION_REQUIRED
+          ? "WORKBENCH_RECONCILIATION_REQUIRED" : "WORKBENCH_CONFLICT", blocked, 409);
         if (source.mode !== "draft" || draft && source.workflowId !== draft.id) {
           throw new WorkbenchError("WORKBENCH_WORKFLOW_INPUT_INVALID", "原运行须为同一 Workflow 的完整草稿试跑。");
         }

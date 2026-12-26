@@ -108,3 +108,33 @@ it.skipIf(!executable && process.env.ORBIT_WORKFLOW_RECOVERY_BROWSER !== "1")("C
     expect(await readFile(qa.ledger, "utf8")).toBe(ledgerEntry.repeat(2));
   } finally { await cleanupFixture(cleanups); }
 }, 60_000);
+
+
+it.skipIf(!executable && process.env.ORBIT_WORKFLOW_RECOVERY_BROWSER !== "1")("Chrome 从运行中心重试失败报告，保留主对话的原归档回执", async () => {
+  const qa = await startContractRecoveryFixture({ archiveThenReport: true });
+  const cleanups = [qa.close];
+  try {
+    const { origin, page } = await openWorkbench(qa.baseUrl, cleanups);
+    await page.goto(`${origin}/studio`);
+    await page.locator(".orbit-chat-prompt textarea").fill(`归档合同并生成报告。${contractText}`);
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await page.getByRole("button", { name: "查看结果", exact: true }).click();
+    const workbench = page.getByRole("dialog", { name: "运行详情", exact: true });
+    await workbench.getByRole("heading", { name: "「报告生成」执行失败" }).waitFor();
+    await workbench.getByRole("button", { name: "重试此步骤" }).waitFor();
+    expect(await workbench.getByRole("button", { name: "按原输入复跑" }).count()).toBe(0);
+    await workbench.getByRole("button", { name: "关闭结果" }).click();
+    await qa.restartAgent();
+    await page.getByRole("button", { name: "Workflow", exact: true }).click();
+    await page.getByRole("tab", { name: "运行中心" }).click();
+    await page.getByRole("button", { name: "按运行类型筛选" }).click();
+    await page.getByRole("option", { name: "草稿试跑", exact: true }).click();
+    await page.getByRole("button", { name: /合同审查.*草稿试跑/ }).click();
+    const detail = page.getByRole("dialog", { name: "Workflow 运行详情" });
+    await detail.getByText("等待重试", { exact: true }).waitFor();
+    qa.fault.failReport = false;
+    await detail.getByRole("button", { name: "重试此步骤" }).click();
+    await detail.getByText(contractReport, { exact: false }).waitFor();
+    expect(await readFile(qa.ledger, "utf8")).toBe("write_file:contract-30-days.txt\n");
+  } finally { await cleanupFixture(cleanups); }
+}, 60_000);

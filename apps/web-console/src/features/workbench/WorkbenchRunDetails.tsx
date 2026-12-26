@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { isTerminalWorkflowRunStatus, WORKFLOW_TOOL_RECONCILIATION_REQUIRED, type WorkflowDraft, type WorkflowRunSnapshot } from "@orbit/workflow-core";
+import { isTerminalWorkflowRunStatus, WORKFLOW_TOOL_RECONCILIATION_REQUIRED, workflowRunReplayBlock, type WorkflowDraft, type WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { cancelWorkflowRun, fetchWorkflowRunDefinition, recoverWorkflowRun, resumeWorkflowRun } from "../../api/index";
 import { Button } from "../../components/beui/components/motion/button/base";
 import { getErrorMessage } from "../../lib/errors/error-factory";
@@ -33,6 +33,7 @@ export function WorkbenchRunDetails({ runId, active, onReplay, replayDisabled }:
   const waiting = run?.status === "waiting" ? run.waiting?.waiting : undefined;
   const recovery = run?.status === "waiting" ? run.waiting?.recovery : undefined;
   const needsReconciliation = run?.error?.code === WORKFLOW_TOOL_RECONCILIATION_REQUIRED;
+  const replayBlock = run && workflowRunReplayBlock(run);
   const canCancel = active && run && !isTerminalWorkflowRunStatus(run.status);
 
   async function control(kind: "approval" | "cancel" | "recovery", submit: () => Promise<WorkflowRunSnapshot>) {
@@ -58,14 +59,14 @@ export function WorkbenchRunDetails({ runId, active, onReplay, replayDisabled }:
 
   const pending = run && (run.status === "queued" || run.status === "running");
   const duration = run?.startedAt !== undefined && run.finishedAt !== undefined ? formatRunDuration(Math.max(0, run.finishedAt - run.startedAt)) : undefined;
-  const detail = error && !run ? "读取失败" : needsReconciliation ? "结果待核对" : recovery ? "运行中断" : run?.status === "waiting" && !waiting ? "运行已暂停" : run ? statuses[run.status] : "读取中";
+  const detail = error && !run ? "读取失败" : needsReconciliation ? "结果待核对" : recovery?.kind === "failed-step" ? "等待重试" : recovery ? "运行中断" : run?.status === "waiting" && !waiting ? "运行已暂停" : run ? statuses[run.status] : "读取中";
   return <div className="orbit-drawer-body workbench-run-details grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-5" data-drawer-no-drag>
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p role="status" className="font-medium">{detail}{run && definition ? <span className="ml-2 text-xs font-normal text-muted-foreground">{run.mode === "production" ? "版本" : "修订"} {definition.revision}</span> : null}</p>
         {canCancel ? <Button variant="outline" size="sm" disabled={Boolean(error || request)}
           onClick={() => void control("cancel", () => cancelWorkflowRun(runId))}>{request === "cancel" ? "正在取消…" : "取消本次运行"}</Button> : null}
-        {active && onReplay && !needsReconciliation && run?.mode === "draft" && isTerminalWorkflowRunStatus(run.status) ? <Button variant="outline" size="sm"
+        {active && onReplay && !replayBlock && run?.mode === "draft" && isTerminalWorkflowRunStatus(run.status) ? <Button variant="outline" size="sm"
           disabled={Boolean(error || request || replayDisabled)} onClick={onReplay}>按原输入复跑</Button> : null}
       </div>
       <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -76,6 +77,7 @@ export function WorkbenchRunDetails({ runId, active, onReplay, replayDisabled }:
     {error ? <ErrorNotice message={error} onRetry={refresh} /> : null}
     {controlError ? <ErrorNotice message={controlError} /> : null}
     {run?.error && run.error.code !== "RUNTIME_CANCELLED" ? <p role="status" className="rounded-lg border border-destructive/25 p-3 text-sm text-destructive [overflow-wrap:anywhere]">{run.error.message}（{run.error.code}）</p> : null}
+    {replayBlock && !recovery && !needsReconciliation ? <p role="status">{replayBlock}</p> : null}
     {run ? <>
       {active && recovery ? <WorkflowRunRecoveryCard run={run} definition={definition} disabled={Boolean(error || request)}
         pending={request === "recovery"} onRecover={() => void control("recovery", () => recoverWorkflowRun(runId, recovery.id))} /> : null}

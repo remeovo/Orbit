@@ -78,7 +78,15 @@ export type WorkflowAgentVersionIdentity = {
 };
 
 /** 用户确认恢复当前检查点时使用的单次令牌。 */
-export type WorkflowRunRecovery = { id: string };
+export type WorkflowRunRecovery = { id: string; kind?: "failed-step" };
+
+/** 当前运行的写入或检查点状态禁止从头复跑时，返回给用户的原因。 */
+export function workflowRunReplayBlock(run: WorkflowRunSnapshot): string | undefined {
+  if (run.waiting?.recovery) return "请从原运行的检查点继续。";
+  if (run.error?.code === WORKFLOW_TOOL_RECONCILIATION_REQUIRED) return run.error.message;
+  if (run.error?.details?.unconfirmedToolWrite === true) return "工具写入结果待核对。请检查外部记录。";
+  if (run.error?.details?.confirmedToolWrite === true) return "原运行已有成功的工具写入，按原输入复跑已停用。";
+}
 
 /** 当前等待原因及审批或故障恢复信息。 */
 export type WorkflowRunWaitingSnapshot = {
