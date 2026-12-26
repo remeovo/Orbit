@@ -1,3 +1,4 @@
+import type { McpBoundCall } from "./mcp/mcp-protocol.js";
 import {
   RuntimePortError,
   type ExecuteToolCommand,
@@ -14,7 +15,7 @@ import type { ToolRegistration } from "./protocol.js";
 
 export type ToolExecutionServiceLike = {
   listToolRegistrations(): Promise<ToolRegistration[]>;
-  runToolByName(name: string, argumentsJson: string): Promise<string>;
+  runToolByName(name: string, argumentsJson: string, ...mcpBinding: [binding?: McpBoundCall]): Promise<string>;
 };
 
 const MEMORY_TOOL_IDS = new Set([
@@ -96,19 +97,20 @@ export class ToolServiceExecutionPort implements ToolExecutionPort {
       .map(descriptor);
   }
 
-  async execute(command: ExecuteToolCommand): Promise<ToolExecutionResult> {
+  async execute(command: ExecuteToolCommand, fingerprint?: string): Promise<ToolExecutionResult> {
     if (command.abortSignal?.aborted) {
       throw new RuntimePortError("RUNTIME_CANCELLED", `Tool ${command.toolId} 已取消。`);
     }
     const startedAt = Date.now();
     const rawArguments = command.requestContext.argumentsJson;
     const argumentsJson =
-      typeof rawArguments === "string" ? rawArguments : JSON.stringify(command.input ?? {});
+      fingerprint === undefined && typeof rawArguments === "string" ? rawArguments : JSON.stringify(command.input ?? {});
     let abort: (() => void) | undefined;
     try {
       const execution = MEMORY_TOOL_IDS.has(command.toolId)
         ? this.executeMemoryTool(command)
-        : this.service.runToolByName(command.toolId, argumentsJson);
+        : fingerprint === undefined ? this.service.runToolByName(command.toolId, argumentsJson)
+          : this.service.runToolByName(command.toolId, argumentsJson, { fingerprint, signal: command.abortSignal });
       const output = command.abortSignal
         ? await Promise.race([
             execution,

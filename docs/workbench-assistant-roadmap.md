@@ -580,6 +580,28 @@ pnpm --filter agent-bff exec vitest run --no-cache test/live/workbench-long-revi
 
 用「出货通知翻译 + 数字审校」从主对话运行。翻译完成、审校失败后重启 Runtime，Chrome 从运行中心点击「重试失败分支」。原译文逐字段一致，运行 ID 与 Mastra ID 保持一致，译者只调用一次，审校的失败、成功尝试均可查询。补测覆盖连续失败、令牌重复及快照缺失。DeepSeek Flash 仅验证恢复后的审校，共调用一次（68 个输入 token、15 个输出 token），正确核对原文数量 120 件。
 
+#### 外部归档核对
+
+本地持久化 Runtime 可通过一个受信 MCP 服务核对外部归档。设置 `ORBIT_WORKFLOW_ARCHIVE_MCP_SERVER` 为 Agent 工作目录 `.codex/mcp.json` 中的服务名。该服务需要在隐私配置允许的范围内注册 `archive_contract` 和 `lookup_contract`，两个工具调用都遵循 `.security/policy.json` 中的现有权限规则。首版流程为 Start → 归档 Tool → 无工具和 Skill 的固定版本报告 Agent → End。Tool 的 `content` 取字面值、Workflow 输入或 Start 节点输出，归档结果的 `result.receipt` 可传给报告 Agent。
+
+- `archive_contract` 接收 `{ content, operationId, inputHash }`。Runtime 先持久化 UUID 和 `{ content }` 的稳定 JSON 的 SHA-256 摘要，再派发写入。外部服务应按 `operationId` 唯一写入，在同一事务保存摘要和回执，拒绝同一 ID 对应不同内容。
+- `lookup_contract` 只接受 `{ operationId }`，只读查询原记录。两种调用确认成功时都返回 `{ state: "committed", operationId, inputHash, receipt }`，其中 `receipt` 为非空且不超过 256 字符的回执编号。查无记录时返回 `{ state: "not_found", operationId }`。
+- 主对话右栏和运行中心均可点击「核对外部记录」。查无记录、回执不匹配或查询失败时继续等待，用户可再次核对。确认回执后，Runtime 在保存回执后用原运行继续，已派发的归档不会再次发送。其他有副作用的工具仍按原有方式提示核对。
+
+用合同归档对话、真实 BFF 与 Runtime、独立 MCP 进程和 SQLite 账本验收。测试覆盖正常回执、写入后回执丢失、查询查无或不符、查询故障、旧令牌与并发重复请求，以及回执落库后、归档节点恢复前再次退出。Chrome 验证从主对话核对失败后，重启并在运行中心查回原回执。整个恢复过程只生成一次报告，外部账本始终只有一条记录。所有模型请求使用本地协议夹具。
+
+#### 模型故障下的运行控制
+
+本地持久化的固定 Agent 串行流程满足无工具、无 Skill 且失败时停止的条件时，模型供应商返回 HTTP 429 或 5xx，原运行等待用户重试。Runtime 保留失败步骤、已完成的前置结果、原模型引用与原生检查点。识别到这类供应商故障后，模型与工作流层均停止自动重试。可解析的 `Retry-After` 转为持久化时间点，重启后仍由服务端在到期前拒绝重试。重复提交同一恢复令牌只接受一次执行。HTTP 401、402、403 会明确失败，提示检查模型连接或账户额度。等待期间可取消运行。
+
+合同审查对话验收覆盖连续 429 和 503、等待期间重启、重复提交、402 和取消。风险审查保留两次失败与一次成功的尝试，条款提取和报告各执行一次。Chrome 验证主对话右栏在等待期间禁用重试，到期后继续交付同一运行。供应商响应由本地协议服务注入，DeepSeek 用量为 0。
+
+#### 从原运行定位 Langfuse Trace
+
+启用[本地运行观测](../README.md#本地运行观测)后，Orbit 在调用 Mastra 前持久化本次执行的 Trace ID。初次执行、故障恢复和审批后执行各自保留引用，Langfuse 根观测仍关联同一个 Orbit 运行 ID。恢复 Trace 另有 `orbitRecoveryId`。重复提交已接受的恢复令牌仍返回已有记录。运行详情保留初次执行及近期执行引用，合计最多 32 条。主对话右栏和运行中心复用「执行 Trace」。若配置了 `LANGFUSE_PROJECT_ID`，可从详情直接打开本机 Langfuse。批量上报可能延迟，进程退出前尚未上报的观测也可能缺失。
+
+从 Chrome 主对话发起合同审查，风险审查收到 HTTP 503 后保留原运行。Langfuse v4 观测 API 查到初次 Trace 的条款提取、失败审查和错误状态。重启 Runtime 后从同一运行重试，第二条 Trace 只记录风险审查与报告。两条都核对了运行 ID、模型观测和用量，回传未包含合同原文或报告正文。模型请求使用本地协议服务。
+
 ## 4. 关键数据与接口
 
 W1 已实现会话、回合、任务、资源引用与有序事件的基础契约，W2 已接入操作记录与主助手预算；后续摘要、子任务和实时展示在 W3–W4 接入，不新增一套近似 Agent/Workflow 运行协议。

@@ -1,3 +1,4 @@
+import type { McpBoundCall } from "./mcp/mcp-protocol.js";
 import type { ChatCompletionTool } from "openai/resources/chat/completions";
 import { DEFAULT_TOOL_CATALOG, type ToolCatalogLike } from "./catalog.js";
 import { DEFAULT_TOOL_EXECUTOR, type ToolExecutorLike } from "./executor.js";
@@ -9,7 +10,7 @@ export type ToolServiceLike = {
   listToolMetadata(): Promise<Array<Record<string, string>>>;
   getToolRegistration?(name: string): Promise<ToolRegistration | null>;
   previewToolCall(name: string, argumentsJson: string): string;
-  runToolByName(name: string, argumentsJson: string): Promise<string>;
+  runToolByName(name: string, argumentsJson: string, ...mcpBinding: [binding?: McpBoundCall]): Promise<string>;
 };
 
 export class ToolService implements ToolServiceLike {
@@ -40,8 +41,8 @@ export class ToolService implements ToolServiceLike {
     return this.executor.previewToolCall(name, argumentsJson);
   }
 
-  async runToolByName(name: string, argumentsJson: string): Promise<string> {
-    return this.executor.runToolByName(name, argumentsJson);
+  async runToolByName(name: string, argumentsJson: string, ...mcpBinding: [binding?: McpBoundCall]): Promise<string> {
+    return this.executor.runToolByName(name, argumentsJson, ...mcpBinding);
   }
 }
 

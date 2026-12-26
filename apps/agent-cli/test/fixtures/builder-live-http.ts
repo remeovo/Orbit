@@ -6,7 +6,7 @@ import { createBffHttpServer } from "../../../bff/dist/server.js";
 import { readAgentBuilderEvents, type AgentBuilderSession } from "@orbit/runtime-contracts";
 
 /** 启动隔离的生产 Agent HTTP 进程与真实 BFF；只读挂载已有模型连接，其余数据独立。 */
-export async function createBuilderLiveHttp(connectionRoot: string, port = 0, agentEnvironment: NodeJS.ProcessEnv = {}) {
+export async function createBuilderLiveHttp(connectionRoot: string, port = 0, agentEnvironment: NodeJS.ProcessEnv = {}, prepareAgent?: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), "orbit-builder-live-http-"));
   const agentRoot = join(root, "agent"), bffRoot = join(root, "bff");
   await mkdir(join(agentRoot, ".runtime"), { recursive: true }); await mkdir(bffRoot);
@@ -36,6 +36,7 @@ export async function createBuilderLiveHttp(connectionRoot: string, port = 0, ag
   };
   let server: Awaited<ReturnType<typeof createBffHttpServer>> | undefined;
   try {
+    await prepareAgent?.(agentRoot);
     const agentPort = await startAgent(0);
     const agentUrl = `http://127.0.0.1:${agentPort}`;
     server = await createBffHttpServer({ agentBaseUrl: agentUrl, agentServiceToken: token, filePath: join(bffRoot, "state.json"), workflowDataRoot: join(bffRoot, "workflows"), skillDataRoot: join(bffRoot, "skills"), skillsRoot: join(bffRoot, "builtin"), registryServiceUrl: "", remoteRegistryUrl: join(bffRoot, "registry.json") });

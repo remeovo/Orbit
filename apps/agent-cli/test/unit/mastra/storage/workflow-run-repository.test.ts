@@ -169,6 +169,28 @@ describe("mastra/storage/workflow-run-repository", () => {
     await expect(repository.recordToolDispatch(runId, "writer", "write_file")).rejects.toMatchObject({ code: "RUNTIME_TERMINAL_CONFLICT" });
   });
 
+  it("并发只预留一个归档操作，回执确认后冲突输入和回执均不能覆盖原记录", async () => {
+    root = await mkdtemp(path.join(tmpdir(), "orbit-workflow-archive-receipt-"));
+    const repository = new MastraWorkflowRunRepository({ root, persistenceEnabled: true });
+    const running = await repository.create(storedRun());
+    const runId = running.snapshot.id;
+    const input = { nodeId: "archive", toolId: "mcp__archive__archive_contract", binding: "server", inputHash: "original-input" };
+    const [first, duplicate] = await Promise.all([
+      repository.beginArchiveWrite(runId, input), repository.beginArchiveWrite(runId, input),
+    ]);
+    expect(first).toMatchObject({ created: true });
+    expect(duplicate).toEqual({ created: false, write: first.write });
+    await repository.confirmArchiveWrite(runId, first.write.operationId, "receipt-1");
+    await repository.update(running);
+    const reopened = new MastraWorkflowRunRepository({ root, persistenceEnabled: true });
+    await expect(reopened.beginArchiveWrite(runId, { ...input, inputHash: "different-input" }))
+      .rejects.toMatchObject({ code: "RUNTIME_TERMINAL_CONFLICT" });
+    await expect(reopened.confirmArchiveWrite(runId, first.write.operationId, "different-receipt"))
+      .rejects.toMatchObject({ code: "RUNTIME_TERMINAL_CONFLICT" });
+    await expect(reopened.beginArchiveWrite(runId, input)).resolves.toEqual({ created: false, write: { ...first.write, receipt: "receipt-1" } });
+    await expect(reopened.get(runId)).resolves.toMatchObject({ pendingToolWrites: {}, confirmedToolWrites: [input.nodeId] });
+  });
+
   it("持久化恢复元数据并保持 Workflow 终态不可逆", async () => {
     root = await mkdtemp(path.join(tmpdir(), "orbit-mastra-workflow-runs-"));
     const repository = new MastraWorkflowRunRepository({ root });

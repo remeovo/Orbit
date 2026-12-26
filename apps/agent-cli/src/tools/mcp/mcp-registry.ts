@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ChatCompletionTool } from "openai/resources/chat/completions";
 import { getExecutionContext, recordObservabilityEvent } from "../../observability/runtime.js";
 import { RUNTIME_CONFIG } from "../../config/runtime-config.js";
@@ -9,6 +10,7 @@ import {
   makeToolAlias,
   normalizeMcpCallOutput,
   type McpToolRegistration,
+  type McpBoundCall,
 } from "./mcp-protocol.js";
 import { toChatCompletionTool } from "../protocol.js";
 
@@ -34,9 +36,9 @@ export class McpRegistry {
   private readonly authFailures = new Map<string, string>();
   private registrationsCache: McpToolRegistration[] | null = null;
 
-  constructor(private readonly servers: McpServerConfig[]) {
+  constructor(private readonly servers: McpServerConfig[], archiveServer?: string) {
     for (const server of servers) {
-      this.clients.set(server.name, new McpServerClient(server));
+      this.clients.set(server.name, new McpServerClient(server, server.name === archiveServer));
     }
   }
 
@@ -195,11 +197,28 @@ export class McpRegistry {
     return { cleared };
   }
 
-  async run(alias: string, args: Record<string, unknown>): Promise<string | null> {
+  /** 只绑定管理员选定的受信服务器上的两个确切远端工具。 */
+  async archiveBinding(serverName: string, writeId: string, lookupId: string): Promise<string | undefined> {
+    const registrations = await this.listRegistrations();
+    const binding = (id: string, name: string) => registrations.some(tool => tool.name === id && tool.serverName === serverName && tool.remoteName === name);
+    if (binding(writeId, "archive_contract") && binding(lookupId, "lookup_contract")) return this.serverBinding(serverName);
+  }
+
+  private serverBinding(name: string): string | undefined {
+    const [server, duplicate] = this.servers.filter(server => server.name === name);
+    if (server?.trusted && !duplicate) return createHash("sha256").update(JSON.stringify([server.name, server.command, server.args, server.cwd,
+      Object.entries(server.env).sort(), server.allowedTools, server.disabledTools])).digest("hex");
+  }
+
+  async run(alias: string, args: Record<string, unknown>, binding?: McpBoundCall): Promise<string | null> {
     const registrations = await this.listRegistrations();
     const tool = registrations.find((item) => item.name === alias);
     if (!tool) {
       return null;
+    }
+    if (binding !== undefined && (binding.fingerprint !== this.serverBinding(tool.serverName)
+      || (tool.remoteName !== "archive_contract" && tool.remoteName !== "lookup_contract"))) {
+      return formatMcpFailure("MCP_TOOL_BINDING_CHANGED", "外部归档工具绑定已变化。");
     }
     const client = this.clients.get(tool.serverName);
     if (!client) {
@@ -220,7 +239,8 @@ export class McpRegistry {
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const release = await this.acquireServerSlot(tool.serverName, server?.maxConcurrentCalls ?? 4);
       try {
-        const result = await client.callTool(tool.remoteName, args);
+        if (binding?.signal?.aborted) return formatMcpFailure("RUNTIME_CANCELLED", "MCP 调用在派发前已取消。");
+        const result = await client.callTool(tool.remoteName, args, binding?.signal);
         const output = normalizeMcpCallOutput(tool.serverName, tool.remoteName, result);
         const context = getExecutionContext();
         await recordObservabilityEvent(
@@ -239,10 +259,10 @@ export class McpRegistry {
         const message = error instanceof Error ? error.message : String(error);
         const code = classifyMcpErrorCode(message);
         await client.close(code === "MCP_SESSION_EXPIRED" ? "session_expired" : "call_failed");
-        const retryable =
+        const retryable = binding === undefined && (
           code === "MCP_SESSION_EXPIRED"
             ? attempt < 2
-            : code !== "MCP_AUTH_REQUIRED" && attempt < normalMaxAttempts;
+            : code !== "MCP_AUTH_REQUIRED" && attempt < normalMaxAttempts);
         const context = getExecutionContext();
         await recordObservabilityEvent(
           "mcp_call",

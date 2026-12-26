@@ -1,8 +1,9 @@
 import { builtinNodeRegistry, type AgentVersion, type BuiltinWorkflowNode, type WorkflowDraft } from "@orbit/workflow-core";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createBuilderLiveHttp } from "./builder-live-http.js";
 import { startModelProvider } from "./model-provider.js";
 
@@ -65,20 +66,23 @@ function shipmentWorkflow(versions: AgentVersion[]): WorkflowDraft {
 }
 
 /** 运行真实本地产品服务，只以可中断的 HTTP 夹具替代模型供应商。 */
-export async function startContractRecoveryFixture(options: { holdTool?: "write_file" | "read_file"; archiveThenReport?: boolean; shipment?: boolean } = {}) {
+export async function startContractRecoveryFixture(options: { holdTool?: "write_file" | "read_file"; archiveThenReport?: boolean; shipment?: boolean; externalArchiveUrl?: string; crashAfterArchiveReceipt?: boolean; modelFailure?: boolean; agentEnvironment?: NodeJS.ProcessEnv } = {}) {
   const root = await mkdtemp(join(tmpdir(), "orbit-workflow-crash-recovery-"));
   let fixture: Awaited<ReturnType<typeof startModelProvider>> | undefined;
   let qa: Awaited<ReturnType<typeof createBuilderLiveHttp>> | undefined;
   try {
     let draft: WorkflowDraft;
-    const fault = { holdAnalysis: !options.shipment, failAudit: Boolean(options.shipment), failReport: Boolean(options.archiveThenReport) };
+    const fault = { holdAnalysis: !options.shipment && !options.modelFailure, failAudit: Boolean(options.shipment),
+      failReport: Boolean(options.archiveThenReport), analysisStatus: 200, analysisRetryAfter: undefined as string | undefined };
     fixture = await startModelProvider({ repeatTool: true, selectTool: body => {
       if (body.model !== "driver") return;
       const receipts = body.messages.filter((message: { role: string }) => message.role === "tool");
       if (receipts.length === 0) return { name: "get_workflow", input: { workflowId: draft.id } };
       if (receipts.length === 1) return { name: "run_workflow", input: { workflowId: draft.id, revision: draft.revision, inputs: { text: options.shipment ? shipmentText : contractText } } };
     }, text: body => {
-      fixture!.state.statusCode = ((body.model === "report" && fault.failReport) || (body.model === "analyze" && fault.failAudit)) ? 400 : 200;
+      fixture!.state.statusCode = (body.model === "report" && fault.failReport) || (body.model === "analyze" && fault.failAudit)
+        ? 400 : body.model === "analyze" ? fault.analysisStatus : 200;
+      fixture!.state.retryAfter = body.model === "analyze" ? fault.analysisRetryAfter : undefined;
       fixture!.state.hold = body.model === "analyze" && fault.holdAnalysis;
       if (body.model === "driver") return "请查看本次运行。";
       if (options.shipment) return body.model === "extract" ? shipmentTranslation : shipmentAudit;
@@ -94,8 +98,8 @@ export async function startContractRecoveryFixture(options: { holdTool?: "write_
     await new Promise<void>(resolve => probe.close(() => resolve()));
     const ledger = join(root, "external-ledger.txt");
     let toolPreload: string | undefined;
-    const toolId = options.holdTool ?? (options.archiveThenReport ? "write_file" : undefined);
-    if (toolId) {
+    const toolId = options.externalArchiveUrl ? "mcp__archive__archive_contract" : options.holdTool ?? (options.archiveThenReport ? "write_file" : undefined);
+    if (toolId && !options.externalArchiveUrl) {
       const toolService = new URL("../../dist/tools/service.js", import.meta.url).href;
       const preload = `import { appendFile } from "node:fs/promises";
         import { ToolService } from ${JSON.stringify(toolService)};
@@ -107,9 +111,33 @@ export async function startContractRecoveryFixture(options: { holdTool?: "write_
         };`;
       toolPreload = `--import=data:text/javascript;base64,${Buffer.from(preload).toString("base64")}`;
     }
+    if (options.crashAfterArchiveReceipt) {
+      const repository = new URL("../../dist/mastra/storage/workflow-run-repository.js", import.meta.url).href;
+      const preload = `import { MastraWorkflowRunRepository } from ${JSON.stringify(repository)};
+        const confirm = MastraWorkflowRunRepository.prototype.confirmArchiveWrite;
+        MastraWorkflowRunRepository.prototype.confirmArchiveWrite = async function(...args) {
+          await confirm.apply(this, args);
+          process.kill(process.pid, "SIGKILL");
+        };`;
+      toolPreload = `--import=data:text/javascript;base64,${Buffer.from(preload).toString("base64")}`;
+    }
     qa = await createBuilderLiveHttp(root, address.port, { MODEL_CONFIG_FILE: models, MODEL_ID: "driver", MODEL_CODING: "",
       ...(toolPreload ? { NODE_OPTIONS: [process.env.NODE_OPTIONS, toolPreload].filter(Boolean).join(" ") } : {}),
-      LANGFUSE_BASE_URL: "", LANGFUSE_PUBLIC_KEY: "", LANGFUSE_SECRET_KEY: "", ORBIT_WORKBENCH_BFF_URL: `http://127.0.0.1:${address.port}` });
+      ...(options.externalArchiveUrl ? { ORBIT_WORKFLOW_ARCHIVE_MCP_SERVER: "archive", AGENT_MCP_TOOL_RETRY_MAX_ATTEMPTS: "0",
+        AGENT_PRIVACY_EXTERNAL_CAPABILITIES_MODE: "allowlist", AGENT_PRIVACY_MCP_ALLOWLIST: "archive", AGENT_PERMISSION_MODE: "default" } : {}),
+      LANGFUSE_BASE_URL: "", LANGFUSE_PUBLIC_KEY: "", LANGFUSE_SECRET_KEY: "", ORBIT_WORKBENCH_BFF_URL: `http://127.0.0.1:${address.port}`, ...options.agentEnvironment },
+    options.externalArchiveUrl ? async agentRoot => {
+      await mkdir(join(agentRoot, ".codex"));
+      await mkdir(join(agentRoot, ".security"));
+      await writeFile(join(agentRoot, ".security", "policy.json"), JSON.stringify({ schemaVersion: 2,
+        rules: ["archive_contract", "lookup_contract"].map(tool => ({ id: `allow-test-${tool}`, tool: `mcp__archive__${tool}`,
+          action: "allow", risk: "medium", reason: "isolated contract archive test" })),
+      }));
+      await writeFile(join(agentRoot, ".codex", "mcp.json"), JSON.stringify({ servers: [{
+        name: "archive", command: process.execPath, args: [fileURLToPath(new URL("./contract-archive-mcp.mjs", import.meta.url)), options.externalArchiveUrl],
+        trusted: true, allowedTools: ["archive_contract", "lookup_contract"], requestTimeoutMs: 7_000,
+      }] }));
+    } : undefined);
     const { api } = qa;
     const versions = await Promise.all(roles.map(async (role, index) => {
       const result = await api<{ agent: { id: string } }>("/api/agents", { name: (options.shipment ? ["术语翻译", "数字审校", "报告生成"] : ["条款提取", "风险审查", "报告生成"])[index],
@@ -119,14 +147,14 @@ export async function startContractRecoveryFixture(options: { holdTool?: "write_
     const source = options.shipment ? shipmentWorkflow(versions) : workflow(versions);
     if (toolId) {
       const tool = builtinNodeRegistry.get("tool")!;
-      const config = { toolId, arguments: {
-        path: { kind: "literal" as const, value: "contract-30-days.txt" },
-        ...(toolId === "write_file" ? { content: { kind: "literal" as const, value: contractText } } : {}),
-      } };
+      const config = { toolId, arguments: options.externalArchiveUrl
+        ? { content: { kind: "variable" as const, ref: { scope: "workflow-input" as const, inputId: "text" } } }
+        : { path: { kind: "literal" as const, value: "contract-30-days.txt" },
+          ...(toolId === "write_file" ? { content: { kind: "variable" as const, ref: { scope: "workflow-input" as const, inputId: "text" } } } : {}) } };
       const writer = { kind: "builtin", type: "tool", id: "ledger", label: "合同归档工具", version: tool.version,
         position: { x: 0, y: 100 }, config, ports: tool.createPorts(config) } satisfies BuiltinWorkflowNode;
       const end = source.nodes.find(node => node.type === "end")!;
-      if (options.archiveThenReport) {
+      if (options.archiveThenReport || options.externalArchiveUrl) {
         const report = source.nodes.find(node => node.kind === "builtin" && node.type === "agent" && node.id === "report");
         if (report?.type !== "agent" || report.kind !== "builtin") throw new Error("报告节点不存在。");
         report.execution = { maxAttempts: 1 };

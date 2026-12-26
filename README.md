@@ -111,11 +111,13 @@ pnpm dev:web
 
 本机 Runtime 重启后，可以在主对话的运行详情或「Workflow → 运行中心」继续符合条件的原运行。首版支持固定 Agent 版本的串行流程，且绑定的 Agent 不调用工具或技能。恢复点必须是持久化快照中的活动 Agent 节点。已保存的步骤结果会保留，活动步骤没有保存结果时可能重新调用模型。检查点无法核对时会拒绝恢复。等待人工审批的运行仍从原审批入口继续。
 
-如果 Tool 节点的写入在 Runtime 退出前没有收到回执，运行详情会显示「结果待核对」。请先检查外部记录。该运行的原输入复跑入口会关闭。
+如果 Tool 节点的写入在 Runtime 退出前没有收到回执，运行详情会显示「结果待核对」。请先检查外部记录。该运行的原输入复跑入口会关闭。配置了受信归档 MCP 的本地合同流程还可在原运行点击「核对外部记录」。只有查回与原操作匹配的回执，才会继续生成报告。配置与接入约定见[外部归档核对](docs/workbench-assistant-roadmap.md#外部归档核对)。
 
 本机串行 Workflow 已确认工具写入、且后续无工具和技能的固定 Agent 节点失败时，若检查点完整，可以在运行详情点击「重试此步骤」。原运行会沿用已保存的写入回执和节点结果。
 
 本机顶层 collect 并行的每个分支只有一个固定版本 Agent 时，部分成功的运行可在详情中「重试失败分支」。已完成分支的结果会一起进入原运行的最终汇总。此路径要求 Agent 无工具和 Skill，且并行汇总后直接交付结果。
+
+对于本地无工具、无 Skill 的固定 Agent 串行流程，遇到模型供应商限流（429）或 5xx 可在同一运行点击「重试模型步骤」。已完成节点的结果会保留。供应商提供 `Retry-After` 时，到期后才能重试。
 
 ### Workflow 定时运行
 
@@ -147,9 +149,11 @@ Orbit Runtime 支持把 Mastra 的 Workflow、Agent、模型和工具观测发�
 LANGFUSE_BASE_URL=http://127.0.0.1:3300
 LANGFUSE_PUBLIC_KEY=your-project-public-key
 LANGFUSE_SECRET_KEY=your-project-secret-key
+# 可选。配置后，Workflow 运行详情可直接打开 Trace。
+LANGFUSE_PROJECT_ID=your-project-id
 ```
 
-在 Langfuse 项目中打开「Tracing」。通过根观测的 `orbitRunId` 元数据与 Orbit 的运行记录对应。导出包含调用层级、时长、状态和模型用量，业务输入输出和错误原文留在 Orbit。此配置适用于开启持久化且隐私观测模式为 `default` 的本地单用户 Runtime。生产与 SaaS Runtime 不启用本地 exporter。
+在主对话右栏或「Workflow → 运行中心」的运行详情展开「执行 Trace」，查看初次执行、故障恢复和审批后的 Trace。配置项目 ID 后可直接打开本机 Langfuse，项目 ID 可从 Langfuse 项目页面的 `/project/<id>` 路径取得。根观测的 `orbitRunId` 对应 Orbit 运行 ID。导出包含调用层级、时长、状态和模型用量，业务输入输出和错误原文留在 Orbit。此配置适用于开启持久化且隐私观测模式为 `default` 的本地单用户 Runtime。生产与 SaaS Runtime 不启用本地 exporter。
 
 ## 配置与数据
 

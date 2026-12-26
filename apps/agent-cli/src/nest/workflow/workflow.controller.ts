@@ -211,9 +211,10 @@ export class WorkflowController {
       const missing = error instanceof RuntimePortError && error.code === "RUNTIME_NOT_FOUND";
       const conflict = error instanceof RuntimePortError && error.code === "RUNTIME_TERMINAL_CONFLICT";
       const checkpointMissing = conflict && error.details.reason === "checkpoint";
+      const retryTooEarly = conflict && error.details.reason === "model-retry-cooldown";
       writeJson(res, missing ? 404 : conflict ? 409 : 500, { ok: false, error: {
         code: missing ? "WORKFLOW_RUN_NOT_FOUND" : checkpointMissing ? "WORKFLOW_RUN_CHECKPOINT_UNAVAILABLE"
-          : conflict ? "WORKFLOW_RUN_RECOVERY_UNAVAILABLE" : "WORKFLOW_RUN_RECOVERY_FAILED",
+          : retryTooEarly ? "WORKFLOW_MODEL_RETRY_TOO_EARLY" : conflict ? "WORKFLOW_RUN_RECOVERY_UNAVAILABLE" : "WORKFLOW_RUN_RECOVERY_FAILED",
         message: error instanceof Error ? error.message : String(error),
       } });
     }

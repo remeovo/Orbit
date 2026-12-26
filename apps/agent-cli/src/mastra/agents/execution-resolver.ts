@@ -1,3 +1,4 @@
+import { WORKFLOW_MODEL_FAILURE_CONTROL } from "../models/provider-failure.js";
 import type { InputProcessorOrWorkflow } from "@mastra/core/processors";
 import { stableSerialize } from "@orbit/workflow-core";
 import { resolveVersionSkillInstructions } from "./skill-instructions.js";
@@ -59,7 +60,7 @@ export type MastraAgentExecutionOptions = {
   stopWhen?: () => boolean;
   images?: Array<{ data: Uint8Array; mediaType: string }>;
   inputProcessors?: InputProcessorOrWorkflow[];
-  modelSettings?: { maxOutputTokens: number; maxRetries?: number };
+  modelSettings?: { maxOutputTokens?: number; maxRetries?: number };
   runId: string;
   abortSignal: AbortSignal;
   requestContext: RequestContext;
@@ -276,6 +277,7 @@ export class OrbitMastraAgentExecutionResolver implements MastraAgentExecutionRe
     const executionOptions: MastraAgentResolution["executionOptions"] = {
       requestContext,
       activeTools,
+      ...(command.requestContext[WORKFLOW_MODEL_FAILURE_CONTROL] === true ? { modelSettings: { maxRetries: 0 } } : {}),
       ...(command.structuredOutput ? { structuredOutput: {
         // 产品 JSON Schema 已在配置边界校验；协议转换和校验交给 Mastra。
         schema: toStandardSchema<Record<string, unknown>>(command.structuredOutput.schema as PublicSchema<Record<string, unknown>>),

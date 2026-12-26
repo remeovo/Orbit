@@ -21,6 +21,16 @@ export type WorkflowInterruptDecisionReceipt = {
   expiresAt: number;
 };
 
+/** 外部归档请求的持久身份，成功回执保留到原运行结束。 */
+export type WorkflowArchiveWrite = {
+  operationId: string;
+  nodeId: string;
+  toolId: string;
+  binding: string;
+  inputHash: string;
+  receipt?: string;
+};
+
 /** 恢复 Mastra Workflow run 所需的非敏感编译与运行元数据。 */
 export type StoredMastraWorkflowRun = {
   snapshot: WorkflowRunSnapshot;
@@ -40,6 +50,7 @@ export type StoredMastraWorkflowRun = {
   pendingToolWrites?: Record<string, { nodeId: string; toolId: string }>;
   /** 本次运行已收到成功回执的 Tool 节点 ID。 */
   confirmedToolWrites?: string[];
+  archiveWrite?: WorkflowArchiveWrite;
   retentionExpiresAt?: number;
 };
 
@@ -114,6 +125,7 @@ export class MastraWorkflowRunRepository {
       const terminal = isTerminalWorkflowRunStatus(record.snapshot.status);
       const next = { ...record, pendingToolWrites: terminal ? undefined : current.pendingToolWrites,
         confirmedToolWrites: current.confirmedToolWrites,
+        archiveWrite: terminal ? undefined : current.archiveWrite,
         retentionExpiresAt: record.retentionExpiresAt ?? (terminal ? this.now() + this.terminalRetentionMs : undefined) };
       this.assertBudget(next);
       await this.repository.put(db, next);
@@ -145,6 +157,45 @@ export class MastraWorkflowRunRepository {
       if (!current || !pending || !call) return;
       delete pending[callId];
       current.confirmedToolWrites = [...new Set([...(current.confirmedToolWrites ?? []), call.nodeId])];
+      this.assertBudget(current);
+      await this.repository.put(db, current);
+    });
+  }
+
+  /** 原子预留唯一的外部写入。已存在的意图只能读回，不能再次派发。 */
+  async beginArchiveWrite(runId: string, write: Omit<WorkflowArchiveWrite, "operationId" | "receipt">) {
+    return this.repository.write(async db => {
+      const current = await this.repository.get(db, runId);
+      if (!current || current.snapshot.status !== "running" || current.tenant) {
+        throw new RuntimePortError("RUNTIME_TERMINAL_CONFLICT", "外部归档只能在执行中的本地原运行操作。");
+      }
+      const previous = current.archiveWrite;
+      if (previous) {
+        if (previous.nodeId !== write.nodeId || previous.toolId !== write.toolId || previous.binding !== write.binding || previous.inputHash !== write.inputHash) {
+          throw new RuntimePortError("RUNTIME_TERMINAL_CONFLICT", "外部归档的写入配置或输入已变化。");
+        }
+        return { write: previous, created: false };
+      }
+      const operation: WorkflowArchiveWrite = { ...write, operationId: randomUUID() };
+      current.archiveWrite = operation;
+      current.pendingToolWrites = { ...current.pendingToolWrites, [operation.operationId]: { nodeId: write.nodeId, toolId: write.toolId } };
+      this.assertBudget(current);
+      await this.repository.put(db, current);
+      return { write: operation, created: true };
+    });
+  }
+
+  /** 先于恢复原生检查点保存已核实的外部回执。 */
+  async confirmArchiveWrite(runId: string, operationId: string, receipt: string): Promise<void> {
+    await this.repository.write(async db => {
+      const current = await this.repository.get(db, runId);
+      const write = current?.archiveWrite;
+      if (!current || write?.operationId !== operationId || (write.receipt !== undefined && write.receipt !== receipt)) {
+        throw new RuntimePortError("RUNTIME_TERMINAL_CONFLICT", "外部归档的回执与原操作冲突。");
+      }
+      write.receipt = receipt;
+      if (current.pendingToolWrites) delete current.pendingToolWrites[operationId];
+      current.confirmedToolWrites = [...new Set([...(current.confirmedToolWrites ?? []), write.nodeId])];
       this.assertBudget(current);
       await this.repository.put(db, current);
     });

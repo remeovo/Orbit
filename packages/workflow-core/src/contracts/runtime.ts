@@ -80,10 +80,13 @@ export type WorkflowAgentVersionIdentity = {
 /** 用户确认恢复当前检查点时使用的单次令牌。 */
 export type WorkflowRunRecovery =
   | { id: string; kind?: "failed-step" }
+  | { id: string; kind: "tool-reconciliation" }
+  | { id: string; kind: "model-retry"; reason: "rate-limited" | "unavailable"; retryAt?: number }
   | { id: string; kind: "failed-branches"; branchIds: string[] };
 
 /** 当前运行的写入或检查点状态禁止从头复跑时，返回给用户的原因。 */
 export function workflowRunReplayBlock(run: WorkflowRunSnapshot): string | undefined {
+  if (run.waiting?.recovery?.kind === "tool-reconciliation") return "请从原运行核对外部写入。";
   if (run.waiting?.recovery) return "请从原运行的检查点继续。";
   if (run.error?.code === WORKFLOW_TOOL_RECONCILIATION_REQUIRED) return run.error.message;
   if (run.error?.details?.unconfirmedToolWrite === true) return "工具写入结果待核对。请检查外部记录。";
@@ -166,6 +169,15 @@ export function requiredWorkflowStageECapabilities(nodes: readonly WorkflowNode[
   return WORKFLOW_STAGE_E_CAPABILITY_KEYS.filter((capability) => required.has(capability));
 }
 
+/** 一次执行或恢复在观测系统中的引用。导出可延迟。 */
+export type WorkflowRunTrace = {
+  traceId: string;
+  kind: "start" | "recovery" | "approval";
+  startedAt: number;
+  recoveryId?: string;
+  url?: string;
+};
+
 /** 跨控制面共享的工作流运行快照。 */
 export type WorkflowRunSnapshot = {
   id: string;
@@ -194,6 +206,7 @@ export type WorkflowRunSnapshot = {
   runtimeVersion?: string;
   selectionReason?: string;
   verifiedCapabilities?: string[];
+  traces?: WorkflowRunTrace[];
 };
 
 /** Agent 与 Workflow 事件可共享的最小运行事件信封。 */

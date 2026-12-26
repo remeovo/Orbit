@@ -5,6 +5,7 @@ import { Button } from "../../components/beui/components/motion/button/base";
 import { getErrorMessage } from "../../lib/errors/error-factory";
 import { WorkflowRunInterruptCard, type WorkflowRunInterruptDecision } from "../workflow/runs/components/WorkflowRunInterruptCard";
 import { WorkflowRunRecoveryCard } from "../workflow/runs/components/WorkflowRunRecoveryCard";
+import { WorkflowRunTraceLinks } from "../workflow/runs/components/WorkflowRunTraceLinks";
 import { ErrorNotice } from "../../components/feedback/ErrorNotice";
 import { WorkbenchRunOutput } from "./WorkbenchRunOutput";
 import { formatRunDuration, WorkbenchRunTimeline } from "./WorkbenchRunTimeline";
@@ -32,7 +33,7 @@ export function WorkbenchRunDetails({ runId, active, onReplay, replayDisabled }:
   }, [active, runId]);
   const waiting = run?.status === "waiting" ? run.waiting?.waiting : undefined;
   const recovery = run?.status === "waiting" ? run.waiting?.recovery : undefined;
-  const needsReconciliation = run?.error?.code === WORKFLOW_TOOL_RECONCILIATION_REQUIRED;
+  const needsReconciliation = recovery?.kind === "tool-reconciliation" || run?.error?.code === WORKFLOW_TOOL_RECONCILIATION_REQUIRED;
   const replayBlock = run && workflowRunReplayBlock(run);
   const canCancel = active && run && !isTerminalWorkflowRunStatus(run.status);
 
@@ -59,7 +60,7 @@ export function WorkbenchRunDetails({ runId, active, onReplay, replayDisabled }:
 
   const pending = run && (run.status === "queued" || run.status === "running");
   const duration = run?.startedAt !== undefined && run.finishedAt !== undefined ? formatRunDuration(Math.max(0, run.finishedAt - run.startedAt)) : undefined;
-  const detail = error && !run ? "读取失败" : needsReconciliation ? "结果待核对" : recovery?.kind ? "等待重试" : recovery ? "运行中断" : run?.status === "waiting" && !waiting ? "运行已暂停" : run ? statuses[run.status] : "读取中";
+  const detail = error && !run ? "读取失败" : needsReconciliation ? "结果待核对" : recovery?.kind === "model-retry" ? "等待重试模型" : recovery?.kind ? "等待重试" : recovery ? "运行中断" : run?.status === "waiting" && !waiting ? "运行已暂停" : run ? statuses[run.status] : "读取中";
   return <div className="orbit-drawer-body workbench-run-details grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-5" data-drawer-no-drag>
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -88,6 +89,7 @@ export function WorkbenchRunDetails({ runId, active, onReplay, replayDisabled }:
         {definitionFailed ? <p className="mt-2 text-xs text-muted-foreground">暂时无法读取运行时保存的节点名称。</p> : null}
         {run.status === "waiting" && !waiting && !recovery ? <p className="mt-2 text-xs text-muted-foreground">{run.waiting?.reason}</p> : null}
       </div>
+      <WorkflowRunTraceLinks traces={run.traces} />
       {run.output !== undefined ? <WorkbenchRunOutput output={run.output} /> : <section className="rounded-xl border border-border bg-card p-4">
         <h3 className="mb-2 text-sm font-semibold">输出结果</h3>
         <p role="status" className="text-sm text-muted-foreground">{pending ? "正在执行，结果将在这里更新。" : "尚无输出结果。"}</p>

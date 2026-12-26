@@ -1,3 +1,4 @@
+import { isControlledWorkflowModelFailure, WORKFLOW_MODEL_FAILURE_CONTROL } from "../models/provider-failure.js";
 import type {
   WorkflowExecutionEventIdentity,
   WorkflowIR,
@@ -387,6 +388,8 @@ async function executeNode(
       if (isWorkflowOutputLimitError(executionError)) throw executionError;
       // 组织模型每次物理尝试都已准入和记账；授权/网络/额度失败不能被重试或 default 输出掩盖。
       if (executionError instanceof Error && "code" in executionError && typeof executionError.code === "string" && executionError.code.startsWith("MODEL_")) throw executionError;
+      if (frame.requestContext[WORKFLOW_MODEL_FAILURE_CONTROL] === true && executionError instanceof Error && "code" in executionError
+        && typeof executionError.code === "string" && isControlledWorkflowModelFailure(executionError.code)) throw executionError;
       lastError = executionError;
       if (attempt < lastAttempt) await delay(node.execution.retryBackoffMs, signal);
     }

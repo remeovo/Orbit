@@ -23,6 +23,7 @@ import { MastraWorkflowAgentExecutor } from "../mastra/workflows/agent-executor.
 import { MastraWorkflowAgentNodeExecutor } from "../mastra/workflows/agent-node-executor.js";
 import { OrbitMastraWorkflowAgentResolver } from "../mastra/workflows/agent-step-resolver.js";
 import { MastraWorkflowToolExecutor } from "../mastra/workflows/tool-executor.js";
+import { WorkflowArchive } from "../mastra/workflows/workflow-archive.js";
 import { AgentService } from "../service-api/index.js";
 import { resolveBoundSkills, toPromptSkillBlocks } from "../skills/loader.js";
 import { ToolServiceExecutionPort } from "../tools/tool-execution-port.js";
@@ -72,7 +73,10 @@ export async function createMastraAgentService(
   }
   const productTools = new ToolServiceExecutionPort(deps.toolService, memory);
   const runs = new MastraWorkflowRunRepository();
-  const tools = new MastraToolExecutionAdapter(productTools, { workflowWrites: options.recoverLocalWorkflows ? runs : undefined });
+  const archiveServer = process.env.ORBIT_WORKFLOW_ARCHIVE_MCP_SERVER?.trim();
+  const workflowArchive = options.recoverLocalWorkflows || archiveServer
+    ? new WorkflowArchive(productTools, runs, options.recoverLocalWorkflows === true, archiveServer) : undefined;
+  const tools = new MastraToolExecutionAdapter(productTools, { workflowArchive, workflowWrites: options.recoverLocalWorkflows ? runs : undefined });
   const agentRegistry = new MastraAgentDefinitionRegistry({ mastra: shared.mastra, maxIdleAgents: 32 });
   const agentResolver = new OrbitMastraAgentExecutionResolver({
     registry: agentRegistry,
@@ -110,6 +114,8 @@ export async function createMastraAgentService(
     .register(new MastraWorkflowToolExecutor(tools));
   const workflow = new MastraWorkflowRuntimeAdapter({
     runs,
+    langfuse: shared.langfuse,
+    workflowArchive,
     tenantModelsEnabled: !!organizationModels,
     localRecovery: options.recoverLocalWorkflows,
     compiler: new MastraWorkflowCompilerAdapter({

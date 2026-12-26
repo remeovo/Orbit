@@ -3,6 +3,7 @@ import { createTool, noopObserve, type Tool } from "@mastra/core/tools";
 import type { ToolsInput } from "@mastra/core/agent";
 import type { PublicSchema } from "@mastra/core/schema";
 import { RequestContext } from "@mastra/core/request-context";
+import type { WorkflowArchive } from "../workflows/workflow-archive.js";
 import type { MastraWorkflowRunRepository } from "../storage/workflow-run-repository.js";
 
 export const ORBIT_OWNER_ID_KEY = "orbitOwnerId";
@@ -23,6 +24,7 @@ type ToolAfterHookContext = ToolHookContext & {
 };
 
 type AdapterHooks = {
+  workflowArchive?: WorkflowArchive;
   workflowWrites?: Pick<MastraWorkflowRunRepository, "recordToolDispatch" | "confirmToolDispatch">;
   beforeExecute?: (context: ToolHookContext) => void | Promise<void>;
   afterExecute?: (context: ToolAfterHookContext) => void | Promise<void>;
@@ -106,6 +108,11 @@ export class MastraToolExecutionAdapter implements ToolExecutionPort {
     requestContext?: Record<string, unknown>;
     abortSignal?: AbortSignal;
   }): Promise<unknown> {
+    const archive = await this.hooks.workflowArchive?.execute({ toolId: input.toolId, input: input.toolInput,
+      ownerId: input.ownerId, requestContext: input.requestContext ?? {}, abortSignal: input.abortSignal,
+      executor: { kind: "workflow", runId: input.runId, nodeId: input.nodeId },
+    }, input.runId, input.nodeId);
+    if (archive) return archive;
     const tools = await this.resolve({
       ownerId: input.ownerId,
       workflowId: input.workflowId,

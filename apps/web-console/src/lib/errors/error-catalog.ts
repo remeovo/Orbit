@@ -301,6 +301,7 @@ export const domainErrors: Record<
     message: "Agent 修订号无效，请刷新配置后重试。",
   },
   WORKFLOW_RUN_RETRY_FILES_REQUIRED: { kind: "validation", message: "这次运行使用了工作区文件。请回到工作区重新选择输入文件后运行。" },
+  WORKFLOW_MODEL_RETRY_TOO_EARLY: { kind: "conflict", message: "模型供应商要求等待后再试。" },
   WORKFLOW_TOOL_RECONCILIATION_REQUIRED: { kind: "conflict", message: "工具写入结果待核对，请检查外部记录。" },
   WORKFLOW_RUN_RETRY_UNAVAILABLE: { kind: "conflict", message: "只有失败的发布版本运行可以使用原输入重跑。" },
   WORKFLOW_RUN_CHECKPOINT_UNAVAILABLE: { kind: "conflict", message: "原运行的检查点缺失或与保存的流程不一致，无法继续。" },

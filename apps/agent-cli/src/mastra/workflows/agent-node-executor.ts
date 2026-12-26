@@ -1,3 +1,4 @@
+import { isControlledWorkflowModelFailure, WORKFLOW_MODEL_FAILURE_CONTROL } from "../models/provider-failure.js";
 import { createHash } from "node:crypto";
 import {
   DEFAULT_AGENT_CONFIGURATION,
@@ -32,7 +33,7 @@ function workflowAgentError(code: string, message: string, details?: Record<stri
 }
 
 function safeRequestContext(value: Record<string, unknown> | undefined): Record<string, unknown> {
-  const allowed = ["ownerId", "tenantId", "projectId", "traceId", "correlationId"];
+  const allowed = ["ownerId", "tenantId", "projectId", "traceId", "correlationId", WORKFLOW_MODEL_FAILURE_CONTROL];
   return Object.fromEntries(allowed.flatMap((key) => value?.[key] === undefined ? [] : [[key, value[key]]]));
 }
 
@@ -222,6 +223,11 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
       );
     }
     if (!final || final.status !== "succeeded") {
+      if (final?.error && isControlledWorkflowModelFailure(final.error.code)) {
+        throw workflowAgentError(final.error.code, final.error.message, {
+          ...final.error.details, parentNodeId: node.id, childRunId, agentVersionId: version.id,
+        });
+      }
       throw workflowAgentError(
         final?.status === "cancelled" ? "WORKFLOW_AGENT_CANCELLED" : "WORKFLOW_AGENT_FAILED",
         final?.error?.message ?? `Agent child run ${childRunId} 未成功完成。`,
