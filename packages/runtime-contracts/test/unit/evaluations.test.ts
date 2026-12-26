@@ -48,3 +48,26 @@ it("requires every single-version acceptance case to pass", () => {
   }
   expect(evaluationGate({ ...report, completed: 0, results: [{ ...result, status: "queued" }] })).toBe("pending");
 });
+
+it("compares repeated samples by case pass rate, independent of sample order", () => {
+  const target = parseEvaluationInput(input).target;
+  const results: EvaluationResult[] = [
+    { caseIndex: 0, sampleIndex: 0, arm: "baseline", runId: "a1", status: "passed" },
+    { caseIndex: 0, sampleIndex: 0, arm: "candidate", runId: "b1", status: "failed" },
+    { caseIndex: 0, sampleIndex: 1, arm: "baseline", runId: "a2", status: "failed" },
+    { caseIndex: 0, sampleIndex: 1, arm: "candidate", runId: "b2", status: "passed" },
+  ];
+  const report = { target, samplesPerCase: 2, results, total: 4, completed: 4 };
+  expect(evaluationGate({ ...report, completed: 2, results: results.slice(0, 2) })).toBe("pending");
+  expect(evaluationGate(report)).toBe("passed");
+  expect(evaluationGate({ ...report, results: results.map(row => row.runId === "b2" ? { ...row, status: "failed" } : row) })).toBe("blocked");
+  expect(evaluationGate({ ...report, results: results.map(row => row.runId === "b2" ? { ...row, status: "execution_error" } : row) })).toBe("inconclusive");
+});
+
+it("validates repetition count and the total number of planned runs", () => {
+  expect(parseEvaluationInput({ ...input, samplesPerCase: 3 }).samplesPerCase).toBe(3);
+  expect(() => parseEvaluationInput({ ...input, samplesPerCase: null })).toThrow(/采样次数/);
+  expect(() => parseEvaluationInput({ ...input, samplesPerCase: 6 })).toThrow(/采样次数/);
+  const cases = Array.from({ length: 30 }, (_, i) => ({ ...input.dataset.cases[0], name: String(i) }));
+  expect(() => parseEvaluationInput({ ...input, samplesPerCase: 2, dataset: { ...input.dataset, cases } })).toThrow(/90/);
+});

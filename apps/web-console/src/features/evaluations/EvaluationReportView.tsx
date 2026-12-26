@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, GitCompare, X } from "lucide-react";
-import { evaluationGate, type EvaluationReport, type EvaluationResult, type ModelConnectionCatalog, type WorkflowRunCenterItem } from "@orbit/runtime-contracts";
+import { evaluationCaseChange, evaluationGate, evaluationMetrics, summarizeEvaluationSamples, type EvaluationReport, type EvaluationResult, type ModelConnectionCatalog, type WorkflowRunCenterItem } from "@orbit/runtime-contracts";
 import { AnimatedBadge } from "../../components/beui/components/motion/animated-badge";
 import { Button } from "../../components/beui/components/motion/button/base";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "../../components/beui/components/motion/card";
 import { Drawer } from "../../components/beui/components/motion/drawer";
 import { Table, type TableColumn } from "../../components/beui/components/motion/table";
 import { WorkspaceDisclosure } from "../../components/controls/WorkspaceDisclosure";
+import { WorkspaceSelect } from "../../components/controls/WorkspaceSelect";
 import { WorkflowRunCenterDetail } from "../workflow/runs/components/WorkflowRunCenterDetail";
 
 import { fetchModelConnections } from "../../api/model-connections";
 import { EvaluationComparison } from "./EvaluationComparison";
+import { EvaluationExportButton } from "./EvaluationExportButton";
 import { EvaluationConfigurationDiff } from "./EvaluationConfigurationDiff";
 import { EvaluationRunDiffDetails } from "./EvaluationRunDiff";
 import { armNames, evaluationModelLabel, resultLabel, resultTones } from "./evaluation-labels";
@@ -23,9 +25,12 @@ type CaseRow = { item: EvaluationReport["dataset"]["cases"][number]; results: Ev
 export function EvaluationReportView({ report }: { report: EvaluationReport }) {
   const [run, setRun] = useState<WorkflowRunCenterItem>();
   const [caseName, setCaseName] = useState<string>();
+  const [sampleIndex, setSampleIndex] = useState(0);
   const [showConfiguration, setShowConfiguration] = useState(false);
   const [catalog, setCatalog] = useState<ModelConnectionCatalog>();
   const gate = evaluationGate(report);
+  const samplesPerCase = report.samplesPerCase ?? 1;
+  const metrics = evaluationMetrics(report);
   const single = report.target.mode === "single";
   const agent = report.target.kind === "agent";
   const compareAgent = agent && !single;
@@ -44,23 +49,34 @@ export function EvaluationReportView({ report }: { report: EvaluationReport }) {
   const gateLabel = single && gate === "passed" ? "验收通过" : single && gate === "blocked" ? "验收未通过" : gates[gate];
   const rows: CaseRow[] = report.dataset.cases.map((item, index) => {
     const results = report.results.filter(result => result.caseIndex === index);
-    const baseline = results.find(result => result.arm === "baseline")?.status;
-    const candidate = results.find(result => result.arm === "candidate")?.status;
-    const regression = baseline === "passed" && candidate === "failed";
-    const improved = compareAgent && baseline === "failed" && candidate === "passed";
+    const change = evaluationCaseChange(results, samplesPerCase);
+    const regression = change === "regressed";
+    const improved = change === "improved";
     const failed = single && results.some(result => result.status === "failed");
     const interrupted = single && results.some(result => result.status === "execution_error" || result.status === "scoring_error" || result.status === "cancelled");
     return { item, results, regression, improved, priority: regression || failed ? 2 : interrupted || improved ? 1 : 0 };
   }).sort((left, right) => right.priority - left.priority);
   const selected = rows.find(row => row.item.name === caseName) ?? (compareAgent ? rows[0] : undefined);
+  const sampleResults = selected?.results.filter(result => (result.sampleIndex ?? 0) === sampleIndex) ?? [];
+  const samplePicker = samplesPerCase > 1 && <div className="grid gap-2">
+    <label htmlFor="evaluation-report-sample" className="text-sm font-medium">查看采样</label>
+    <WorkspaceSelect id="evaluation-report-sample" value={sampleIndex} onValueChange={value => setSampleIndex(Number(value))}>
+      {Array.from({ length: samplesPerCase }, (_, index) => <option key={index} value={index}>第 {index + 1} 次</option>)}
+    </WorkspaceSelect>
+  </div>;
   const columns: TableColumn<CaseRow>[] = [
     { key: "case", header: "用例", width: single ? "60%" : "28%", cell: ({ item, regression, improved }) => <div className="grid justify-items-start gap-1">
-      <Button size="sm" variant="ghost" className="max-w-full justify-start truncate" onClick={() => setCaseName(item.name)}>{item.name}</Button>
+      <Button size="sm" variant="ghost" className="max-w-full justify-start truncate" onClick={() => { setCaseName(item.name); setSampleIndex(0); }}>{item.name}</Button>
       {regression && <span className="px-2 text-xs text-destructive">候选退步</span>}
       {improved && <span className="px-2 text-xs text-muted-foreground">候选通过</span>}
     </div> },
     ...report.arms.map(arm => ({ key: arm.key, header: single ? "验收结果" : armNames[arm.key], width: single ? "40%" : report.arms.length === 3 ? "24%" : "36%", cell: ({ results }: CaseRow) => {
-      const result = results.find(item => item.arm === arm.key);
+      const group = results.filter(item => item.arm === arm.key);
+      const result = group[0];
+      if (samplesPerCase > 1) {
+        const summary = summarizeEvaluationSamples(group);
+        return <span className="text-xs tabular-nums">{summary.passed}/{summary.total} 通过 · {summary.completed}/{summary.total} 结束</span>;
+      }
       return result && <div className="grid justify-items-start gap-1">
         <AnimatedBadge size="sm" status={resultTones[result.status]}>{resultLabel(result)}</AnimatedBadge>
         {result.durationMs !== undefined && <span className="px-1 text-xs text-muted-foreground tabular-nums">{(result.durationMs / 1_000).toFixed(2)} s</span>}
@@ -80,45 +96,50 @@ export function EvaluationReportView({ report }: { report: EvaluationReport }) {
       </CardHeader>
       <CardContent className="evaluation-scoreboard" style={{ gridTemplateColumns: `repeat(${report.arms.length}, minmax(0, 1fr))` }}>
         {report.arms.map(arm => {
-          const results = report.results.filter(result => result.arm === arm.key);
-          const passed = results.filter(result => result.status === "passed").length;
-          const failed = results.filter(result => result.status === "failed").length;
+          const summary = metrics.find(item => item.arm === arm.key)!;
+          const { passed, failed, completed, total, duration, passRate, unscored } = summary;
           const scored = passed + failed;
-          const completed = results.filter(result => result.status !== "queued" && result.status !== "running").length;
           return <Card key={arm.key} size="compact" variant="muted">
             <CardContent className="grid gap-1">
               <span className="text-xs text-muted-foreground">{displayArm(arm.key)}{arm.key === "control" ? "" : ` · v${arm.skillVersion ?? arm.version}`}</span>
-              <strong className="text-xl tabular-nums">{passed}<small className="text-xs font-normal text-muted-foreground"> / {single ? results.length : scored} 通过</small></strong>
+              <strong className="text-xl tabular-nums">{passed}<small className="text-xs font-normal text-muted-foreground"> / {single ? total : scored} 通过</small></strong>
               <span className="text-xs text-muted-foreground">{single
-                ? `${failed} 条质量失败 · ${completed - scored} 条未评分 · ${results.length - completed} 条待运行或运行中`
-                : `${completed} / ${results.length} 已完成`}</span>
+                ? `${failed} 条质量失败 · ${unscored} 条未评分 · ${total - completed} 条待运行或运行中`
+                : `${completed} / ${total} 已完成`}</span>
+              {samplesPerCase > 1 && <span className="text-xs text-muted-foreground tabular-nums">
+                {passRate !== null && `通过率 ${(passRate * 100).toFixed(1)}% · `}{scored}/{total} 已评分
+                {duration && ` · P50 ${duration.p50} ms · P95 ${duration.p95} ms（${duration.samples} 次计时）`}
+              </span>}
               {agent && arm.modelId && <span className="break-all text-xs text-muted-foreground">{evaluationModelLabel(arm, catalog)} · {arm.outputMode === "native" ? "Mastra 结构化" : "提示词与结果校验"}</span>}
             </CardContent>
           </Card>;
         })}
       </CardContent>
-      {baseline && candidate && <CardFooter className="grid gap-3">
-        <Button size="sm" variant="outline" className="justify-self-start" aria-expanded={showConfiguration}
-          onClick={() => setShowConfiguration(value => !value)}><GitCompare size={15} aria-hidden="true" />配置差异</Button>
-        {showConfiguration && <EvaluationConfigurationDiff kind={report.target.kind} id={report.target.id} baseline={baseline} candidate={candidate} />}
-      </CardFooter>}
+      <CardFooter className="grid gap-3">
+        <div className="flex flex-wrap items-start gap-2"><EvaluationExportButton id={report.id} />
+        {baseline && candidate && <Button size="sm" variant="outline" className="justify-self-start" aria-expanded={showConfiguration}
+          onClick={() => setShowConfiguration(value => !value)}><GitCompare size={15} aria-hidden="true" />配置差异</Button>}</div>
+        {baseline && candidate && showConfiguration && <EvaluationConfigurationDiff kind={report.target.kind} id={report.target.id} baseline={baseline} candidate={candidate} />}
+      </CardFooter>
     </Card>
     {compareAgent && selected ? <div className="evaluation-detail-layout">
       <Card size="compact" className="self-start">
         <CardHeader><CardTitle as="h3">用例</CardTitle></CardHeader>
         <CardContent><nav className="evaluation-case-list" aria-label="用例列表">
           {rows.map(row => <Button key={row.item.name} type="button" size="sm" variant={selected === row ? "outline" : "ghost"}
-            aria-current={selected === row ? "true" : undefined} onClick={() => setCaseName(row.item.name)}
+            aria-current={selected === row ? "true" : undefined} onClick={() => { setCaseName(row.item.name); setSampleIndex(0); }}
             className="h-auto w-full justify-start px-2 py-2">
             <span className="grid min-w-0 text-left">
               <span className="whitespace-normal break-words">{row.item.name}</span>
-              <span className="whitespace-normal text-xs text-muted-foreground">{row.regression ? "候选退步" : row.improved ? "候选通过" : row.results.map(resultLabel).join(" → ")}</span>
+              <span className="whitespace-normal text-xs text-muted-foreground">{row.regression ? "候选退步" : row.improved ? "候选提升" : samplesPerCase > 1 ? `${row.results.filter(result => result.status !== "queued" && result.status !== "running").length}/${row.results.length} 已结束` : row.results.map(resultLabel).join(" → ")}</span>
             </span>
           </Button>)}
         </nav></CardContent>
       </Card>
-      <EvaluationComparison item={selected.item} arms={report.arms}
-        results={selected.results} catalog={catalog} onOpenRun={result => open(result, selected.item.name)} />
+      <div className="grid min-w-0 content-start gap-3">{samplePicker}
+        <EvaluationComparison item={selected.item} arms={report.arms}
+          results={sampleResults} catalog={catalog} onOpenRun={result => open(result, selected.item.name)} />
+      </div>
     </div> : <section aria-label={single ? "逐例验收结果" : "逐例版本对比"}>
       <Table className="rounded-xl" data={rows} columns={columns} getRowId={row => row.item.name} rowHeight={64}
         minColumnWidth={110} height={Math.min(388, (rows.length + 1) * 64 + 1)} />
@@ -133,8 +154,9 @@ export function EvaluationReportView({ report }: { report: EvaluationReport }) {
       </header>
       <div className="orbit-drawer-body grid content-start gap-3" data-drawer-no-drag>
         <WorkspaceDisclosure label="用例输入"><pre>{JSON.stringify(selected.item.inputs, null, 2)}</pre></WorkspaceDisclosure>
-        {baseline && candidate && <EvaluationRunDiffDetails key={selected.item.name} kind={report.target.kind} arms={report.arms} results={selected.results} />}
-        {selected.results.map(result => <Card size="compact" key={result.arm}>
+        {samplePicker}
+        {baseline && candidate && <EvaluationRunDiffDetails key={selected.item.name} kind={report.target.kind} arms={report.arms} results={sampleResults} />}
+        {sampleResults.map(result => <Card size="compact" key={result.arm}>
           <CardHeader><CardTitle as="h3">{displayArm(result.arm)}</CardTitle>
             <CardAction><AnimatedBadge size="sm" status={resultTones[result.status]}>{resultLabel(result)}</AnimatedBadge></CardAction>
           </CardHeader>

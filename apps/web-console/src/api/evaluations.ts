@@ -1,4 +1,4 @@
-import type { EvaluationHistoryPage, EvaluationInput, EvaluationReport } from "@orbit/runtime-contracts";
+import type { EvaluationEvidence, EvaluationHistoryPage, EvaluationInput, EvaluationReport } from "@orbit/runtime-contracts";
 import { jsonRequest, requestJson } from "./client";
 
 const path = "/api/evaluations";
@@ -11,6 +11,9 @@ export const evaluationsApi = {
   },
   async get(id: string, signal: AbortSignal) {
     return (await requestJson<{ data: EvaluationReport }>(`${path}/${encodeURIComponent(id)}`, { signal })).data;
+  },
+  async evidence(id: string, signal: AbortSignal) {
+    return (await requestJson<{ data: EvaluationEvidence }>(`${path}/${encodeURIComponent(id)}/evidence`, { signal })).data;
   },
   async cancel(id: string) {
     return (await requestJson<{ data: EvaluationReport }>(`${path}/${encodeURIComponent(id)}/cancel`, { method: "POST" })).data;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { agentEvaluationVersionIssue, parseEvaluationDataset, parseEvaluationInput, type EvaluationInput, type EvaluationTarget } from "@orbit/runtime-contracts";
+import { EVALUATION_RUN_LIMIT, EVALUATION_SAMPLE_LIMIT, agentEvaluationVersionIssue, parseEvaluationDataset, parseEvaluationInput, type EvaluationInput, type EvaluationTarget } from "@orbit/runtime-contracts";
 import { WorkflowResourceLimitError, type AgentVersion } from "@orbit/workflow-core";
 import { fetchAgentVersions } from "../../api/agents";
 import { fetchWorkflowDrafts, fetchWorkflowVersions } from "../../api/workflows";
@@ -33,6 +33,7 @@ export function EvaluationForm({ onCreate, onClose, seed }: { seed?: EvaluationS
   const [skillId, setSkillId] = useState(seed?.kind === "skill" ? seed.skillId : "");
   const [name, setName] = useState("");
   const [dataset, setDataset] = useState("");
+  const [samples, setSamples] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const single = kind === "agent" && mode === "single";
@@ -74,17 +75,19 @@ export function EvaluationForm({ onCreate, onClose, seed }: { seed?: EvaluationS
     return () => { current = false; };
   }, [id, kind]);
 
+  const planned = (datasetPreview?.dataset?.cases.length ?? 0) * samples * (single ? 1 : kind === "skill" ? 3 : 2);
+
   function choose(id: string) {
     setId(id); setBaseline(""); setCandidate(""); setVersions(undefined); setError("");
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!datasetPreview?.dataset) return;
+    if (!datasetPreview?.dataset || planned > EVALUATION_RUN_LIMIT || busy) return;
     setBusy(true); setError("");
     try {
       const target = single ? { kind, mode: "single", id, candidate } : { kind, id, baseline, candidate, skillId };
-      await onCreate(parseEvaluationInput({ name, target, dataset: datasetPreview.dataset }));
+      await onCreate(parseEvaluationInput({ name, target, samplesPerCase: samples, dataset: datasetPreview.dataset }));
     } catch (error) { setError(getErrorMessage(error)); }
     finally { setBusy(false); }
   }
@@ -129,6 +132,10 @@ export function EvaluationForm({ onCreate, onClose, seed }: { seed?: EvaluationS
             <p className="break-all">模型 <strong className="font-medium text-foreground">{chosenVersion.modelId}</strong></p>
             <p>输出模式 <strong className="font-medium text-foreground">{chosenVersion.outputMode === "native" ? "Mastra 结构化" : "提示词与结果校验"}</strong></p>
           </CardContent></Card>}
+          <label htmlFor="evaluation-samples">每组每用例采样</label>
+          <WorkspaceSelect id="evaluation-samples" value={samples} disabled={busy} onValueChange={value => setSamples(Number(value))}>
+            {Array.from({ length: EVALUATION_SAMPLE_LIMIT }, (_, index) => <option key={index} value={index + 1}>{index + 1} 次</option>)}
+          </WorkspaceSelect>
           <div className="evaluation-field-heading"><strong className="text-sm font-medium">数据集</strong>
             <Button type="button" variant="ghost" size="sm" disabled={busy || Boolean(dataset)} onClick={() => setDataset(sample)}>填入示例</Button>
           </div>
@@ -139,11 +146,12 @@ export function EvaluationForm({ onCreate, onClose, seed }: { seed?: EvaluationS
             <textarea aria-label="数据集 JSON" className="input agent-code-input" value={dataset} onChange={event => setDataset(event.target.value)} maxLength={98_304} rows={8} spellCheck={false} />
           </WorkspaceDisclosure>
           {datasetPreview?.error && <ErrorNotice message={datasetPreview.error} />}
-          {datasetPreview?.dataset && <p className="evaluation-hint text-sm">{datasetPreview.dataset.cases.length} 条用例 · 计划运行 {datasetPreview.dataset.cases.length * (single ? 1 : kind === "skill" ? 3 : 2)} 次</p>}
+          {datasetPreview?.dataset && <p className="evaluation-hint text-sm">{datasetPreview.dataset.cases.length} 条用例 · 计划运行 {planned} 次</p>}
+          {planned > EVALUATION_RUN_LIMIT && <ErrorNotice message={`每批评测最多 ${EVALUATION_RUN_LIMIT} 次运行。`} />}
         </fieldset>
       </CardContent>
       <CardFooter className="justify-end"><Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onClose}>取消</Button>
-        <Button type="submit" size="sm" disabled={busy || !id || (!single && !baseline) || !candidate || !datasetPreview?.dataset}>{busy ? "正在创建…" : "运行评测"}</Button></CardFooter>
+        <Button type="submit" size="sm" disabled={busy || !id || (!single && !baseline) || !candidate || !datasetPreview?.dataset || planned > EVALUATION_RUN_LIMIT}>{busy ? "正在创建…" : "运行评测"}</Button></CardFooter>
     </Card>
   </form>;
 }

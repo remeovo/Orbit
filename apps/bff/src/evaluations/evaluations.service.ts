@@ -6,6 +6,7 @@ import { createContentHash, isTerminalWorkflowRunStatus, type WorkflowRunSnapsho
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
 import { WorkflowRunsService } from "../workflow-runs/workflow-runs.service.js";
 import { EvaluationRepository, type EvaluationTaskRow } from "./evaluation-repository.js";
+import { evaluationOutput } from "./evaluation-output.js";
 import { EvaluationTargets } from "./evaluation-targets.js";
 
 const runTimeoutMs = 120_000;
@@ -136,7 +137,7 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
     }
     try {
       if (scorer !== EVALUATION_SCORER) throw new Error("Unknown scorer version");
-      const output = kind === "workflow" ? run.output : run.output?.result;
+      const output = evaluationOutput(kind, run);
       const checks = scoreEvaluationCase(item, output);
       this.repository.finish(run.id, checks.every(check => check.passed) ? "passed" : "failed", { checks, ...execution });
     } catch {

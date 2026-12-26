@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer, request as forward, type Server } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -136,6 +136,17 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
     expect(skillReport.results.map(row => row.status), JSON.stringify(skillReport.results)).toEqual(["failed", "passed", "failed"]);
     expect(calls).toEqual(["none", "v1", "v2"]);
     expect(evaluationGate(skillReport)).toBe("blocked");
+    const { data: skillEvidence } = await request(`evaluations/${skillReport.id}/evidence`);
+    expect(skillEvidence).toMatchObject({ schemaVersion: 1, gate: "blocked", report: { dataset, samplesPerCase: 1 } });
+    expect(skillEvidence.versions).toMatchObject([
+      { arm: "control", status: "available", snapshot: { skillPolicy: { bindings: [] } } },
+      { arm: "baseline", status: "available", snapshot: { id: baseline.id } },
+      { arm: "candidate", status: "available", snapshot: { id: candidate.id } },
+    ]);
+    expect(skillEvidence.runs).toMatchObject([
+      { status: "available", output: { owner: "李明" } }, { status: "available", output: { owner: null } },
+      { status: "available", output: { owner: "李明" } },
+    ]);
     const { data: agentBatch } = await request("evaluations", "POST", { name: "Agent 版本对照", dataset, target: { ...target, kind: "agent" } }, 202);
     const agentReport = await finish(agentBatch.id, 2);
     expect(agentReport.datasetHash).toBe(skillReport.datasetHash);
@@ -291,13 +302,25 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           await page.getByRole("option", { name: "v1", exact: true }).click();
           await page.getByLabel("候选版本", { exact: true }).click();
           await page.getByRole("option", { name: "v2", exact: true }).click();
+          await page.getByLabel("每组每用例采样", { exact: true }).click();
+          await page.getByRole("option", { name: "2 次", exact: true }).click();
           await page.getByLabel("导入数据集", { exact: true }).setInputFiles({ name: "meeting.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(dataset)) });
-          await page.getByRole("textbox", { name: "数据集 JSON", exact: true }).waitFor();
+          await page.getByText("1 条用例 · 计划运行 4 次", { exact: true }).waitFor();
           await page.getByRole("button", { name: "运行评测", exact: true }).click();
           await report.getByText("检出回归", { exact: true }).waitFor();
           await page.reload();
           await page.getByRole("button", { name: "评测", exact: true }).click();
           await history.getByRole("button", { name: "浏览器 Agent 对照", exact: true }).click();
+          const downloading = page.waitForEvent("download");
+          await report.getByRole("button", { name: "导出证据", exact: true }).click();
+          const download = await downloading;
+          expect(download.suggestedFilename()).toMatch(/^orbit-evaluation-.*\.json$/);
+          const evidence = JSON.parse(await readFile(await download.path(), "utf8"));
+          expect(evidence.report.samplesPerCase).toBe(2);
+          expect(evidence.report.results.map((result: { sampleIndex: number }) => result.sampleIndex)).toEqual([0, 0, 1, 1]);
+          expect(new Set(evidence.runs.map((run: { runId: string }) => run.runId)).size).toBe(4);
+          expect(evidence.runs.every((run: { status: string }) => run.status === "available")).toBe(true);
+          expect(evidence.metrics).toMatchObject([{ arm: "baseline", passed: 2, duration: { samples: 2 } }, { arm: "candidate", passed: 0 }]);
           await report.getByRole("button", { name: "配置差异", exact: true }).click();
           const configuration = report.getByRole("region", { name: "配置差异" });
           await configuration.getByText('"version": "1.0.0"', { exact: true }).waitFor();
@@ -308,6 +331,8 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           const cases = page.getByRole("navigation", { name: "用例列表" });
           const comparison = page.getByRole("region", { name: "用例对比" });
           await cases.getByRole("button", { name: /缺失负责人/ }).click();
+          await page.getByLabel("查看采样", { exact: true }).click();
+          await page.getByRole("option", { name: "第 2 次", exact: true }).click();
           const beforeOutput = comparison.getByRole("region", { name: "基线 · v1" });
           const afterOutput = comparison.getByRole("region", { name: "候选 · v2" });
           await beforeOutput.getByText("null", { exact: true }).waitFor();
@@ -327,6 +352,7 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           await afterOutput.getByRole("button", { name: "查看运行", exact: true }).click();
           const drawer = page.getByRole("dialog", { name: "Workflow 运行详情" });
           await drawer.getByText("运行输出", { exact: true }).waitFor();
+          await drawer.getByText(evidence.report.results[3].runId, { exact: true }).waitFor();
           await drawer.getByRole("button", { name: "关闭详情", exact: true }).click();
           await cases.getByRole("button", { name: /缺失负责人/ }).waitFor();
           await back.click();

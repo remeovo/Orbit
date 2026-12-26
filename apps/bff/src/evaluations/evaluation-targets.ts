@@ -65,6 +65,23 @@ export class EvaluationTargets {
     return this.runs.startAgentTest(createAgentTestWorkflow(version, inputs), version, { testInputs: inputs }, runId);
   }
 
+  /** 读取固定版本证据。历史记录可用性不受当前执行准入规则影响。 */
+  async snapshot(target: EvaluationTarget, arm: EvaluationArm) {
+    let version: AgentVersion | WorkflowVersion | null;
+    try {
+      if (target.kind === "workflow") version = this.workflows.getVersion(target.id, arm.versionId);
+      else {
+        const source = this.agents.get(arm.key === "control" && target.kind === "skill" ? target.baseline : arm.versionId);
+        if (source.agentProfileId !== target.id) return;
+        version = arm.key === "control" && target.kind === "skill" ? await this.control(source, target.skillId) : source;
+      }
+    } catch (error) {
+      if (error instanceof AgentVersionNotFoundError) return;
+      throw error;
+    }
+    if (version?.id === arm.versionId && version.contentHash === arm.contentHash) return version;
+  }
+
   private arm(key: EvaluationArm["key"], version: AgentVersion | WorkflowVersion, skillVersion?: string): EvaluationArm {
     return {
       key, versionId: version.id, version: version.version, contentHash: version.contentHash,

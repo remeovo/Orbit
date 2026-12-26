@@ -5,11 +5,11 @@ import { stableSerialize } from "@orbit/workflow-core";
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
 
-type ExperimentRow = { id: string; name: string; target_json: string; arms_json: string; dataset_hash: string; dataset_name: string; created_at: number; scorer: typeof EVALUATION_SCORER; total: number; completed: number };
+type ExperimentRow = { id: string; name: string; target_json: string; arms_json: string; dataset_hash: string; dataset_name: string; created_at: number; samples_per_case: number; scorer: typeof EVALUATION_SCORER; total: number; completed: number };
 /** Persisted task identity used by the local runner. */
-export type EvaluationTaskRow = { experiment_id: string; case_index: number; arm: EvaluationArm["key"]; run_id: string; status: EvaluationStatus; started_at: number | null; cancel_requested: number; result_json: string | null };
+export type EvaluationTaskRow = { experiment_id: string; case_index: number; sample_index: number; arm: EvaluationArm["key"]; run_id: string; status: EvaluationStatus; started_at: number | null; cancel_requested: number; result_json: string | null };
 const summarize = (row: ExperimentRow): EvaluationSummary => ({ id: row.id, name: row.name, target: JSON.parse(row.target_json) as EvaluationTarget,
-  datasetName: row.dataset_name, createdAt: row.created_at, completed: row.completed, total: row.total });
+  datasetName: row.dataset_name, createdAt: row.created_at, completed: row.completed, total: row.total, samplesPerCase: row.samples_per_case });
 
 const experimentQuery = `select e.*, json_extract(d.body_json, '$.name') as dataset_name,
   count(t.run_id) as total, sum(t.status not in ('queued','running')) as completed
@@ -24,15 +24,20 @@ export class EvaluationRepository {
   create(id: string, input: EvaluationInput, datasetHash: string, arms: EvaluationArm[]) {
     const db = this.storage.database;
     const datasetJson = stableSerialize(input.dataset);
+    const samplesPerCase = input.samplesPerCase ?? 1;
     db.transaction(() => {
       if (db.prepare("select 1 from evaluation_tasks where status in ('queued','running') limit 1").get()) {
         throw new WorkflowRunControlError(409, "EVALUATION_BUSY", "已有评测在运行，请等待完成。");
       }
       db.prepare("insert or ignore into evaluation_datasets values (?,?)").run(datasetHash, datasetJson);
-      db.prepare("insert into evaluation_experiments(id,name,dataset_hash,target_json,arms_json,scorer,created_at) values (?,?,?,?,?,?,?)")
-        .run(id, input.name, datasetHash, JSON.stringify(input.target), JSON.stringify(arms), EVALUATION_SCORER, Date.now());
-      const insert = db.prepare("insert into evaluation_tasks(experiment_id, case_index, arm, run_id, status) values (?,?,?,?,'queued')");
-      input.dataset.cases.forEach((_, index) => { for (const arm of arms) insert.run(id, index, arm.key, randomUUID()); });
+      db.prepare("insert into evaluation_experiments(id,name,dataset_hash,target_json,arms_json,scorer,created_at,samples_per_case) values (?,?,?,?,?,?,?,?)")
+        .run(id, input.name, datasetHash, JSON.stringify(input.target), JSON.stringify(arms), EVALUATION_SCORER, Date.now(), samplesPerCase);
+      const insert = db.prepare("insert into evaluation_tasks(experiment_id, case_index, sample_index, arm, run_id, status) values (?,?,?,?,?,'queued')");
+      input.dataset.cases.forEach((_, index) => {
+        for (let sample = 0; sample < samplesPerCase; sample++) {
+          for (const arm of arms) insert.run(id, index, sample, arm.key, randomUUID());
+        }
+      });
     }).immediate();
   }
 
@@ -56,9 +61,9 @@ export class EvaluationRepository {
     const row = db.prepare(`${experimentQuery} where e.id=? group by e.id`).get(id) as ExperimentRow | undefined;
     if (!row) throw new WorkflowRunControlError(404, "EVALUATION_NOT_FOUND", "评测记录不存在。");
     const dataset = db.prepare("select body_json from evaluation_datasets where hash=?").pluck().get(row.dataset_hash) as string;
-    const tasks = db.prepare("select * from evaluation_tasks where experiment_id=? order by case_index, rowid").all(id) as EvaluationTaskRow[];
+    const tasks = db.prepare("select * from evaluation_tasks where experiment_id=? order by case_index, sample_index, rowid").all(id) as EvaluationTaskRow[];
     return { ...summarize(row), dataset: JSON.parse(dataset) as EvaluationDataset, datasetHash: row.dataset_hash, scorer: row.scorer,
-      arms: JSON.parse(row.arms_json) as EvaluationArm[], results: tasks.map(task => ({ caseIndex: task.case_index,
+      arms: JSON.parse(row.arms_json) as EvaluationArm[], results: tasks.map(task => ({ caseIndex: task.case_index, sampleIndex: task.sample_index,
         arm: task.arm, runId: task.run_id, status: task.status, ...(task.result_json ? JSON.parse(task.result_json) as Pick<EvaluationResult, "runStatus" | "durationMs" | "checks" | "error"> : {}) })) };
   }
 
@@ -72,7 +77,7 @@ export class EvaluationRepository {
 
   next() {
     return this.storage.database.prepare(`select t.*, e.cancel_requested from evaluation_tasks t join evaluation_experiments e on e.id=t.experiment_id
-      where t.status in ('running','queued') order by t.status desc, t.case_index, t.rowid limit 1`).get() as EvaluationTaskRow | undefined;
+      where t.status in ('running','queued') order by t.status desc, t.case_index, t.sample_index, t.rowid limit 1`).get() as EvaluationTaskRow | undefined;
   }
 
   /** 将尚未启动的任务原子移出队列，运行中任务保留至 Runtime 确认。 */

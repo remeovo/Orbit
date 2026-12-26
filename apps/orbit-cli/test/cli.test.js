@@ -60,3 +60,22 @@ test("evaluation gate keeps the JSON report when a regression blocks delivery", 
     return true;
   });
 });
+
+test("waits for a sampled gate and writes the portable evidence object to stdout", async (t) => {
+  let requests = 0;
+  const artifact = { schemaVersion: 1, report: { id: "sampled", samplesPerCase: 3 }, versions: [], runs: [] };
+  const server = createServer((req, res) => {
+    const data = req.url === "/api/evaluations/sampled/evidence" ? artifact : {
+      gate: ++requests === 1 ? "pending" : "passed", samplesPerCase: 3,
+    };
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true, data }));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const gate = await exec(process.execPath, [entry, "eval", "gate", "sampled", "--wait", "5", "--url", url]);
+  assert.equal(requests, 2);
+  assert.equal(JSON.parse(gate.stdout).data.gate, "passed");
+  const evidence = await exec(process.execPath, [entry, "eval", "export", "sampled", "--url", url]);
+  assert.deepEqual(JSON.parse(evidence.stdout), artifact);
+});

@@ -1,3 +1,4 @@
+import { readEvaluationGate } from "./evaluation-gate.js";
 import { pathId, readJsonObject, revision, UsageError } from "./input.js";
 
 const file = { file: { type: "string" } };
@@ -72,10 +73,21 @@ export const commands = {
     args: ["evaluation-id"],
     run: (api, [id]) => api(`evaluations/${pathId(id)}`),
   },
+  "eval export": {
+    summary: "导出可离线查阅的评测证据 JSON",
+    args: ["evaluation-id"],
+    run: async (api, [id]) => {
+      const { data } = await api(`evaluations/${pathId(id)}/evidence`);
+      if (!data) throw new Error("Orbit 未返回评测证据。");
+      return data;
+    },
+  },
   "eval gate": {
     summary: "检查评测门禁，返回 JSON 和对应退出码",
     args: ["evaluation-id"],
-    run: (api, [id]) => api(`evaluations/${pathId(id)}/gate`),
+    usage: "[--wait <seconds>]",
+    options: { wait: { type: "string" } },
+    run: (api, [id], { wait }) => readEvaluationGate(api, id, wait),
     exitCode: ({ data }) => data?.gate === "passed" ? 0 : data?.gate === "blocked" ? 3 : 4,
   },
   "workflow list": { summary: "列出 Workflow 草稿", run: (api) => api("workflows") },
