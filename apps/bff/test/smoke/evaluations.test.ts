@@ -197,9 +197,12 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
     const invalidOutputReport = await finish(invalidOutput.id, 1);
     expect(invalidOutputReport.results[0]).toMatchObject({ status: "failed", runStatus: "failed", error: "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID" });
 
-    const invalidPairDataset = { ...dataset, cases: [{ ...dataset.cases[0], inputs: { notes: "请整理台账 EVAL_CANDIDATE_INVALID" } }] };
+    const invalidPairDataset = { ...dataset, cases: [
+      { ...dataset.cases[0], inputs: { notes: "请整理台账 EVAL_CANDIDATE_INVALID" } },
+      { ...dataset.cases[0], name: "普通输出" },
+    ] };
     const { data: invalidPair } = await request("evaluations", "POST", { name: "Agent 输出原文对照", dataset: invalidPairDataset, target: { ...target, kind: "agent" } }, 202);
-    await finish(invalidPair.id, 2);
+    await finish(invalidPair.id, 4);
 
     const executablePath = process.env.ORBIT_EVALUATION_BROWSER_EXECUTABLE;
     if (executablePath) {
@@ -221,6 +224,11 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" });
           page.setDefaultTimeout(8_000);
           await page.goto(`${origin}/studio`);
+          await page.getByRole("button", { name: "评测", exact: true }).click();
+          const history = page.getByRole("region", { name: "评测记录" });
+          await history.getByRole("button", { name: "单版验收", exact: true }).waitFor();
+          expect(await page.getByRole("region", { name: "评测报告" }).count()).toBe(0);
+
           await page.getByRole("button", { name: "Agent", exact: true }).click();
           await page.getByRole("button", { name: `打开 ${acceptanceProfile.name}`, exact: true }).click();
           await page.getByRole("dialog", { name: "Agent 详情" }).getByRole("button", { name: "版本评测", exact: true }).click();
@@ -247,13 +255,16 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           const details = page.getByRole("dialog", { name: "用例详情" });
           await details.getByText("2 / 2 条断言通过", { exact: true }).waitFor();
           await details.getByRole("button", { name: "关闭用例详情", exact: true }).click();
-          const history = page.getByRole("navigation", { name: "评测记录" });
+          const back = page.getByRole("button", { name: "返回评测记录", exact: true });
+          await back.click();
           await history.getByRole("button", { name: /单版验收失败/ }).click();
           await report.getByText("验收未通过", { exact: true }).waitFor();
           await report.getByText("断言失败", { exact: true }).waitFor();
+          await back.click();
           await history.getByRole("button", { name: /单版验收执行异常/ }).click();
           await report.getByText("结果待确认", { exact: true }).waitFor();
           await report.getByText("执行异常", { exact: true }).waitFor();
+          await back.click();
           await history.getByRole("button", { name: /单版验收输出契约不符/ }).click();
           await report.getByText("输出契约不符", { exact: true }).waitFor();
           await report.getByRole("button", { name: "缺失负责人", exact: true }).click();
@@ -284,33 +295,41 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           await page.getByRole("textbox", { name: "数据集 JSON", exact: true }).waitFor();
           await page.getByRole("button", { name: "运行评测", exact: true }).click();
           await report.getByText("检出回归", { exact: true }).waitFor();
-          await report.getByRole("button", { name: "缺失负责人", exact: true }).click();
-          const beforeOutput = details.getByRole("region", { name: "基线 · v1" });
-          const afterOutput = details.getByRole("region", { name: "候选 · v2" });
+          await page.reload();
+          await page.getByRole("button", { name: "评测", exact: true }).click();
+          await history.getByRole("button", { name: "浏览器 Agent 对照", exact: true }).click();
+          const cases = page.getByRole("navigation", { name: "用例列表" });
+          const comparison = page.getByRole("region", { name: "用例对比" });
+          await cases.getByRole("button", { name: /缺失负责人/ }).click();
+          const beforeOutput = comparison.getByRole("region", { name: "基线 · v1" });
+          const afterOutput = comparison.getByRole("region", { name: "候选 · v2" });
           await beforeOutput.getByText("null", { exact: true }).waitFor();
           await afterOutput.getByText("李明", { exact: true }).waitFor();
           expect((await beforeOutput.boundingBox())!.x).toBeLessThan((await afterOutput.boundingBox())!.x);
-          await details.getByRole("tab", { name: "原始 JSON", exact: true }).click();
-          const raw = details.getByRole("tabpanel", { name: "原始 JSON" });
+          await comparison.getByRole("tab", { name: "原始 JSON", exact: true }).click();
+          const raw = comparison.getByRole("tabpanel", { name: "原始 JSON" });
           await raw.getByText(/"owner": null/).waitFor();
           await raw.getByText(/"owner": "李明"/).waitFor();
-          await details.getByRole("tab", { name: "断言", exact: true }).click();
-          await details.getByText("实际 \"李明\"", { exact: true }).waitFor();
+          await comparison.getByRole("tab", { name: "断言", exact: true }).click();
+          await comparison.getByText('实际 "李明"', { exact: true }).waitFor();
           await afterOutput.getByRole("button", { name: "查看运行", exact: true }).click();
           const drawer = page.getByRole("dialog", { name: "Workflow 运行详情" });
           await drawer.getByText("运行输出", { exact: true }).waitFor();
           await drawer.getByRole("button", { name: "关闭详情", exact: true }).click();
-          await details.getByRole("button", { name: "关闭用例详情", exact: true }).click();
+          await cases.getByRole("button", { name: /缺失负责人/ }).waitFor();
+          await back.click();
           await history.getByRole("button", { name: /Agent 输出原文对照/ }).click();
-          await report.getByRole("button", { name: "缺失负责人", exact: true }).click();
           await afterOutput.getByRole("heading", { name: /模型原文/ }).waitFor();
           await afterOutput.getByText("{}", { exact: true }).waitFor();
-          await details.getByRole("button", { name: "关闭用例详情", exact: true }).click();
-          await page.getByRole("navigation", { name: "评测记录" }).getByRole("button", { name: /Skill 版本对照/ }).click();
+          await cases.getByRole("button", { name: /普通输出/ }).click();
+          await afterOutput.getByText("李明", { exact: true }).waitFor();
+          expect(await afterOutput.getByRole("heading", { name: /模型原文/ }).count()).toBe(0);
+          await back.click();
+          await history.getByRole("button", { name: /Skill 版本对照/ }).click();
           await report.getByRole("columnheader", { name: "无 Skill", exact: true }).waitFor();
           await page.setViewportSize({ width: 760, height: 860 });
           await report.getByRole("button", { name: "缺失负责人", exact: true }).click();
-          await details.getByText("实际 \"李明\"", { exact: true }).first().waitFor();
+          await details.getByText('实际 "李明"', { exact: true }).first().waitFor();
         } finally { await browser.close(); }
       } finally {
         for (const server of [gateway, staticServer]) {

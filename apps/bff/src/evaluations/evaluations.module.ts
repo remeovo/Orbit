@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Module, Param, Post, Res, type DynamicModule } from "@nestjs/common";
+import { Body, Controller, Get, Inject, Module, Param, Post, Query, Res, type DynamicModule } from "@nestjs/common";
 import { evaluationGate } from "@orbit/runtime-contracts";
 import type { ServerResponse } from "node:http";
 import { respondWorkflowRun } from "../workflow-runs/workflow-runs.controller.js";
@@ -12,6 +12,10 @@ class EvaluationsController {
 
   @Get() list(@Res() response: ServerResponse) {
     return respondWorkflowRun(response, 200, async () => this.evaluations.list());
+  }
+
+  @Get("history") history(@Query("before") before: string | undefined, @Res() response: ServerResponse) {
+    return respondWorkflowRun(response, 200, async () => this.evaluations.history(before));
   }
 
   @Get(":id") get(@Param("id") id: string, @Res() response: ServerResponse) {

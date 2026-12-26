@@ -53,6 +53,7 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
   cancel(id: string) { this.repository.requestCancel(id); this.wake(); return this.repository.get(id); }
 
   list() { return this.repository.list(); }
+  history(before?: string) { return this.repository.history(before); }
   get(id: string) { return this.repository.get(id); }
 
   private wake() {

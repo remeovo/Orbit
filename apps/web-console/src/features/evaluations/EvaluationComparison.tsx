@@ -1,12 +1,11 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowUpRight, X } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import type { EvaluationArm, EvaluationCase, EvaluationResult, ModelConnectionCatalog } from "@orbit/runtime-contracts";
 import { stableSerialize } from "@orbit/workflow-core";
 import { AnimatedBadge } from "../../components/beui/components/motion/animated-badge";
 import { Button } from "../../components/beui/components/motion/button/base";
 import { Card, CardAction, CardContent, CardFooter, CardHeader, CardTitle } from "../../components/beui/components/motion/card";
 import { CopyButton } from "../../components/beui/components/motion/copy-button";
-import { Drawer } from "../../components/beui/components/motion/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/beui/components/motion/tabs";
 import { WorkspaceDisclosure } from "../../components/controls/WorkspaceDisclosure";
 import { ErrorNotice } from "../../components/feedback/ErrorNotice";
@@ -17,12 +16,11 @@ const views = { answer: "回答对比", json: "原始 JSON", assertions: "断言
 type View = keyof typeof views;
 
 /** 同一用例的两个固定版本共用视图切换和字段排序。 */
-export function EvaluationComparison({ item, arms, results, catalog, onClose, onOpenRun }: {
+export function EvaluationComparison({ item, arms, results, catalog, onOpenRun }: {
   item: EvaluationCase;
   arms: EvaluationArm[];
   results: EvaluationResult[];
   catalog?: ModelConnectionCatalog;
-  onClose: () => void;
   onOpenRun: (result: EvaluationResult) => void;
 }) {
   const [view, setView] = useState<View>("answer");
@@ -36,12 +34,8 @@ export function EvaluationComparison({ item, arms, results, catalog, onClose, on
       !== stableSerialize({ value: Object.hasOwn(after.json, key) ? after.json[key] : undefined })));
   const alignFields = view === "answer" && Boolean(before.json && after.json && fields.length);
 
-  return <Drawer open onOpenChange={open => { if (!open) onClose(); }} ariaLabel="用例详情"
-    labels={{ close: "关闭用例详情" }} className="orbit-detail-drawer evaluation-comparison-drawer">
-    <header className="orbit-drawer-header"><h2>{item.name}</h2>
-      <Button variant="ghost" size="icon" aria-label="关闭用例详情" onClick={onClose}><X size={18} aria-hidden="true" /></Button>
-    </header>
-    <div className="orbit-drawer-body evaluation-comparison-body" data-drawer-no-drag>
+  return <section className="evaluation-comparison-body" aria-label="用例对比">
+      <h3 className="text-base font-semibold">{item.name}</h3>
       <WorkspaceDisclosure label="用例输入"><pre>{JSON.stringify(item.inputs, null, 2)}</pre></WorkspaceDisclosure>
       <Tabs value={view} onValueChange={setView} variant="segment">
         <TabsList aria-label="对比内容">
@@ -113,6 +107,5 @@ export function EvaluationComparison({ item, arms, results, catalog, onClose, on
           </>}
         </TabsContent>)}
       </Tabs>
-    </div>
-  </Drawer>;
+  </section>;
 }

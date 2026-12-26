@@ -34,6 +34,8 @@ export type EvaluationSummary = {
   id: string; name: string; target: EvaluationTarget; datasetName: string; createdAt: number;
   completed: number; total: number;
 };
+/** 评测记录按创建时间从新到旧分页。 */
+export type EvaluationHistoryPage = { items: EvaluationSummary[]; nextCursor?: string };
 export type EvaluationReport = EvaluationSummary & {
   dataset: EvaluationDataset; datasetHash: string; scorer: typeof EVALUATION_SCORER;
   arms: EvaluationArm[]; results: EvaluationResult[];

@@ -27,6 +27,20 @@ it("keeps one reserved case active and cancels queued cases across reopen", asyn
     queue.finish(first!.runId, "cancelled", {});
     expect(queue.next()).toBeUndefined();
     expect(queue.get("experiment").completed).toBe(2);
+    // 同一毫秒写入多个记录仍应可逐页打开，包括最早的报告。
+    for (let index = 0; index < 21; index++) {
+      const id = `prior-${String(index).padStart(2, "0")}`;
+      queue.create(id, input, "dataset-hash", [...arms]);
+      queue.requestCancel(id);
+    }
+    database.database.prepare("update evaluation_experiments set created_at = 1").run();
+    const firstPage = queue.history();
+    expect(firstPage.items).toHaveLength(20);
+    expect(firstPage.nextCursor).toBe(firstPage.items.at(-1)?.id);
+    const secondPage = queue.history(firstPage.nextCursor);
+    expect(secondPage.items.map(item => item.id)).toEqual(["prior-00", "experiment"]);
+    expect(secondPage.nextCursor).toBeUndefined();
+    expect(queue.get(secondPage.items[1]!.id).results.map(result => result.runId)).toEqual([first!.runId, second!.runId]);
   } finally {
     database.onModuleDestroy();
     await rm(root, { recursive: true, force: true });

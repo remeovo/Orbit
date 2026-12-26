@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
-import { EVALUATION_SCORER, type EvaluationArm, type EvaluationCase, type EvaluationDataset, type EvaluationInput, type EvaluationReport, type EvaluationResult, type EvaluationStatus, type EvaluationSummary, type EvaluationTarget } from "@orbit/runtime-contracts";
+import { EVALUATION_SCORER, type EvaluationArm, type EvaluationCase, type EvaluationDataset, type EvaluationHistoryPage, type EvaluationInput, type EvaluationReport, type EvaluationResult, type EvaluationStatus, type EvaluationSummary, type EvaluationTarget } from "@orbit/runtime-contracts";
 import { stableSerialize } from "@orbit/workflow-core";
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
@@ -39,6 +39,16 @@ export class EvaluationRepository {
   list() {
     const rows = this.storage.database.prepare(`${experimentQuery} group by e.id order by e.created_at desc, e.id desc limit 40`).all() as ExperimentRow[];
     return rows.map(summarize);
+  }
+
+  /** 按记录 ID 定位上一页末尾。同一时间创建的记录按 ID 稳定排序。 */
+  history(before?: string): EvaluationHistoryPage {
+    const size = 20;
+    const cursor = before ? "where (e.created_at, e.id) < (select created_at, id from evaluation_experiments where id = @before)" : "";
+    const rows = this.storage.database.prepare(`${experimentQuery} ${cursor} group by e.id
+      order by e.created_at desc, e.id desc limit @limit`).all({ ...(before ? { before } : {}), limit: size + 1 }) as ExperimentRow[];
+    const items = rows.slice(0, size).map(summarize);
+    return { items, ...(rows.length > size ? { nextCursor: items.at(-1)?.id } : {}) };
   }
 
   get(id: string): EvaluationReport {

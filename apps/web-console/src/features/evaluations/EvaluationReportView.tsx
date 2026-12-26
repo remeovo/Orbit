@@ -47,7 +47,7 @@ export function EvaluationReportView({ report }: { report: EvaluationReport }) {
     const interrupted = single && results.some(result => result.status === "execution_error" || result.status === "scoring_error" || result.status === "cancelled");
     return { item, results, regression, improved, priority: regression || failed ? 2 : interrupted || improved ? 1 : 0 };
   }).sort((left, right) => right.priority - left.priority);
-  const selected = rows.find(row => row.item.name === caseName);
+  const selected = rows.find(row => row.item.name === caseName) ?? (compareAgent ? rows[0] : undefined);
   const columns: TableColumn<CaseRow>[] = [
     { key: "case", header: "用例", width: single ? "60%" : "28%", cell: ({ item, regression, improved }) => <div className="grid justify-items-start gap-1">
       <Button size="sm" variant="ghost" className="max-w-full justify-start truncate" onClick={() => setCaseName(item.name)}>{item.name}</Button>
@@ -93,15 +93,29 @@ export function EvaluationReportView({ report }: { report: EvaluationReport }) {
         })}
       </CardContent>
     </Card>
-    <section aria-label={single ? "逐例验收结果" : "逐例版本对比"}>
+    {compareAgent && selected ? <div className="evaluation-detail-layout">
+      <Card size="compact" className="self-start">
+        <CardHeader><CardTitle as="h3">用例</CardTitle></CardHeader>
+        <CardContent><nav className="evaluation-case-list" aria-label="用例列表">
+          {rows.map(row => <Button key={row.item.name} type="button" size="sm" variant={selected === row ? "outline" : "ghost"}
+            aria-current={selected === row ? "true" : undefined} onClick={() => setCaseName(row.item.name)}
+            className="h-auto w-full justify-start px-2 py-2">
+            <span className="grid min-w-0 text-left">
+              <span className="whitespace-normal break-words">{row.item.name}</span>
+              <span className="whitespace-normal text-xs text-muted-foreground">{row.regression ? "候选退步" : row.improved ? "候选通过" : row.results.map(resultLabel).join(" → ")}</span>
+            </span>
+          </Button>)}
+        </nav></CardContent>
+      </Card>
+      <EvaluationComparison key={selected.item.name} item={selected.item} arms={report.arms}
+        results={selected.results} catalog={catalog} onOpenRun={result => open(result, selected.item.name)} />
+    </div> : <section aria-label={single ? "逐例验收结果" : "逐例版本对比"}>
       <Table className="rounded-xl" data={rows} columns={columns} getRowId={row => row.item.name} rowHeight={64}
         minColumnWidth={110} height={Math.min(388, (rows.length + 1) * 64 + 1)} />
-    </section>
+    </section>}
     <WorkspaceDisclosure label="数据集与版本记录"><p>评分规则 <code>{report.scorer}</code></p><p>数据集 <code>{report.datasetHash}</code></p>
       {report.arms.map(arm => <p key={arm.key}>{displayArm(arm.key)} <code>{arm.versionId}</code> <code>{arm.contentHash}</code>{arm.modelId && <> · <code>{arm.modelId}</code></>}</p>)}
       <pre>{JSON.stringify(report.dataset, null, 2)}</pre></WorkspaceDisclosure>
-    {selected && !run && compareAgent && <EvaluationComparison key={selected.item.name} item={selected.item} arms={report.arms}
-      results={selected.results} catalog={catalog} onClose={() => setCaseName(undefined)} onOpenRun={result => open(result, selected.item.name)} />}
     {selected && !run && !compareAgent && <Drawer open onOpenChange={open => { if (!open) setCaseName(undefined); }}
       ariaLabel="用例详情" labels={{ close: "关闭用例详情" }} className="orbit-detail-drawer">
       <header className="orbit-drawer-header"><h2>{selected.item.name}</h2>
