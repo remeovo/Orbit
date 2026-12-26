@@ -96,14 +96,15 @@ export function EvaluationReportView({ report }: { report: EvaluationReport }) {
       <header className="orbit-drawer-header"><h2>{selected.item.name}</h2>
         <Button variant="ghost" size="icon" aria-label="关闭用例详情" onClick={() => setCaseName(undefined)}><X size={18} aria-hidden="true" /></Button>
       </header>
-      <div className="orbit-drawer-body grid gap-3" data-drawer-no-drag>
+      <div className="orbit-drawer-body grid content-start gap-3" data-drawer-no-drag>
         <WorkspaceDisclosure label="用例输入"><pre>{JSON.stringify(selected.item.inputs, null, 2)}</pre></WorkspaceDisclosure>
         {selected.results.map(result => <Card size="compact" key={result.arm}>
           <CardHeader><CardTitle as="h3">{displayArm(result.arm)}</CardTitle>
             <CardAction><AnimatedBadge size="sm" status={tones[result.status]}>{resultLabel(result)}</AnimatedBadge></CardAction>
           </CardHeader>
           {(result.error || result.checks?.length) && <CardContent className="grid gap-2">
-            {result.error && <code>{result.error}</code>}
+            {result.error === "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID" && <p>模型返回的内容不符合发布版本的输出格式。打开「查看运行」可定位缺失或类型不匹配的字段。</p>}
+            {result.error && <code className="break-all">{result.error}</code>}
             {Boolean(result.checks?.length) && <p className="text-sm text-muted-foreground">{result.checks?.filter(check => check.passed).length} / {result.checks?.length} 条断言通过</p>}
             {result.checks?.flatMap((check, index) => check.passed ? [] : [<div key={index}>
               <code>{check.path.join(".") || "完整输出"}</code>

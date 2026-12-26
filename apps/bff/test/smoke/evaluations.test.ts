@@ -42,7 +42,7 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
       res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "Fixture rejected request" } }));
       return;
     }
-    const content = JSON.stringify({ owner: skill === "v1" ? null : "李明", evidence: "整理台账" });
+    const content = raw.includes("EVAL_INVALID_OUTPUT") ? "{}" : JSON.stringify({ owner: skill === "v1" ? null : "李明", evidence: "整理台账" });
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     for (const choice of [{ delta: { role: "assistant", content }, finish_reason: null }, { delta: {}, finish_reason: "stop" }]) {
       res.write(`data: ${JSON.stringify({ id: "eval", object: "chat.completion.chunk", created: 1, model, choices: [{ index: 0, ...choice }] })}\n\n`);
@@ -190,6 +190,13 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
     expect(interruptedReport.results.map(row => row.status)).toEqual(["execution_error"]);
     expect((await request(`evaluations/${interrupted.id}/gate`)).data.gate).toBe("inconclusive");
 
+    const { data: invalidOutput } = await request("evaluations", "POST", {
+      name: "单版验收输出契约不符", target: acceptanceTarget,
+      dataset: { ...dataset, cases: [{ ...dataset.cases[0], inputs: { notes: "EVAL_INVALID_OUTPUT" } }] },
+    }, 202);
+    const invalidOutputReport = await finish(invalidOutput.id, 1);
+    expect(invalidOutputReport.results[0]).toMatchObject({ status: "failed", runStatus: "failed", error: "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID" });
+
     const executablePath = process.env.ORBIT_EVALUATION_BROWSER_EXECUTABLE;
     if (executablePath) {
       const staticServer = createStaticWebFixture();
@@ -243,6 +250,20 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           await history.getByRole("button", { name: /单版验收执行异常/ }).click();
           await report.getByText("结果待确认", { exact: true }).waitFor();
           await report.getByText("执行异常", { exact: true }).waitFor();
+          await history.getByRole("button", { name: /单版验收输出契约不符/ }).click();
+          await report.getByText("输出契约不符", { exact: true }).waitFor();
+          await report.getByRole("button", { name: "缺失负责人", exact: true }).click();
+          const inputButton = details.getByRole("button", { name: "用例输入", exact: true });
+          const acceptanceHeading = details.getByRole("heading", { name: "验收版本", exact: true });
+          await acceptanceHeading.waitFor();
+          const inputBounds = (await inputButton.boundingBox())!;
+          const headingBounds = (await acceptanceHeading.boundingBox())!;
+          expect(headingBounds.y - inputBounds.y - inputBounds.height).toBeLessThan(55);
+          await details.getByRole("button", { name: "查看运行", exact: true }).click();
+          const invalidRun = page.getByRole("dialog", { name: "Workflow 运行详情" });
+          await invalidRun.getByText(/缺少必填.*owner/).waitFor();
+          await invalidRun.getByRole("button", { name: "关闭详情", exact: true }).click();
+          await details.getByRole("button", { name: "关闭用例详情", exact: true }).click();
           await page.goto(`${origin}/studio`);
           await page.getByRole("button", { name: "Agent", exact: true }).click();
           await page.getByRole("button", { name: `打开 ${profile.name}`, exact: true }).click();

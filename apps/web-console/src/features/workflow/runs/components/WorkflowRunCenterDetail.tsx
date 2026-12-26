@@ -15,6 +15,12 @@ import { WorkflowRunInterruptCard } from "./WorkflowRunInterruptCard";
 
 const nodeLabels = { pending: "等待", ready: "就绪", running: "运行中", waiting: "等待处理", succeeded: "成功", failed: "失败", skipped: "已跳过", cancelled: "已取消" };
 
+function outputDiagnostics(details: unknown): string[] {
+  if (!details || typeof details !== "object" || !("schemaDiagnostics" in details) || !Array.isArray(details.schemaDiagnostics)) return [];
+  const issues: unknown[] = details.schemaDiagnostics;
+  return issues.flatMap(issue => issue && typeof issue === "object" && "message" in issue && typeof issue.message === "string" ? [issue.message] : []);
+}
+
 /** 打开详情只观察这一条运行，控制动作继续走已有的 BFF 和 Runtime。 */
 export function WorkflowRunCenterDetail({ item, onClose, onChanged, readOnly = false }: {
   item: WorkflowRunCenterItem;
@@ -136,7 +142,11 @@ export function WorkflowRunCenterDetail({ item, onClose, onChanged, readOnly = f
         {!readOnly && <WorkflowRunInterruptCard run={run} decisionPending={working} onResume={decision => void act(() => resumeWorkflowRun(id, decision))} />}
         {status === "waiting" && run.waiting?.waiting?.kind !== "approval" && <p role="status">{run.waiting?.reason ?? "运行正在等待输入。"}</p>}
         {traces.length > 0 && <section aria-label="节点执行"><h3>节点执行</h3><ul className="orbit-run-center-nodes">
-          {traces.map(trace => <li key={trace.key}><span>{trace.label}</span><span>{nodeLabels[trace.status] ?? trace.status}</span>{trace.error && <p>{trace.error.message}</p>}</li>)}
+          {traces.map(trace => <li key={trace.key}>
+            <span>{trace.label}</span><span>{nodeLabels[trace.status] ?? trace.status}</span>
+            {trace.error && <p>{trace.error.message}</p>}
+            {outputDiagnostics(trace.error?.details).map((message, index) => <p key={index}>{message}</p>)}
+          </li>)}
         </ul></section>}
         <WorkspaceDisclosure label="运行输入"><pre>{JSON.stringify(run.inputs, null, 2)}</pre></WorkspaceDisclosure>
         {run.output !== undefined && <WorkspaceDisclosure label="运行输出" defaultOpen><pre>{JSON.stringify(run.output, null, 2)}</pre></WorkspaceDisclosure>}
