@@ -19,6 +19,8 @@ export type WorkflowExecutorContext = {
   nodeInstanceId?: string;
   /** 当前 executor attempt，从 1 开始。 */
   attempt: number;
+  /** 当前节点从故障恢复开始执行，可以先复用持久化的子运行。 */
+  recovering?: boolean;
   inputs: Record<string, unknown>;
   requestContext?: Record<string, unknown>;
   resumeData?: unknown;

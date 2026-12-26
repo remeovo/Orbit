@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { assertWorkflowOutputBudget, WORKFLOW_OUTPUT_LIMITS } from "@orbit/workflow-core";
 import { isTerminalWorkflowRunStatus, stableSerialize, type AgentVersion, type WorkflowIR, type WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { RuntimePortError } from "@orbit/runtime-contracts";
@@ -33,6 +34,10 @@ export type StoredMastraWorkflowRun = {
   /** 创建时的可信组织归属，随运行持久化；缺省仅表示历史本地运行。 */
   tenant?: ServiceTenantIdentity;
   interruptDecision?: WorkflowInterruptDecisionReceipt;
+  /** 最后一次被接受的恢复操作及其节点尝试，先于启动原生恢复持久化。 */
+  recoveryClaim?: { id: string; nodeId: string; attempt: number };
+  /** 已派发、尚无成功回执的写入，只保留本次调用的身份。 */
+  pendingToolWrites?: Record<string, { nodeId: string; toolId: string }>;
   retentionExpiresAt?: number;
 };
 
@@ -104,12 +109,37 @@ export class MastraWorkflowRunRepository {
       if (!current) throw new RuntimePortError("RUNTIME_NOT_FOUND", `Workflow run ${record.snapshot.id} 不存在。`);
       assertIdentity(current, record);
       if (isTerminalWorkflowRunStatus(current.snapshot.status)) return current;
-      const next = isTerminalWorkflowRunStatus(record.snapshot.status) && record.retentionExpiresAt === undefined
-        ? { ...record, retentionExpiresAt: this.now() + this.terminalRetentionMs }
-        : record;
+      const terminal = isTerminalWorkflowRunStatus(record.snapshot.status);
+      const next = { ...record, pendingToolWrites: terminal ? undefined : current.pendingToolWrites,
+        retentionExpiresAt: record.retentionExpiresAt ?? (terminal ? this.now() + this.terminalRetentionMs : undefined) };
       this.assertBudget(next);
       await this.repository.put(db, next);
       return next;
+    });
+  }
+
+  /** 先于工具派发提交写入意图，事务失败时不调用工具。 */
+  async recordToolDispatch(runId: string, nodeId: string, toolId: string): Promise<string> {
+    const callId = randomUUID();
+    await this.repository.write(async (db) => {
+      const current = await this.repository.get(db, runId);
+      if (!current || current.snapshot.status !== "running") {
+        throw new RuntimePortError("RUNTIME_TERMINAL_CONFLICT", `Workflow run ${runId} 未处于执行中。`);
+      }
+      const next = { ...current, pendingToolWrites: { ...current.pendingToolWrites, [callId]: { nodeId, toolId } } };
+      this.assertBudget(next);
+      await this.repository.put(db, next);
+    });
+    return callId;
+  }
+
+  /** 成功回执已收到，原子清除对应调用的待核对标记。 */
+  async confirmToolDispatch(runId: string, callId: string): Promise<void> {
+    await this.repository.write(async (db) => {
+      const current = await this.repository.get(db, runId);
+      if (!current?.pendingToolWrites?.[callId]) return;
+      delete current.pendingToolWrites[callId];
+      await this.repository.put(db, current);
     });
   }
 
@@ -117,12 +147,12 @@ export class MastraWorkflowRunRepository {
     return this.repository.read((db) => this.repository.get(db, runId, this.now()));
   }
 
-  /** 启动时逐条读取需要确认结果的组织运行。 */
-  async *listInterruptedCandidates(): AsyncGenerator<StoredMastraWorkflowRun> {
+  /** 启动时逐条读取上个进程遗留的运行。 */
+  async *listInterruptedCandidates(scope: "organization" | "local"): AsyncGenerator<StoredMastraWorkflowRun> {
     let lastId: string | null = null;
     while (true) {
       const { rows } = await this.repository.read((db) => db.execute(
-        `SELECT id FROM orbit_workflow_runs WHERE issuer IS NOT NULL AND status IN ('running', 'queued')
+        `SELECT id FROM orbit_workflow_runs WHERE ${scope === "local" ? "issuer IS NULL" : "issuer IS NOT NULL"} AND status IN ('running', 'queued')
          ${lastId === null ? "" : "AND id > ?"} ORDER BY id LIMIT ?`,
         lastId === null ? [CLEANUP_BATCH_SIZE] : [lastId, CLEANUP_BATCH_SIZE],
       ));

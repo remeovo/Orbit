@@ -1,0 +1,110 @@
+import { createServer, request, type Server } from "node:http";
+import type { WorkbenchSessionView } from "@orbit/runtime-contracts";
+import type { WorkflowRunSnapshot, WorkflowVersion } from "@orbit/workflow-core";
+import { readFile } from "node:fs/promises";
+import { chromium } from "playwright";
+import { expect, it, vi } from "vitest";
+import { contractReport, contractText, startContractRecoveryFixture } from "../../../agent-cli/test/fixtures/workflow-crash-recovery.js";
+import { createStaticWebFixture } from "../helpers/static-web-fixture.mjs";
+import { cleanupFixture, listenHttp } from "../helpers/workflow-http-fixture.js";
+
+const executable = process.env.ORBIT_BROWSER_EXECUTABLE;
+const close = (server: Server) => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); });
+
+async function openWorkbench(apiUrl: string, cleanups: Array<() => Promise<void>>) {
+  const web = createStaticWebFixture();
+  const webUrl = await listenHttp(web);
+  cleanups.push(() => close(web));
+  const proxy = createServer((req, res) => {
+    const path = req.url ?? "/";
+    const upstream = request(new URL(path, path.startsWith("/api/") ? apiUrl : webUrl), { method: req.method, headers: req.headers }, response => {
+      res.writeHead(response.statusCode ?? 502, response.headers);
+      response.pipe(res);
+    });
+    upstream.on("error", () => res.destroy());
+    req.pipe(upstream);
+  });
+  const origin = await listenHttp(proxy);
+  cleanups.push(() => close(proxy));
+  const browser = await chromium.launch({ executablePath: executable });
+  cleanups.push(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1320, height: 900 } });
+  page.setDefaultTimeout(12_000);
+  return { page, origin };
+}
+
+it.skipIf(!executable && process.env.ORBIT_WORKFLOW_RECOVERY_BROWSER !== "1")("Chrome 从主对话和运行中心继续同一条中断的合同审查", async () => {
+  const qa = await startContractRecoveryFixture();
+  const cleanups = [qa.close];
+  try {
+    const { origin, page } = await openWorkbench(qa.baseUrl, cleanups);
+    await page.goto(`${origin}/studio`);
+    await page.locator(".orbit-chat-prompt textarea").fill(`用合同审查流程提取条款、审查风险并生成报告。原文：${contractText}`);
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await page.getByRole("button", { name: "查看结果", exact: true }).waitFor();
+    const sessionId = await page.evaluate(() => sessionStorage.getItem("orbit:workbench-session"));
+    const view = await qa.api<WorkbenchSessionView>(`/api/workbench/sessions/${sessionId}`);
+    const id = view.resources.find(resource => resource.type === "run")!.id;
+    const wait = { timeout: 12_000, interval: 100 };
+    const atAnalysis = (count: number) => vi.waitFor(() => expect(qa.requests.filter(item => item.body.model === "analyze")).toHaveLength(count), wait);
+    await atAnalysis(1);
+    await qa.restartAgent();
+    await page.getByRole("button", { name: "查看结果", exact: true }).click();
+    const workbench = page.getByRole("dialog", { name: "运行详情", exact: true });
+    await workbench.getByRole("heading", { name: "在「风险审查」中断" }).waitFor();
+    await workbench.getByRole("button", { name: "继续运行", exact: true }).click();
+    await atAnalysis(2);
+    await qa.restartAgent();
+    await workbench.getByRole("button", { name: "关闭结果" }).click();
+    await page.getByRole("button", { name: "Workflow", exact: true }).click();
+    await page.getByRole("tab", { name: "运行中心" }).click();
+    await page.getByRole("button", { name: "按运行类型筛选" }).click();
+    await page.getByRole("option", { name: "草稿试跑", exact: true }).click();
+    await page.getByRole("button", { name: /合同审查.*草稿试跑/ }).click();
+    const center = page.getByRole("dialog", { name: "Workflow 运行详情" });
+    await center.getByRole("heading", { name: "在「风险审查」中断" }).waitFor();
+    qa.fault.holdAnalysis = false;
+    await center.getByRole("button", { name: "继续运行", exact: true }).click();
+    await center.getByText(contractReport, { exact: false }).waitFor();
+    const done = await qa.api<WorkflowRunSnapshot>(`/api/workflow-runs/${id}`);
+    expect(done).toMatchObject({ id, status: "succeeded", output: { result: { text: contractReport } } });
+    expect(qa.requests.filter(item => item.body.model !== "driver").map(item => item.body.model))
+      .toEqual(["extract", "analyze", "analyze", "analyze", "report"]);
+  } finally { await cleanupFixture(cleanups); }
+}, 60_000);
+
+it.skipIf(!executable && process.env.ORBIT_WORKFLOW_RECOVERY_BROWSER !== "1")("Chrome 显示合同归档结果待核对并隐藏原输入复跑", async () => {
+  const qa = await startContractRecoveryFixture({ holdTool: "write_file" });
+  const cleanups = [qa.close];
+  try {
+    const { origin, page } = await openWorkbench(qa.baseUrl, cleanups);
+    const wait = { timeout: 12_000, interval: 100 };
+    const ledgerEntry = "write_file:contract-30-days.txt\n";
+    const ledger = (times: number) => vi.waitFor(async () => expect(await readFile(qa.ledger, "utf8")).toBe(ledgerEntry.repeat(times)), wait);
+    await page.goto(`${origin}/studio`);
+    await page.locator(".orbit-chat-prompt textarea").fill(`帮我归档这份合同。${contractText}`);
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await page.getByRole("button", { name: "查看结果", exact: true }).waitFor();
+    await ledger(1);
+    await qa.restartAgent();
+    await page.getByRole("button", { name: "查看结果", exact: true }).click();
+    const workbench = page.getByRole("dialog", { name: "运行详情", exact: true });
+    await workbench.getByRole("status").filter({ hasText: /^结果待核对/ }).waitFor();
+    await workbench.getByText(/write_file 的写入结果待核对/).waitFor();
+    expect(await workbench.getByRole("button", { name: "按原输入复跑" }).count()).toBe(0);
+    expect(await workbench.getByRole("button", { name: "继续运行" }).count()).toBe(0);
+    await workbench.getByRole("button", { name: "关闭结果" }).click();
+
+    const version = await qa.api<WorkflowVersion>(`/api/workflows/${qa.draft.id}/publish`, { expectedRevision: qa.draft.revision });
+    const run = await qa.api<WorkflowRunSnapshot>("/api/workflow-runs", { workflowId: qa.draft.id, mode: "production", versionId: version.id, inputs: { text: contractText } });
+    await ledger(2);
+    await qa.restartAgent();
+    await page.getByRole("button", { name: "Workflow", exact: true }).click();
+    await page.getByRole("tab", { name: "运行中心" }).click();
+    await page.getByRole("button", { name: new RegExp(run.id.slice(0, 8)) }).click();
+    const detail = page.getByRole("dialog", { name: "Workflow 运行详情" });
+    await detail.getByText("结果待核对", { exact: true }).waitFor();
+    expect(await detail.getByRole("button", { name: "使用原输入重跑" }).count()).toBe(0);
+    expect(await readFile(qa.ledger, "utf8")).toBe(ledgerEntry.repeat(2));
+  } finally { await cleanupFixture(cleanups); }
+}, 60_000);

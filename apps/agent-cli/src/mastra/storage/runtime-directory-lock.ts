@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { resolveMastraRuntimePaths } from "./paths.js";
 
-/** 为持久化 SaaS 宿主独占本机运行目录，进程退出时由系统释放连接锁。 */
+/** 为持久化 HTTP 宿主独占本机运行目录，进程退出时由系统释放连接锁。 */
 export async function acquireRuntimeDirectoryLock(): Promise<() => void> {
   const { runtimeRoot } = resolveMastraRuntimePaths();
   await mkdir(runtimeRoot, { recursive: true });

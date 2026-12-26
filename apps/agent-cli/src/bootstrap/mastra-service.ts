@@ -16,6 +16,7 @@ import { MastraAgentDefinitionRegistry } from "../mastra/agents/definition-regis
 import { OrbitMastraAgentExecutionResolver } from "../mastra/agents/execution-resolver.js";
 import { getOrCreateMastraRuntime } from "../mastra/instance/factory.js";
 import { MastraMemoryRuntimeAdapter } from "../mastra/memory/memory-runtime-adapter.js";
+import { MastraWorkflowRunRepository } from "../mastra/storage/workflow-run-repository.js";
 import { MastraToolExecutionAdapter } from "../mastra/tools/tool-execution-adapter.js";
 import { MASTRA_WORKFLOW_ADAPTER_VERSION, MastraWorkflowCompilerAdapter } from "../mastra/workflows/compiler-adapter.js";
 import { MastraWorkflowAgentExecutor } from "../mastra/workflows/agent-executor.js";
@@ -39,7 +40,7 @@ const MASTRA_RUNTIME_VERSION = "1.52.1";
 export async function createMastraAgentService(
   deps: Pick<AgentAppRuntimeDeps, "toolService" | "modelPolicyService" | "model" | "promptSource">,
   host: AgentHost,
-  options: { localSpace?: boolean; localWorkflowSchedules?: boolean; organizationModels?: MastraWorkflowAgentResolver & Partial<OrganizationTextGenerator>; recoverOrganizationWorkflows?: boolean } = {},
+  options: { localSpace?: boolean; localWorkflowSchedules?: boolean; organizationModels?: MastraWorkflowAgentResolver & Partial<OrganizationTextGenerator>; recoverOrganizationWorkflows?: boolean; recoverLocalWorkflows?: boolean } = {},
 ): Promise<AgentService> {
   const organizationModels = options.organizationModels ?? createOrganizationModelResolver();
   const modelCatalog = new ModelCatalog();
@@ -70,7 +71,8 @@ export async function createMastraAgentService(
     await agentSpace.recover();
   }
   const productTools = new ToolServiceExecutionPort(deps.toolService, memory);
-  const tools = new MastraToolExecutionAdapter(productTools);
+  const runs = new MastraWorkflowRunRepository();
+  const tools = new MastraToolExecutionAdapter(productTools, { workflowWrites: options.recoverLocalWorkflows ? runs : undefined });
   const agentRegistry = new MastraAgentDefinitionRegistry({ mastra: shared.mastra, maxIdleAgents: 32 });
   const agentResolver = new OrbitMastraAgentExecutionResolver({
     registry: agentRegistry,
@@ -107,13 +109,16 @@ export async function createMastraAgentService(
     }))
     .register(new MastraWorkflowToolExecutor(tools));
   const workflow = new MastraWorkflowRuntimeAdapter({
+    runs,
     tenantModelsEnabled: !!organizationModels,
+    localRecovery: options.recoverLocalWorkflows,
     compiler: new MastraWorkflowCompilerAdapter({
       mastra: shared.mastra,
       executors: workflowExecutors,
     }),
   });
   if (options.recoverOrganizationWorkflows) await workflow.recoverInterruptedRuns();
+  if (options.recoverLocalWorkflows) await workflow.recoverInterruptedRuns("local");
   const gateway: RuntimeGateway = createRuntimeGateway({ agent, workflow, tools, memory });
   return new AgentService(deps, host, {
     organizationChat,

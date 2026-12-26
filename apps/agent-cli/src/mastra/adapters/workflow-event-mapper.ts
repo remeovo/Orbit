@@ -460,6 +460,7 @@ export class MastraWorkflowEventMapper {
         nodeId,
         reason: next.waiting?.reason ?? "Mastra Workflow suspended",
         ...(next.waiting?.waiting ? { waiting: next.waiting.waiting } : {}),
+        ...(next.waiting?.recovery ? { recovery: next.waiting.recovery } : {}),
       });
     }
     if (next.status === "succeeded" && next.output) {

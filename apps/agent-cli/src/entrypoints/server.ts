@@ -46,7 +46,8 @@ export async function runServer(options: RunServerOptions = {}): Promise<AgentSe
   if (mode === "saas" && !agentServiceToken) throw new Error("SaaS Agent requires service credentials");
   const bindAddress = options.bindAddress ?? resolveAgentHttpHost();
   assertAgentServiceListenAddress(bindAddress, agentServiceToken);
-  const releaseRuntime = mode === "saas" && isLocalPersistenceEnabled() ? await acquireRuntimeDirectoryLock() : undefined;
+  const localRecovery = mode === "local" && !options.service && !options.serverFactory && isLocalPersistenceEnabled();
+  const releaseRuntime = (mode === "saas" && isLocalPersistenceEnabled() || localRecovery) ? await acquireRuntimeDirectoryLock() : undefined;
   let server: AgentServerLike | undefined;
   try {
     let service = options.service;
@@ -58,6 +59,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<AgentSe
         localWorkflowSchedules: mode === "local" && !options.serverFactory && isLocalPersistenceEnabled(),
         localSpace: mode === "local" && !!agentServiceToken,
         recoverOrganizationWorkflows: mode === "saas",
+        recoverLocalWorkflows: localRecovery,
       });
     }
     const http = options.serverFactory

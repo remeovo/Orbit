@@ -24,6 +24,7 @@ const schema = `CREATE TABLE IF NOT EXISTS orbit_workflow_runs (
 );
 CREATE INDEX IF NOT EXISTS orbit_workflow_runs_unfinished ON orbit_workflow_runs (issuer, tenant_id, status) WHERE ${unfinished};
 CREATE INDEX IF NOT EXISTS orbit_workflow_runs_interrupted ON orbit_workflow_runs (id) WHERE issuer IS NOT NULL AND status IN ('running', 'queued');
+CREATE INDEX IF NOT EXISTS orbit_workflow_runs_local_interrupted ON orbit_workflow_runs (id) WHERE issuer IS NULL AND status IN ('running', 'queued');
 CREATE INDEX IF NOT EXISTS orbit_workflow_runs_retention ON orbit_workflow_runs (retain_until) WHERE retain_until IS NOT NULL;
 CREATE INDEX IF NOT EXISTS orbit_workflow_runs_decision_expiry ON orbit_workflow_runs (decision_expires) WHERE decision_expires IS NOT NULL;
 CREATE TABLE IF NOT EXISTS orbit_workflow_run_migrations (version INTEGER PRIMARY KEY);`;

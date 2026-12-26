@@ -3,6 +3,7 @@ import { createTool, noopObserve, type Tool } from "@mastra/core/tools";
 import type { ToolsInput } from "@mastra/core/agent";
 import type { PublicSchema } from "@mastra/core/schema";
 import { RequestContext } from "@mastra/core/request-context";
+import type { MastraWorkflowRunRepository } from "../storage/workflow-run-repository.js";
 
 export const ORBIT_OWNER_ID_KEY = "orbitOwnerId";
 export const ORBIT_EXECUTOR_KIND_KEY = "orbitExecutorKind";
@@ -22,6 +23,7 @@ type ToolAfterHookContext = ToolHookContext & {
 };
 
 type AdapterHooks = {
+  workflowWrites?: Pick<MastraWorkflowRunRepository, "recordToolDispatch" | "confirmToolDispatch">;
   beforeExecute?: (context: ToolHookContext) => void | Promise<void>;
   afterExecute?: (context: ToolAfterHookContext) => void | Promise<void>;
 };
@@ -158,7 +160,11 @@ export class MastraToolExecutionAdapter implements ToolExecutionPort {
         };
         await this.hooks.beforeExecute?.({ descriptor, command });
         try {
+          const writes = this.hooks.workflowWrites;
+          const callId = writes && kind === "workflow" && runId && nodeId && (!descriptor.traits.readOnly || descriptor.traits.sideEffecting)
+            ? await writes.recordToolDispatch(runId, nodeId, descriptor.id) : undefined;
           const result = await this.port.execute(command);
+          if (callId && runId) await writes?.confirmToolDispatch(runId, callId);
           context.observe?.log("info", "Orbit Tool execution completed", {
             toolId: descriptor.id,
             auditId: result.auditId,

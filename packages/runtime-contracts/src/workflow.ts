@@ -83,6 +83,8 @@ export interface WorkflowRuntimePort {
   cancel(command: CancelWorkflowRunCommand): Promise<WorkflowRunSnapshot>;
   events(query: WorkflowRuntimeEventQuery): AsyncIterable<WorkflowRuntimeEvent>;
   resume(command: ResumeWorkflowRunCommand): Promise<WorkflowRunSnapshot>;
+  /** 以单次令牌继续被中断的本地运行。旧 Runtime 可不支持。 */
+  recover?(command: { runId: string; recoveryId: string }): Promise<WorkflowRunSnapshot>;
 }
 
 export type { WorkflowRunSnapshot, WorkflowRuntimeEvent };

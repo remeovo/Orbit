@@ -35,6 +35,9 @@ export type WorkflowRuntimeError = {
   details?: Record<string, unknown>;
 };
 
+/** 写入工具已派发，Runtime 在确认结果前退出。 */
+export const WORKFLOW_TOOL_RECONCILIATION_REQUIRED = "WORKFLOW_TOOL_RECONCILIATION_REQUIRED";
+
 /** 跨 Agent、BFF 和 Web 共享的节点运行快照。 */
 export type WorkflowNodeRunSnapshot = {
   nodeId: string;
@@ -74,11 +77,15 @@ export type WorkflowAgentVersionIdentity = {
   modelId?: string;
 };
 
-/** 当前 waiting 原因及可选审批元数据。 */
+/** 用户确认恢复当前检查点时使用的单次令牌。 */
+export type WorkflowRunRecovery = { id: string };
+
+/** 当前等待原因及审批或故障恢复信息。 */
 export type WorkflowRunWaitingSnapshot = {
   nodeId: string;
   reason: string;
   waiting?: WorkflowWaitingMetadata;
+  recovery?: WorkflowRunRecovery;
 };
 
 /** 阶段 E 生产能力的稳定标识；它们是功能门禁，不是 Runtime backend selector。 */
@@ -214,7 +221,7 @@ export type WorkflowRuntimeEvent =
   | (RuntimeEventBase & WorkflowExecutionEventIdentity & { type: "node.output"; nodeId: string; output: Record<string, unknown>; delta?: string })
   | (RuntimeEventBase & WorkflowExecutionEventIdentity & { type: "node.input"; nodeId: string; input: Record<string, unknown>; agentVersion?: WorkflowAgentVersionIdentity })
   | (RuntimeEventBase & { type: "run.output"; output: Record<string, unknown> })
-  | (RuntimeEventBase & { type: "run.waiting"; nodeId: string; reason: string; waiting?: WorkflowWaitingMetadata });
+  | (RuntimeEventBase & { type: "run.waiting"; nodeId: string; reason: string; waiting?: WorkflowWaitingMetadata; recovery?: WorkflowRunRecovery });
 
 /** 判断运行状态是否为不可逆终态。 */
 export function isTerminalWorkflowRunStatus(status: WorkflowRunStatus): boolean {
@@ -261,10 +268,12 @@ export function applyWorkflowRuntimeEventToSnapshot(
   if (event.type === "run.waiting") {
     return {
       ...run,
+      ...(event.recovery ? { status: "waiting" as const } : {}),
       waiting: {
         nodeId: event.nodeId,
         reason: event.reason,
         ...(event.waiting ? { waiting: event.waiting } : {}),
+        ...(event.recovery ? { recovery: event.recovery } : {}),
       },
     };
   }
@@ -289,6 +298,7 @@ export function applyWorkflowRuntimeEventToSnapshot(
   const sameIteration = !event.instanceId || previousInstance?.iterationIndex === event.iterationIndex;
   const previousAttempt = event.instanceId ? previousInstance?.attempt ?? 0 : current.attempt;
   const staleAttempt = event.type === "node.status" && sameIteration && event.attempt < previousAttempt;
+  const startsNewAttempt = event.type === "node.status" && event.status === "running" && event.attempt > previousAttempt;
   // foreach 的单分支进度属于实例，不能覆盖整个容器的状态或聚合输出。
   const containerProgress = Boolean(event.instanceId && event.containerId === event.nodeId);
   const nodeRuns = containerProgress ? run.nodeRuns : event.type === "node.status"
@@ -299,9 +309,9 @@ export function applyWorkflowRuntimeEventToSnapshot(
           status: event.status,
           attempt: event.attempt,
           error: event.status === "succeeded" || event.attempt > current.attempt ? event.error : event.error ?? current.error,
-          startedAt: event.status === "running" ? current.startedAt ?? event.at : current.startedAt,
-          finishedAt: isTerminalWorkflowNodeStatus(event.status) ? event.at : current.finishedAt,
-          durationMs: isTerminalWorkflowNodeStatus(event.status) && current.startedAt !== undefined
+          startedAt: startsNewAttempt ? event.at : event.status === "running" ? current.startedAt ?? event.at : current.startedAt,
+          finishedAt: startsNewAttempt ? undefined : isTerminalWorkflowNodeStatus(event.status) ? event.at : current.finishedAt,
+          durationMs: startsNewAttempt ? undefined : isTerminalWorkflowNodeStatus(event.status) && current.startedAt !== undefined
             ? event.at - current.startedAt
             : current.durationMs,
         },
@@ -332,8 +342,8 @@ export function applyWorkflowRuntimeEventToSnapshot(
             status: event.status,
             attempt: event.attempt,
             error: event.status === "succeeded" || event.attempt > instance.attempt ? event.error : event.error ?? instance.error,
-            startedAt: event.status === "running" ? instance.startedAt ?? event.at : instance.startedAt,
-            finishedAt: isTerminalWorkflowNodeStatus(event.status) ? event.at : instance.finishedAt,
+            startedAt: startsNewAttempt ? event.at : event.status === "running" ? instance.startedAt ?? event.at : instance.startedAt,
+            finishedAt: startsNewAttempt ? undefined : isTerminalWorkflowNodeStatus(event.status) ? event.at : instance.finishedAt,
           }
         : {
             ...instance,

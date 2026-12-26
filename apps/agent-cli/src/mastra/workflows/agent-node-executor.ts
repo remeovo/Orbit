@@ -131,7 +131,8 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
       skillBindings: structuredClone(version.skillPolicy.bindings),
       sessionId: stableId("workflow-agent-session", identityParts),
       resourceId: stableId("workflow-resource", [ownerId, context.runId]),
-      threadId: stableId("workflow-agent-thread", identityParts),
+      // 恢复的新尝试从相同产品输入开始，避免把旧尝试的半截对话读回模型。
+      threadId: stableId("workflow-agent-thread", context.recovering && context.attempt > 1 ? [...identityParts, childRunId] : identityParts),
       messages: [
         ...version.instructions.map((content) => ({ role: "system" as const, content })),
         { role: "system", content: outputInstruction },
@@ -152,7 +153,9 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
         allowedSkillIds: version.skillPolicy.bindings.map((binding) => binding.skillId),
       },
     };
-    let final: AgentRunResult | undefined;
+    // 子运行先落库，父检查点可能尚未写入，终态事件也可能尚未来得及发出。
+    const stored = context.recovering ? await this.options.runtime.getRun(childRunId) : undefined;
+    let final = stored && "text" in stored && "toolExecutions" in stored ? stored as AgentRunResult : undefined;
     let streamFailure: unknown;
     let cancellation: Promise<AgentRunSnapshot> | undefined;
     const cancelChild = (): Promise<AgentRunSnapshot> => {
@@ -185,7 +188,7 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
     const onAbort = () => { void cancelChild().catch(() => undefined); };
     context.signal.addEventListener("abort", onAbort, { once: true });
     try {
-      for await (const event of this.options.runtime.stream(command)) {
+      for await (const event of final ? [] : this.options.runtime.stream(command)) {
         if (event.type === "text.delta") context.emitDelta(event.delta, childIdentity);
         if (event.type === "tool.call") context.emitLog("info", `Agent Tool ${event.toolId} started (${event.callId})`, childIdentity);
         if (event.type === "tool.result") {

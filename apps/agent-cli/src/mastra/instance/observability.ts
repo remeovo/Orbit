@@ -8,7 +8,7 @@ const diagnosticAttributes = new Set([
   "model", "provider", "responseModel", "usage", "completionStartTime",
   "finishReason", "streaming", "stepIndex", "status", "success", "toolType",
 ]);
-const diagnosticMetadata = new Set(["orbitRunId", "orbitAgentVersion", "resumedFromSpanId"]);
+const diagnosticMetadata = new Set(["orbitRunId", "orbitAgentVersion", "orbitRecoveryId", "resumedFromSpanId"]);
 
 /** 接入本地 Langfuse，只导出定位运行所需的诊断字段。 */
 export function createMastraObservability(persistenceEnabled: boolean, env = process.env) {

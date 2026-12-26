@@ -72,6 +72,11 @@ export class WorkflowRunsController {
     return respond(res, 202, () => this.service.cancel(id));
   }
 
+  @Post(":id/recover")
+  recover(@Param("id") id: string, @Body() body: { recoveryId?: unknown }, @Res() res: ServerResponse): Promise<void> {
+    return respond(res, 202, () => this.service.recover(id, body?.recoveryId));
+  }
+
   @Post(":id/resume")
   resume(@Param("id") id: string, @Body() body: ResumeWorkflowRunInput, @Res() res: ServerResponse): Promise<void> {
     return respond(res, 200, () => this.service.resume(id, body));

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { WorkflowRunCenterItem } from "@orbit/runtime-contracts";
-import { isTerminalWorkflowRunStatus, type WorkflowDraft, type WorkflowRunSnapshot } from "@orbit/workflow-core";
-import { cancelWorkflowRun, createWorkflowRunEventStream, fetchWorkflowRun, fetchWorkflowRunDefinition, resumeWorkflowRun } from "../../../../api/workflows";
+import { isTerminalWorkflowRunStatus, WORKFLOW_TOOL_RECONCILIATION_REQUIRED, type WorkflowDraft, type WorkflowRunSnapshot } from "@orbit/workflow-core";
+import { cancelWorkflowRun, createWorkflowRunEventStream, fetchWorkflowRun, fetchWorkflowRunDefinition, recoverWorkflowRun, resumeWorkflowRun } from "../../../../api/workflows";
 import { retryWorkflowRun } from "../../../../api/workflow-run-center";
 import { Button } from "../../../../components/beui/components/motion/button/base";
 import { Drawer } from "../../../../components/beui/components/motion/drawer";
@@ -11,6 +11,7 @@ import { WorkspaceDisclosure } from "../../../../components/controls/WorkspaceDi
 import { getErrorMessage } from "../../../../lib/errors/error-factory";
 import { selectRunTraces } from "../run-trace";
 import { runModeLabels, runStatusLabels } from "../run-center-labels";
+import { WorkflowRunRecoveryCard } from "./WorkflowRunRecoveryCard";
 import { WorkflowRunInterruptCard } from "./WorkflowRunInterruptCard";
 
 const nodeLabels = { pending: "等待", ready: "就绪", running: "运行中", waiting: "等待处理", succeeded: "成功", failed: "失败", skipped: "已跳过", cancelled: "已取消" };
@@ -116,7 +117,9 @@ export function WorkflowRunCenterDetail({ item, onClose, onChanged }: {
   }
 
   const status = run?.status ?? item.status;
-  const canRetry = run?.status === "failed" && run.mode === "production" && Boolean(run.versionId);
+  const recovery = status === "waiting" ? run?.waiting?.recovery : undefined;
+  const needsReconciliation = run?.error?.code === WORKFLOW_TOOL_RECONCILIATION_REQUIRED;
+  const canRetry = !needsReconciliation && run?.status === "failed" && run.mode === "production" && Boolean(run.versionId);
   const traces = useMemo(() => run ? selectRunTraces(run, [], definition ?? { nodes: [] }) : [], [run, definition]);
   return <Drawer open onOpenChange={open => { if (!open && !working) onClose(); }}
     className="orbit-detail-drawer orbit-config-drawer orbit-run-center-drawer" ariaLabel="Workflow 运行详情" labels={{ close: "关闭运行详情" }}>
@@ -125,7 +128,7 @@ export function WorkflowRunCenterDetail({ item, onClose, onChanged }: {
       <Button variant="ghost" size="icon" aria-label="关闭详情" disabled={working} onClick={onClose}><X size={18} /></Button>
     </header>
     <div className="orbit-drawer-body orbit-run-center-detail" data-drawer-no-drag>
-      <div className="orbit-run-center-detail-meta"><span className="orbit-run-center-status" data-status={status}>{runStatusLabels[status]}</span><span>{item.version === null ? runModeLabels[item.mode] : `v${item.version}`}</span><code title={id}>{id}</code></div>
+      <div className="orbit-run-center-detail-meta"><span className="orbit-run-center-status" data-status={status}>{needsReconciliation ? "结果待核对" : recovery ? "运行中断" : runStatusLabels[status]}</span><span>{item.version === null ? runModeLabels[item.mode] : `v${item.version}`}</span><code title={id}>{id}</code></div>
       {error && <ErrorNotice message={error} onRetry={() => setRevision(value => value + 1)} />}
       {definitionError && <ErrorNotice message={definitionError} onRetry={() => setRevision(value => value + 1)} />}
       {actionError && <p role="alert" className="orbit-run-center-error">{actionError}</p>}
@@ -133,13 +136,15 @@ export function WorkflowRunCenterDetail({ item, onClose, onChanged }: {
       {run && <>
         {run.error && <p role="status" className="orbit-run-center-error">{run.error.message} <code>{run.error.code}</code></p>}
         <WorkflowRunInterruptCard run={run} decisionPending={working} onResume={decision => void act(() => resumeWorkflowRun(id, decision))} />
-        {status === "waiting" && run.waiting?.waiting?.kind !== "approval" && <p role="status">{run.waiting?.reason ?? "运行正在等待输入。"}</p>}
+        {recovery && <WorkflowRunRecoveryCard run={run} definition={definition} disabled={Boolean(working || confirming || error)}
+          onRecover={() => void act(() => recoverWorkflowRun(id, recovery.id))} />}
+        {status === "waiting" && !recovery && run.waiting?.waiting?.kind !== "approval" && <p role="status">{run.waiting?.reason ?? "运行正在等待输入。"}</p>}
         {traces.length > 0 && <section aria-label="节点执行"><h3>节点执行</h3><ul className="orbit-run-center-nodes">
           {traces.map(trace => <li key={trace.key}><span>{trace.label}</span><span>{nodeLabels[trace.status] ?? trace.status}</span>{trace.error && <p>{trace.error.message}</p>}</li>)}
         </ul></section>}
         <WorkspaceDisclosure label="运行输入"><pre>{JSON.stringify(run.inputs, null, 2)}</pre></WorkspaceDisclosure>
         {run.output !== undefined && <WorkspaceDisclosure label="运行输出" defaultOpen><pre>{JSON.stringify(run.output, null, 2)}</pre></WorkspaceDisclosure>}
-        {confirming ? <section className="orbit-run-center-confirm" aria-label={confirming === "retry" ? "确认重跑" : "确认取消运行"}>
+        {confirming && !needsReconciliation ? <section className="orbit-run-center-confirm" aria-label={confirming === "retry" ? "确认重跑" : "确认取消运行"}>
           <p>{confirming === "retry" ? `使用 ${item.version === null ? "原发布版本" : `v${item.version}`} 和下方原输入启动一次新运行。` : "取消后，本次运行将停止。"}</p>
           {confirming === "retry" && <pre>{JSON.stringify(run.inputs, null, 2)}</pre>}
           <div className="orbit-run-center-actions"><Button size="sm" variant="outline" disabled={working} onClick={() => { setConfirming(undefined); setActionError(""); }}>返回详情</Button>

@@ -163,6 +163,22 @@ describe("mastra/workflows/agent-node-executor", () => {
     expect(secondCommand.threadId).not.toBe(firstCommand.threadId);
   });
 
+  it("父检查点尚未保存时使用已落库的子结果，跳过模型请求与事件等待", async () => {
+    const port = runtime([]);
+    const result = {
+      id: deriveChildAgentRunId("parent-run", "agent-node", 1), status: "succeeded" as const,
+      createdAt: 1, sessionId: "session", resourceId: "resource", threadId: "thread",
+      binding: { backend: "mastra" as const, adapterVersion: "test" }, text: "已保存的审查结果", toolExecutions: [],
+    };
+    vi.mocked(port.getRun).mockResolvedValue(result);
+    const executor = new MastraWorkflowAgentNodeExecutor({ runtime: port, resolveVersion: () => version });
+    await expect(executor.execute({ ...context(), recovering: true })).resolves.toMatchObject({
+      outputs: { result: { text: result.text } }, eventIdentity: { childRunId: result.id },
+    });
+    expect(port.getRun).toHaveBeenCalledWith(result.id);
+    expect(port.stream).not.toHaveBeenCalled();
+  });
+
   it("缺少可信 owner 时在启动 child run 前失败", async () => {
     const port = runtime([]);
     const executor = new MastraWorkflowAgentNodeExecutor({ runtime: port, resolveVersion: () => version });

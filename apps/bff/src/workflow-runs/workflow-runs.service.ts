@@ -90,7 +90,7 @@ export class WorkflowRunsService {
   private readonly statusRefreshes = new Map<string, Promise<boolean>>();
 
   constructor(
-    @Inject(AgentProxyService) private readonly agent: Pick<AgentProxyService, "startWorkflowRun" | "workflowRun" | "cancelWorkflowRun" | "resumeWorkflowRun" | "workflowEventStream">,
+    @Inject(AgentProxyService) private readonly agent: Pick<AgentProxyService, "startWorkflowRun" | "workflowRun" | "cancelWorkflowRun" | "resumeWorkflowRun" | "recoverWorkflowRun" | "workflowEventStream">,
     @Inject(WORKFLOWS_REPOSITORY) private readonly workflows: Pick<WorkflowsRepository, "getDraft" | "getVersion">,
     @Inject(WORKFLOW_RUNS_REPOSITORY) private readonly runs: WorkflowRunsRepository,
     @Inject(AGENT_VERSION_REPOSITORY) private readonly agentVersions: AgentVersionResolver,
@@ -341,6 +341,25 @@ export class WorkflowRunsService {
       this.runs.saveRun(run);
       return this.spaceData?.project(run) ?? run;
     });
+  }
+
+  /** 本地工作台按 Runtime 发出的单次令牌请求原运行恢复。 */
+  async recover(runId: string, recoveryId: unknown): Promise<WorkflowRunSnapshot> {
+    if (this.storage.isTenantScoped) {
+      throw new WorkflowRunControlError(403, "SAAS_CAPABILITY_NOT_ISOLATED", "运行故障恢复仅供本地工作台使用。");
+    }
+    if (typeof recoveryId !== "string" || recoveryId.length !== 36) {
+      throw new WorkflowRunControlError(400, "WORKFLOW_RUN_INVALID", "恢复请求 ID 无效。");
+    }
+    this.operations.require("workflow.run");
+    const record = this.runs.getRun(runId);
+    if (!record) throw new WorkflowRunControlError(404, "WORKFLOW_RUN_NOT_FOUND", "原运行已不存在。");
+    if (this.spaceData?.read(runId)) {
+      throw new WorkflowRunControlError(409, "WORKFLOW_RUN_RECOVERY_UNAVAILABLE", "绑定空间文件的运行不支持从检查点继续。");
+    }
+    associateWorkflowRun(runId);
+    // 执行可能比回执更早完成，查询/SSE 负责收取权威状态，避免旧快照覆盖新状态。
+    return runFrom(await this.agent.recoverWorkflowRun(runId, recoveryId), { id: runId, workflowId: record.workflowId });
   }
 
   /** 验证当前 run waiting identity，并将决定薄代理到同一个 Agent Runtime run。 */
