@@ -4,7 +4,7 @@ import type { WorkflowRunSnapshot, WorkflowVersion } from "@orbit/workflow-core"
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect, it, vi } from "vitest";
-import { contractReport, contractText, startContractRecoveryFixture } from "../../../agent-cli/test/fixtures/workflow-crash-recovery.js";
+import { contractReport, contractText, shipmentAudit, shipmentText, shipmentTranslation, startContractRecoveryFixture } from "../../../agent-cli/test/fixtures/workflow-crash-recovery.js";
 import { createStaticWebFixture } from "../helpers/static-web-fixture.mjs";
 import { cleanupFixture, listenHttp } from "../helpers/workflow-http-fixture.js";
 
@@ -136,5 +136,36 @@ it.skipIf(!executable && process.env.ORBIT_WORKFLOW_RECOVERY_BROWSER !== "1")("C
     await detail.getByRole("button", { name: "重试此步骤" }).click();
     await detail.getByText(contractReport, { exact: false }).waitFor();
     expect(await readFile(qa.ledger, "utf8")).toBe("write_file:contract-30-days.txt\n");
+  } finally { await cleanupFixture(cleanups); }
+}, 60_000);
+
+
+it.skipIf(!executable && process.env.ORBIT_WORKFLOW_RECOVERY_BROWSER !== "1")("Chrome 从原运行重试出货数字审校，保留翻译", async () => {
+  const qa = await startContractRecoveryFixture({ shipment: true });
+  const cleanups = [qa.close];
+  try {
+    const { origin, page } = await openWorkbench(qa.baseUrl, cleanups);
+    await page.goto(`${origin}/studio`);
+    await page.locator(".orbit-chat-prompt textarea").fill(`并行翻译出货通知并审校数量。${shipmentText}`);
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await page.getByRole("button", { name: "查看结果", exact: true }).click();
+    const workbench = page.getByRole("dialog", { name: "运行详情", exact: true });
+    const recovery = workbench.getByRole("region", { name: "并行分支恢复" });
+    await recovery.getByRole("heading", { name: "数字审校执行失败" }).waitFor();
+    await workbench.getByText(shipmentTranslation, { exact: false }).first().waitFor();
+    await qa.restartAgent();
+    await workbench.getByRole("button", { name: "关闭结果" }).click();
+    await page.getByRole("button", { name: "Workflow", exact: true }).click();
+    await page.getByRole("tab", { name: "运行中心" }).click();
+    await page.getByRole("button", { name: "按运行类型筛选" }).click();
+    await page.getByRole("option", { name: "草稿试跑", exact: true }).click();
+    await page.getByRole("button", { name: /出货通知翻译与审校.*草稿试跑/ }).click();
+    const center = page.getByRole("dialog", { name: "Workflow 运行详情" });
+    await center.getByText("等待重试", { exact: true }).waitFor();
+    qa.fault.failAudit = false;
+    await center.getByRole("button", { name: "重试失败分支" }).click();
+    await center.getByText(shipmentAudit, { exact: false }).first().waitFor();
+    expect(qa.requests.filter(item => item.body.model === "extract")).toHaveLength(1);
+    expect(qa.requests.filter(item => item.body.model === "analyze")).toHaveLength(2);
   } finally { await cleanupFixture(cleanups); }
 }, 60_000);

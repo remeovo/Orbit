@@ -1,4 +1,4 @@
-import { stableSerialize, type WorkflowRunSnapshot } from "@orbit/workflow-core";
+import { stableSerialize, type WorkflowIRAgentNode, type WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { randomUUID } from "node:crypto";
 import type { StoredMastraWorkflowRun } from "../storage/workflow-run-repository.js";
 import type { CompiledMastraWorkflow } from "./compiler-adapter.js";
@@ -7,6 +7,12 @@ import type { CompiledMastraWorkflow } from "./compiler-adapter.js";
 export const WORKFLOW_RECOVERY_ATTEMPT = "orbit.workflow.recovery.attempt";
 export type WorkflowRecoveryAttempt = NonNullable<StoredMastraWorkflowRun["recoveryClaim"]>;
 export type WorkflowRecoveryCheckpoint = { nodeId: string; kind?: "failed-step" };
+
+/** 验证恢复仍使用原模型和 Agent 版本，且该角色没有外部执行能力。 */
+export function isRecoverableAgent(record: StoredMastraWorkflowRun, node: WorkflowIRAgentNode): boolean {
+  const version = record.agentDependencies?.find(version => version.agentProfileId === node.config.agentProfileId && version.id === node.config.agentVersionId);
+  return Boolean(version?.modelId && version.contentHash === node.childRun.contentHash && !version.toolPolicy.allowedToolIds.length && !version.skillPolicy.bindings.length);
+}
 
 /** 只恢复本地固定 Agent 串行流程，所有 Tool 必须位于已确认的完成前缀。 */
 export async function recoverableAgentCheckpoint(record: StoredMastraWorkflowRun, compiled: CompiledMastraWorkflow): Promise<WorkflowRecoveryCheckpoint | undefined> {
@@ -20,8 +26,7 @@ export async function recoverableAgentCheckpoint(record: StoredMastraWorkflowRun
   const tools = new Set<string>();
   for (const node of nodes) {
     if (node.kind === "agent") {
-      const version = record.agentDependencies?.find(version => version.agentProfileId === node.config.agentProfileId && version.id === node.config.agentVersionId);
-      if (!version?.modelId || version.contentHash !== node.childRun.contentHash || version.toolPolicy.allowedToolIds.length || version.skillPolicy.bindings.length) return;
+      if (!isRecoverableAgent(record, node)) return;
     } else if (node.kind === "executable" && node.type === "tool") {
       if (!node.disabled) tools.add(node.id);
     } else if (node.kind !== "executable" || !["start", "end", "template", "variable"].includes(node.type)) return;

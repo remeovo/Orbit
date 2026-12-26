@@ -463,7 +463,7 @@ export class MastraWorkflowEventMapper {
         ...(next.waiting?.recovery ? { recovery: next.waiting.recovery } : {}),
       });
     }
-    if (next.status === "succeeded" && next.output) {
+    if ((next.status === "succeeded" || next.waiting?.recovery?.kind === "failed-branches") && next.output) {
       events.push({ type: "run.output", output: next.output });
     }
     events.push({ type: "run.status", status: next.status, error: next.error });

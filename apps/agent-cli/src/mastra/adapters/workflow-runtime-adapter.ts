@@ -54,6 +54,8 @@ import {
 } from "../workflows/compiler-adapter.js";
 import { deriveChildAgentRunId } from "../workflows/agent-node-executor.js";
 import { awaitingWorkflowRecovery, recoverableAgentCheckpoint, WORKFLOW_RECOVERY_ATTEMPT } from "../workflows/workflow-recovery.js";
+import { awaitingParallelRecovery, recoverableParallelBranches } from "../workflows/parallel-recovery.js";
+import { WORKFLOW_PARALLEL_RECOVERY, type ParallelRecoveryPlan } from "../workflows/parallel-recovery-context.js";
 import { createMastraWorkflowFrame } from "../workflows/frame.js";
 import {
   cancelledWorkflowSnapshot,
@@ -453,7 +455,18 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
       await this.active.get(runId)?.completion;
       const compiled = this.compiler.compile(record.ir, record);
       const mapping = await this.runMappings.get("workflow", runId);
-      const checkpoint = mapping?.mastraRunId === record.nativeRunId ? await recoverableAgentCheckpoint(record, compiled) : undefined;
+      const recovery = current.waiting.recovery;
+      const matchesRun = mapping?.mastraRunId === record.nativeRunId;
+      if (recovery.kind === "failed-branches") {
+        const checkpoint = matchesRun ? await recoverableParallelBranches(record, compiled, current) : undefined;
+        if (!checkpoint || checkpoint.plan.nodeId !== current.waiting.nodeId
+          || stableSerialize(checkpoint.failedBranchIds) !== stableSerialize(recovery.branchIds)) {
+          throw new RuntimePortError("RUNTIME_TERMINAL_CONFLICT", "原运行的并行检查点缺失或不匹配，无法继续。", { reason: "checkpoint" });
+        }
+        const native = await compiled.workflow.createRun({ runId: record.nativeRunId });
+        return this.startRecovery(record, current, native, { id: recoveryId, nodeId: checkpoint.plan.nodeId, attempt: 1 }, checkpoint.nativeStep, checkpoint.plan);
+      }
+      const checkpoint = matchesRun ? await recoverableAgentCheckpoint(record, compiled) : undefined;
       if (!checkpoint || checkpoint.nodeId !== current.waiting.nodeId || checkpoint.kind !== current.waiting.recovery.kind) {
         throw new RuntimePortError("RUNTIME_TERMINAL_CONFLICT", "原运行的检查点缺失或不匹配，无法继续。", { reason: "checkpoint" });
       }
@@ -465,28 +478,35 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
       const abandoned = child?.status === "running" || child?.status === "queued";
       const retryFailed = Boolean(record.confirmedToolWrites?.length) && (child?.status === "failed" || child?.status === "cancelled");
       const native = await compiled.workflow.createRun({ runId: record.nativeRunId });
-      const snapshot = { ...current, status: "running" as const, waiting: undefined };
-      const runningRecord: StoredMastraWorkflowRun = { ...record, snapshot,
-        recoveryClaim: { id: recoveryId, nodeId, attempt: previousAttempt + (abandoned || retryFailed ? 1 : 0) } };
       if (abandoned) await this.journal.appendWorkflow(runId, { type: "node.status", nodeId, childRunId,
         status: "failed", attempt: previousAttempt, error: { code: "WORKFLOW_AGENT_ATTEMPT_INTERRUPTED", message: "本次尝试随执行进程退出而中断。" } });
-      // 先登记一次性回执。即使 HTTP 响应丢失，同一请求也不会多次启动。
-      await this.runs.update(runningRecord);
-      try { await this.journal.appendWorkflow(runId, { type: "run.status", status: "running" }); }
-      catch (error) {
-        await this.runs.update(record);
-        throw error;
-      }
-      const completion = this.executeRestart(runningRecord, native, checkpoint.kind === "failed-step" ? nodeId : undefined);
-      this.active.set(runId, { native, completion, cancelRequested: false });
-      void completion.catch(() => undefined);
-      return snapshot;
+      return this.startRecovery(record, current, native, { id: recoveryId, nodeId, attempt: previousAttempt + (abandoned || retryFailed ? 1 : 0) },
+        checkpoint.kind === "failed-step" ? nodeId : undefined);
     });
   }
 
-  private executeRestart(record: StoredMastraWorkflowRun, native: NativeRun, failedStep?: string): Promise<WorkflowRunSnapshot> {
+  private async startRecovery(record: StoredMastraWorkflowRun, current: WorkflowRunSnapshot, native: NativeRun,
+    claim: NonNullable<StoredMastraWorkflowRun["recoveryClaim"]>, step?: string, parallel?: ParallelRecoveryPlan) {
+    const runId = current.id;
+    const snapshot = { ...current, status: "running" as const, waiting: undefined };
+    const runningRecord = { ...record, snapshot, recoveryClaim: claim };
+    // 同一恢复令牌只能启动一次，即使 HTTP 回执丢失。
+    await this.runs.update(runningRecord);
+    try { await this.journal.appendWorkflow(runId, { type: "run.status", status: "running" }); }
+    catch (error) {
+      await this.runs.update(record);
+      throw error;
+    }
+    const completion = this.executeRestart(runningRecord, native, step, parallel);
+    this.active.set(runId, { native, completion, cancelRequested: false });
+    void completion.catch(() => undefined);
+    return snapshot;
+  }
+
+  private executeRestart(record: StoredMastraWorkflowRun, native: NativeRun, failedStep?: string, parallel?: ParallelRecoveryPlan): Promise<WorkflowRunSnapshot> {
     const requestContext = new RequestContext();
-    requestContext.set(WORKFLOW_RECOVERY_ATTEMPT, record.recoveryClaim);
+    if (parallel) requestContext.set(WORKFLOW_PARALLEL_RECOVERY, parallel);
+    else requestContext.set(WORKFLOW_RECOVERY_ATTEMPT, record.recoveryClaim);
     return this.executeNative(record, native, outputWriter => {
       const options = { requestContext, outputWriter,
         tracingOptions: { hideInput: true, hideOutput: true, metadata: { orbitRunId: record.snapshot.id, orbitRecoveryId: record.recoveryClaim?.id } } };
@@ -565,6 +585,10 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
       const previous = await this.projectSnapshot(record.snapshot);
       const mapped = mapMastraWorkflowResult({ ...record, snapshot: previous }, result, cancelled);
       if (isWorkflowOutputLimitError(mapped.error)) throw mapped.error;
+      if (this.localRecovery && mapped.status === "succeeded" && !record.tenant && Object.values(previous.nodeInstances ?? {}).some(node => node.status === "failed")) {
+        const checkpoint = await recoverableParallelBranches(record, this.compiler.compile(record.ir, record), previous);
+        if (checkpoint) return await this.finishSnapshot(record, awaitingParallelRecovery(mapped, checkpoint), mapper, previous);
+      }
       if (this.localRecovery && !record.tenant && !cancelled && result.status === "failed") {
         const stored = await this.runs.get(record.snapshot.id);
         if (stored?.confirmedToolWrites?.length) {

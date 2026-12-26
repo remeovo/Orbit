@@ -78,7 +78,9 @@ export type WorkflowAgentVersionIdentity = {
 };
 
 /** 用户确认恢复当前检查点时使用的单次令牌。 */
-export type WorkflowRunRecovery = { id: string; kind?: "failed-step" };
+export type WorkflowRunRecovery =
+  | { id: string; kind?: "failed-step" }
+  | { id: string; kind: "failed-branches"; branchIds: string[] };
 
 /** 当前运行的写入或检查点状态禁止从头复跑时，返回给用户的原因。 */
 export function workflowRunReplayBlock(run: WorkflowRunSnapshot): string | undefined {

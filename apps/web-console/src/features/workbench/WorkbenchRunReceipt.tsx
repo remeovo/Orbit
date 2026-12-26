@@ -9,7 +9,7 @@ export function WorkbenchRunReceipt({ id, title, initialStatus, active, onOpen }
 }) {
   const { run, error, refresh } = useWorkbenchRun(id, active);
   const status = run?.status ?? initialStatus;
-  const label = error ? "状态读取失败" : run?.error?.code === WORKFLOW_TOOL_RECONCILIATION_REQUIRED ? "结果待核对" : run?.waiting?.recovery?.kind === "failed-step" ? "等待重试" : run?.waiting?.recovery ? "运行中断" : workbenchRunStatuses[status as keyof typeof workbenchRunStatuses] ?? "读取状态…";
+  const label = error ? "状态读取失败" : run?.error?.code === WORKFLOW_TOOL_RECONCILIATION_REQUIRED ? "结果待核对" : run?.waiting?.recovery?.kind ? "等待重试" : run?.waiting?.recovery ? "运行中断" : workbenchRunStatuses[status as keyof typeof workbenchRunStatuses] ?? "读取状态…";
   return <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-muted/25 py-1.5 pl-3 pr-1.5">
     <Activity size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
     <div className="min-w-0 flex-1"><p className="text-sm font-medium">{title}</p>

@@ -59,7 +59,7 @@ export function WorkbenchRunDetails({ runId, active, onReplay, replayDisabled }:
 
   const pending = run && (run.status === "queued" || run.status === "running");
   const duration = run?.startedAt !== undefined && run.finishedAt !== undefined ? formatRunDuration(Math.max(0, run.finishedAt - run.startedAt)) : undefined;
-  const detail = error && !run ? "读取失败" : needsReconciliation ? "结果待核对" : recovery?.kind === "failed-step" ? "等待重试" : recovery ? "运行中断" : run?.status === "waiting" && !waiting ? "运行已暂停" : run ? statuses[run.status] : "读取中";
+  const detail = error && !run ? "读取失败" : needsReconciliation ? "结果待核对" : recovery?.kind ? "等待重试" : recovery ? "运行中断" : run?.status === "waiting" && !waiting ? "运行已暂停" : run ? statuses[run.status] : "读取中";
   return <div className="orbit-drawer-body workbench-run-details grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-5" data-drawer-no-drag>
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">

@@ -129,7 +129,7 @@ export function WorkflowRunCenterDetail({ item, onClose, onChanged }: {
       <Button variant="ghost" size="icon" aria-label="关闭详情" disabled={working} onClick={onClose}><X size={18} /></Button>
     </header>
     <div className="orbit-drawer-body orbit-run-center-detail" data-drawer-no-drag>
-      <div className="orbit-run-center-detail-meta"><span className="orbit-run-center-status" data-status={status}>{needsReconciliation ? "结果待核对" : recovery?.kind === "failed-step" ? "等待重试" : recovery ? "运行中断" : runStatusLabels[status]}</span><span>{item.version === null ? runModeLabels[item.mode] : `v${item.version}`}</span><code title={id}>{id}</code></div>
+      <div className="orbit-run-center-detail-meta"><span className="orbit-run-center-status" data-status={status}>{needsReconciliation ? "结果待核对" : recovery?.kind ? "等待重试" : recovery ? "运行中断" : runStatusLabels[status]}</span><span>{item.version === null ? runModeLabels[item.mode] : `v${item.version}`}</span><code title={id}>{id}</code></div>
       {error && <ErrorNotice message={error} onRetry={() => setRevision(value => value + 1)} />}
       {definitionError && <ErrorNotice message={definitionError} onRetry={() => setRevision(value => value + 1)} />}
       {actionError && <p role="alert" className="orbit-run-center-error">{actionError}</p>}
