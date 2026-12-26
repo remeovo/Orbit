@@ -11,8 +11,9 @@ import { WorkspaceDisclosure } from "../../components/controls/WorkspaceDisclosu
 import { ErrorNotice } from "../../components/feedback/ErrorNotice";
 import { armNames, evaluationModelLabel, resultLabel, resultTones } from "./evaluation-labels";
 import { useEvaluationOutput } from "./useEvaluationOutput";
+import { EvaluationRunDiff } from "./EvaluationRunDiff";
 
-const views = { answer: "回答对比", json: "原始 JSON", assertions: "断言" };
+const views = { answer: "回答对比", diff: "运行差异", json: "原始 JSON", assertions: "断言" };
 type View = keyof typeof views;
 
 /** 同一用例的两个固定版本共用视图切换和字段排序。 */
@@ -39,8 +40,9 @@ export function EvaluationComparison({ item, arms, results, catalog, onOpenRun }
       <WorkspaceDisclosure label="用例输入"><pre>{JSON.stringify(item.inputs, null, 2)}</pre></WorkspaceDisclosure>
       <Tabs value={view} onValueChange={setView} variant="segment">
         <TabsList aria-label="对比内容">
-          <TabsTrigger value="answer">{views.answer}</TabsTrigger><TabsTrigger value="json">{views.json}</TabsTrigger><TabsTrigger value="assertions">{views.assertions}</TabsTrigger>
+          {(Object.keys(views) as View[]).map(tab => <TabsTrigger value={tab} key={tab}>{views[tab]}</TabsTrigger>)}
         </TabsList>
+        <TabsContent value="diff">{view === "diff" && <EvaluationRunDiff arms={arms} results={results} before={before} after={after} />}</TabsContent>
         {(["answer", "json", "assertions"] as const).map(tab => <TabsContent value={tab} key={tab}>
           {view === tab && <>
             {view !== "assertions" && before.json && after.json && <p className="evaluation-comparison-summary text-sm text-muted-foreground">

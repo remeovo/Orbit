@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, X } from "lucide-react";
+import { ArrowUpRight, GitCompare, X } from "lucide-react";
 import { evaluationGate, type EvaluationReport, type EvaluationResult, type ModelConnectionCatalog, type WorkflowRunCenterItem } from "@orbit/runtime-contracts";
 import { AnimatedBadge } from "../../components/beui/components/motion/animated-badge";
 import { Button } from "../../components/beui/components/motion/button/base";
@@ -11,6 +11,8 @@ import { WorkflowRunCenterDetail } from "../workflow/runs/components/WorkflowRun
 
 import { fetchModelConnections } from "../../api/model-connections";
 import { EvaluationComparison } from "./EvaluationComparison";
+import { EvaluationConfigurationDiff } from "./EvaluationConfigurationDiff";
+import { EvaluationRunDiffDetails } from "./EvaluationRunDiff";
 import { armNames, evaluationModelLabel, resultLabel, resultTones } from "./evaluation-labels";
 
 const gates = { pending: "评测进行中", passed: "未检出退步", blocked: "检出回归", inconclusive: "结果待确认" };
@@ -21,11 +23,14 @@ type CaseRow = { item: EvaluationReport["dataset"]["cases"][number]; results: Ev
 export function EvaluationReportView({ report }: { report: EvaluationReport }) {
   const [run, setRun] = useState<WorkflowRunCenterItem>();
   const [caseName, setCaseName] = useState<string>();
+  const [showConfiguration, setShowConfiguration] = useState(false);
   const [catalog, setCatalog] = useState<ModelConnectionCatalog>();
   const gate = evaluationGate(report);
   const single = report.target.mode === "single";
   const agent = report.target.kind === "agent";
   const compareAgent = agent && !single;
+  const baseline = report.arms.find(arm => arm.key === "baseline");
+  const candidate = report.arms.find(arm => arm.key === "candidate");
   const hasModelReference = agent && report.arms.some(arm => arm.modelId?.startsWith("connection:"));
   useEffect(() => {
     if (!hasModelReference) return;
@@ -92,6 +97,11 @@ export function EvaluationReportView({ report }: { report: EvaluationReport }) {
           </Card>;
         })}
       </CardContent>
+      {baseline && candidate && <CardFooter className="grid gap-3">
+        <Button size="sm" variant="outline" className="justify-self-start" aria-expanded={showConfiguration}
+          onClick={() => setShowConfiguration(value => !value)}><GitCompare size={15} aria-hidden="true" />配置差异</Button>
+        {showConfiguration && <EvaluationConfigurationDiff kind={report.target.kind} id={report.target.id} baseline={baseline} candidate={candidate} />}
+      </CardFooter>}
     </Card>
     {compareAgent && selected ? <div className="evaluation-detail-layout">
       <Card size="compact" className="self-start">
@@ -107,7 +117,7 @@ export function EvaluationReportView({ report }: { report: EvaluationReport }) {
           </Button>)}
         </nav></CardContent>
       </Card>
-      <EvaluationComparison key={selected.item.name} item={selected.item} arms={report.arms}
+      <EvaluationComparison item={selected.item} arms={report.arms}
         results={selected.results} catalog={catalog} onOpenRun={result => open(result, selected.item.name)} />
     </div> : <section aria-label={single ? "逐例验收结果" : "逐例版本对比"}>
       <Table className="rounded-xl" data={rows} columns={columns} getRowId={row => row.item.name} rowHeight={64}
@@ -123,6 +133,7 @@ export function EvaluationReportView({ report }: { report: EvaluationReport }) {
       </header>
       <div className="orbit-drawer-body grid content-start gap-3" data-drawer-no-drag>
         <WorkspaceDisclosure label="用例输入"><pre>{JSON.stringify(selected.item.inputs, null, 2)}</pre></WorkspaceDisclosure>
+        {baseline && candidate && <EvaluationRunDiffDetails key={selected.item.name} kind={report.target.kind} arms={report.arms} results={selected.results} />}
         {selected.results.map(result => <Card size="compact" key={result.arm}>
           <CardHeader><CardTitle as="h3">{displayArm(result.arm)}</CardTitle>
             <CardAction><AnimatedBadge size="sm" status={resultTones[result.status]}>{resultLabel(result)}</AnimatedBadge></CardAction>

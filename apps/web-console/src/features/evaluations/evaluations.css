@@ -39,3 +39,20 @@
   .evaluation-comparison-columns[data-align-fields] [data-slot="card-content"] { grid-row: 2 / -2; }
 }
 @container (max-width: 500px) { .evaluation-comparison-columns { grid-template-columns: minmax(0, 1fr); } }
+
+.evaluation-diff { display: grid; gap: 8px; min-width: 0; }
+.evaluation-diff-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.evaluation-diff-toolbar > button { margin-inline-start: auto; }
+.evaluation-diff-scroll, .evaluation-diff-source { max-height: 400px; overflow: auto; }
+.evaluation-diff-scroll { border: 1px solid var(--border-subtle); border-radius: 8px; }
+.evaluation-diff-scroll table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.evaluation-diff-scroll :is(th, td) + :is(th, td) { border-inline-start: 1px solid var(--border-subtle); }
+.evaluation-diff-scroll th { position: sticky; top: 0; text-align: start; background: var(--panel-bg-strong); padding: 8px; font-size: .75rem; }
+.evaluation-diff-scroll td { vertical-align: top; background: var(--panel-bg); }
+.evaluation-diff-scroll td[data-change="removed"] { background: var(--danger-bg); }
+.evaluation-diff-scroll td[data-change="added"] { background: color-mix(in srgb, var(--color-emerald-500) 14%, var(--panel-bg)); }
+.evaluation-diff-line { display: grid; grid-template-columns: minmax(3ch, auto) minmax(0, 1fr); gap: 8px; padding: 3px 8px; font: .75rem/1.45 var(--font-mono, ui-monospace, monospace); }
+.evaluation-diff-line code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.evaluation-diff-gutter { white-space: pre; color: var(--text-muted); text-align: end; }
+.evaluation-diff-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.evaluation-diff-metrics code { overflow-wrap: anywhere; }

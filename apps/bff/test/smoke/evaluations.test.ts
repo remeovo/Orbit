@@ -298,6 +298,13 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           await page.reload();
           await page.getByRole("button", { name: "评测", exact: true }).click();
           await history.getByRole("button", { name: "浏览器 Agent 对照", exact: true }).click();
+          await report.getByRole("button", { name: "配置差异", exact: true }).click();
+          const configuration = report.getByRole("region", { name: "配置差异" });
+          await configuration.getByText('"version": "1.0.0"', { exact: true }).waitFor();
+          await configuration.getByText('"version": "2.0.0"', { exact: true }).waitFor();
+          await configuration.getByRole("button", { name: "显示完整内容", exact: true }).click();
+          await configuration.getByText('"modelId": "evaluation-provider",', { exact: true }).first().waitFor();
+          await report.getByRole("button", { name: "配置差异", exact: true }).click();
           const cases = page.getByRole("navigation", { name: "用例列表" });
           const comparison = page.getByRole("region", { name: "用例对比" });
           await cases.getByRole("button", { name: /缺失负责人/ }).click();
@@ -306,6 +313,11 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           await beforeOutput.getByText("null", { exact: true }).waitFor();
           await afterOutput.getByText("李明", { exact: true }).waitFor();
           expect((await beforeOutput.boundingBox())!.x).toBeLessThan((await afterOutput.boundingBox())!.x);
+          await comparison.getByRole("tab", { name: "运行差异", exact: true }).click();
+          const runDiff = comparison.getByRole("tabpanel", { name: "运行差异" });
+          await runDiff.getByText("断言失败", { exact: true }).waitFor();
+          await runDiff.getByText('"owner": null', { exact: true }).waitFor();
+          await runDiff.getByText('"owner": "李明"', { exact: true }).waitFor();
           await comparison.getByRole("tab", { name: "原始 JSON", exact: true }).click();
           const raw = comparison.getByRole("tabpanel", { name: "原始 JSON" });
           await raw.getByText(/"owner": null/).waitFor();
@@ -330,6 +342,16 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           await page.setViewportSize({ width: 760, height: 860 });
           await report.getByRole("button", { name: "缺失负责人", exact: true }).click();
           await details.getByText('实际 "李明"', { exact: true }).first().waitFor();
+          await details.getByRole("button", { name: "运行差异", exact: true }).click();
+          await details.getByRole("region", { name: "输出 JSON 差异" }).getByText('"owner": "李明"', { exact: true }).waitFor();
+          await details.getByRole("button", { name: "关闭用例详情", exact: true }).click();
+          await back.click();
+          await history.getByRole("button", { name: "Workflow 版本对照", exact: true }).click();
+          await report.getByRole("button", { name: "配置差异", exact: true }).click();
+          await configuration.getByText('"name": "改名后的工作流",', { exact: true }).waitFor();
+          await report.getByRole("button", { name: "输出", exact: true }).click();
+          await details.getByRole("button", { name: "运行差异", exact: true }).click();
+          await details.getByRole("region", { name: "输出 JSON 差异" }).getByText("内容一致", { exact: true }).waitFor();
         } finally { await browser.close(); }
       } finally {
         for (const server of [gateway, staticServer]) {
