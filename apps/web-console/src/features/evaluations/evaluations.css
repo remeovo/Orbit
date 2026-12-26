@@ -15,3 +15,23 @@
 .evaluation-report :is(pre, code), .evaluation-report p { overflow-wrap: anywhere; }
 .evaluation-report pre { white-space: pre-wrap; }
 @media (max-width: 700px) { .evaluation-workspace:has(nav) { grid-template-columns: minmax(0, 1fr); } .evaluation-history { max-height: 155px; } }
+
+.orbit-studio .evaluation-comparison-drawer { width: min(100vw, 1080px); }
+.evaluation-comparison-body { display: grid; align-content: start; gap: 12px; overflow-wrap: anywhere; }
+.evaluation-comparison-body pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.evaluation-comparison-summary { margin: 0 0 10px; }
+.evaluation-comparison-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.evaluation-comparison-field { display: grid; align-content: start; gap: 4px; padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: 8px; }
+.evaluation-comparison-field[data-changed] { border-color: var(--color-border-strong, var(--border-subtle)); background: var(--panel-bg-strong); }
+.evaluation-comparison-field p { margin: 0; }
+.evaluation-json-change { background: var(--panel-bg-strong); box-shadow: inset 2px 0 var(--color-border-strong, var(--border-subtle)); }
+
+@media (min-width: 601px) {
+  .evaluation-comparison-columns[data-align-fields] > section,
+  .evaluation-comparison-columns[data-align-fields] [data-slot="card"],
+  .evaluation-comparison-columns[data-align-fields] [data-slot="card-content"] { display: grid; grid-template-rows: subgrid; }
+  .evaluation-comparison-columns[data-align-fields] > section { grid-row: span var(--evaluation-rows); }
+  .evaluation-comparison-columns[data-align-fields] [data-slot="card"] { grid-row: 1 / -1; }
+  .evaluation-comparison-columns[data-align-fields] [data-slot="card-content"] { grid-row: 2 / -2; }
+}
+@media (max-width: 600px) { .evaluation-comparison-columns { grid-template-columns: minmax(0, 1fr); } }

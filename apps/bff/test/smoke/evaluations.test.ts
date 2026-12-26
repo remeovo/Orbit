@@ -42,7 +42,7 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
       res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "Fixture rejected request" } }));
       return;
     }
-    const content = raw.includes("EVAL_INVALID_OUTPUT") ? "{}" : JSON.stringify({ owner: skill === "v1" ? null : "李明", evidence: "整理台账" });
+    const content = raw.includes("EVAL_INVALID_OUTPUT") || (skill === "v2" && raw.includes("EVAL_CANDIDATE_INVALID")) ? "{}" : JSON.stringify({ owner: skill === "v1" ? null : "李明", evidence: "整理台账" });
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     for (const choice of [{ delta: { role: "assistant", content }, finish_reason: null }, { delta: {}, finish_reason: "stop" }]) {
       res.write(`data: ${JSON.stringify({ id: "eval", object: "chat.completion.chunk", created: 1, model, choices: [{ index: 0, ...choice }] })}\n\n`);
@@ -197,6 +197,10 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
     const invalidOutputReport = await finish(invalidOutput.id, 1);
     expect(invalidOutputReport.results[0]).toMatchObject({ status: "failed", runStatus: "failed", error: "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID" });
 
+    const invalidPairDataset = { ...dataset, cases: [{ ...dataset.cases[0], inputs: { notes: "请整理台账 EVAL_CANDIDATE_INVALID" } }] };
+    const { data: invalidPair } = await request("evaluations", "POST", { name: "Agent 输出原文对照", dataset: invalidPairDataset, target: { ...target, kind: "agent" } }, 202);
+    await finish(invalidPair.id, 2);
+
     const executablePath = process.env.ORBIT_EVALUATION_BROWSER_EXECUTABLE;
     if (executablePath) {
       const staticServer = createStaticWebFixture();
@@ -281,11 +285,26 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           await page.getByRole("button", { name: "运行评测", exact: true }).click();
           await report.getByText("检出回归", { exact: true }).waitFor();
           await report.getByRole("button", { name: "缺失负责人", exact: true }).click();
+          const beforeOutput = details.getByRole("region", { name: "基线 · v1" });
+          const afterOutput = details.getByRole("region", { name: "候选 · v2" });
+          await beforeOutput.getByText("null", { exact: true }).waitFor();
+          await afterOutput.getByText("李明", { exact: true }).waitFor();
+          expect((await beforeOutput.boundingBox())!.x).toBeLessThan((await afterOutput.boundingBox())!.x);
+          await details.getByRole("tab", { name: "原始 JSON", exact: true }).click();
+          const raw = details.getByRole("tabpanel", { name: "原始 JSON" });
+          await raw.getByText(/"owner": null/).waitFor();
+          await raw.getByText(/"owner": "李明"/).waitFor();
+          await details.getByRole("tab", { name: "断言", exact: true }).click();
           await details.getByText("实际 \"李明\"", { exact: true }).waitFor();
-          await details.getByRole("button", { name: "查看运行", exact: true }).last().click();
+          await afterOutput.getByRole("button", { name: "查看运行", exact: true }).click();
           const drawer = page.getByRole("dialog", { name: "Workflow 运行详情" });
           await drawer.getByText("运行输出", { exact: true }).waitFor();
           await drawer.getByRole("button", { name: "关闭详情", exact: true }).click();
+          await details.getByRole("button", { name: "关闭用例详情", exact: true }).click();
+          await history.getByRole("button", { name: /Agent 输出原文对照/ }).click();
+          await report.getByRole("button", { name: "缺失负责人", exact: true }).click();
+          await afterOutput.getByRole("heading", { name: /模型原文/ }).waitFor();
+          await afterOutput.getByText("{}", { exact: true }).waitFor();
           await details.getByRole("button", { name: "关闭用例详情", exact: true }).click();
           await page.getByRole("navigation", { name: "评测记录" }).getByRole("button", { name: /Skill 版本对照/ }).click();
           await report.getByRole("columnheader", { name: "无 Skill", exact: true }).waitFor();
