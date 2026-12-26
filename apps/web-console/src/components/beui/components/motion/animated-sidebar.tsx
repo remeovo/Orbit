@@ -4,7 +4,7 @@ import {
   AnimatePresence,
   type HTMLMotionProps,
   motion,
-  useReducedMotion,
+  useReducedMotionConfig,
 } from "motion/react";
 import {
   type ButtonHTMLAttributes,
@@ -103,7 +103,7 @@ export function AnimatedSidebarProvider({
   const [internalOpenMobile, setInternalOpenMobile] =
     useState(defaultOpenMobile);
   const isMobile = useIsMobile();
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const generatedId = useId();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const desktopOpen = open ?? internalOpen;

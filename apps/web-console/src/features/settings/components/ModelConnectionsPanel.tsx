@@ -1,3 +1,5 @@
+import { useMessages } from "../../../components/beui/lib/i18n";
+import { modelMessages } from "../lib/model-messages";
 import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
 import { Button } from "../../../components/beui/components/motion/button/base";
 import { useEffect, useState } from "react";
@@ -12,30 +14,37 @@ import {
 import { ApiRequestError } from "../../../api/client";
 import { fetchAgents, type AgentProfile } from "../../../api/index";
 import { ModelConnectionDialog } from "./ModelConnectionDialog";
-import { modelFormatLabel } from "../lib/model-formats";
 
 /** 管理可复用模型配置，删除隐藏目录项并允许恢复。 */
 export function ModelConnectionsPanel({ onOpenAgent, onCatalogChanged }: { onOpenAgent?: (id: string) => void; onCatalogChanged?: () => void } = {}) {
+  const t = useMessages("modelConnections", modelMessages);
   const [agents, setAgents] = useState<AgentProfile[]>([]);
   const [testing, setTesting] = useState<string | null>(null);
-  const [testNotice, setTestNotice] = useState("");
+  const [testNotice, setTestNotice] = useState<{ name: string; seconds: string }>();
   const [catalog, setCatalog] = useState<ModelConnectionCatalog | null>(null);
   const [editing, setEditing] = useState<ModelConnectionSummary | null>(null);
   const [adding, setAdding] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ key: keyof typeof modelMessages } | string>("");
   const [deleting, setDeleting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function verifyConnection(connection: ModelConnectionSummary) {
     setTesting(connection.id);
     setError("");
-    setTestNotice("");
+    setTestNotice(undefined);
     try {
       const result = await testModelConnection(connection);
-      setTestNotice(`${connection.name}：基础文本生成可用，耗时 ${(result.durationMs / 1000).toFixed(2)} 秒。工具与结构化输出请在 Agent 中试跑。`);
+      setTestNotice({ name: connection.name, seconds: (result.durationMs / 1000).toFixed(2) });
     } catch (cause) {
-      setError(cause instanceof ApiRequestError && cause.status === 404
-        ? "当前服务尚未提供模型连接测试。你可以在 Agent 配置中试跑。"
-        : cause instanceof Error ? cause.message : "连接测试失败。");
+      if (cause instanceof ApiRequestError) {
+        switch (cause.code) {
+          case "MODEL_CONNECTION_TEST_FAILED": setError({ key: "testProviderFailed" }); return;
+          case "MODEL_CONNECTION_TEST_TIMEOUT": setError({ key: "testTimeout" }); return;
+          case "MODEL_CONNECTION_CONFLICT": setError({ key: "testConflict" }); return;
+          case "MODEL_CONNECTION_BUSY": setError({ key: "testBusy" }); return;
+        }
+        if (cause.status === 404) { setError({ key: "testUnavailable" }); return; }
+      }
+      setError(cause instanceof Error ? cause.message : { key: "testFailed" });
     } finally {
       setTesting(null);
     }
@@ -47,7 +56,7 @@ export function ModelConnectionsPanel({ onOpenAgent, onCatalogChanged }: { onOpe
       setCatalog(models);setAgents(profiles);
       setError("");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "模型目录加载失败。");
+      setError(cause instanceof Error ? cause.message : { key: "loadFailed" });
     }
   }
   async function changeAvailability(connection: ModelConnectionSummary, restore = false) {
@@ -61,7 +70,7 @@ export function ModelConnectionsPanel({ onOpenAgent, onCatalogChanged }: { onOpe
       onCatalogChanged?.();
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "模型配置操作失败，请重试。");
+      setError(cause instanceof Error ? cause.message : { key: "actionFailed" });
     } finally {
       setBusy(false);
     }
@@ -78,7 +87,7 @@ export function ModelConnectionsPanel({ onOpenAgent, onCatalogChanged }: { onOpe
           disabled={busy}
           onClick={() => setAdding(true)}
         >
-          添加模型
+          {t("add")}
         </Button>
         <Button
           className="btn btn-ghost btn-sm" variant="outline" size="sm"
@@ -86,11 +95,11 @@ export function ModelConnectionsPanel({ onOpenAgent, onCatalogChanged }: { onOpe
           disabled={busy}
           onClick={() => void refresh()}
         >
-          刷新模型
+          {t("refresh")}
         </Button>
       </div>
-      {testNotice ? <p role="status" className="draft-sub">{testNotice}</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {testNotice ? <p role="status" className="draft-sub">{t("testSuccess", testNotice)}</p> : null}
+      {error ? <p role="alert">{typeof error === "string" ? error : t(error.key)}</p> : null}
       {adding || editing ? (
         <ModelConnectionDialog
           connection={editing ?? undefined}
@@ -106,72 +115,73 @@ export function ModelConnectionsPanel({ onOpenAgent, onCatalogChanged }: { onOpe
       {catalog ? (
         <>
           <p className="draft-sub">
-            系统默认模型：
-            {catalog.defaultModel || "未配置，请在 Agent 中选择连接"}
+            {t("defaultModel", { model: catalog.defaultModel || t("noDefaultModel") })}
           </p>
-          {catalog.connections.map((connection) => (
-            <article className="model-connection-item" key={connection.id}>
+          {catalog.connections.map((connection) => {
+            const references = [connection.reference, ...(connection.previousReferences ?? [])];
+            const linkedAgents = agents.filter(agent => references.includes(agent.configuration?.modelId ?? ""));
+            return <article className="model-connection-item" key={connection.id}>
               <div className="model-connection-heading">
                 <strong>{connection.name}</strong>
                 <div className="model-connection-actions">
-                  <Button type="button" className="btn btn-ghost btn-sm" disabled={busy || Boolean(testing)} title="发送最多 128 个输出 token 的文本请求，会消耗模型额度" variant="outline" size="sm" onClick={() => void verifyConnection(connection)}>{testing === connection.id ? "测试中…" : "测试连接"}</Button>
-                  <Button type="button" disabled={busy} className="btn btn-ghost btn-sm" aria-label={`编辑模型 ${connection.name}`} variant="outline" size="sm" onClick={() => setEditing(connection)}>编辑</Button>
-                  <Button type="button" disabled={busy} className="btn btn-ghost btn-sm model-delete-button" aria-label={`删除模型 ${connection.name}`} variant="outline" size="sm" onClick={() => setDeleting(connection.id)}>删除</Button>
+                  <Button type="button" className="btn btn-ghost btn-sm" disabled={busy || Boolean(testing)} title={t("testTitle")} variant="outline" size="sm" onClick={() => void verifyConnection(connection)}>{t(testing === connection.id ? "testing" : "test")}</Button>
+                  <Button type="button" disabled={busy} className="btn btn-ghost btn-sm" aria-label={t("editNamed", { name: connection.name })} variant="outline" size="sm" onClick={() => setEditing(connection)}>{t("edit")}</Button>
+                  <Button type="button" disabled={busy} className="btn btn-ghost btn-sm model-delete-button" aria-label={t("deleteNamed", { name: connection.name })} variant="outline" size="sm" onClick={() => setDeleting(connection.id)}>{t("delete")}</Button>
                 </div>
               </div>
               <span>
-                {modelFormatLabel(connection.provider)} · {connection.modelId}
+                {connection.provider === "openai-compatible" ? t("compatibleProvider") : connection.provider} · {connection.modelId}
               </span>
               <small>
-                {connection.baseUrl || "供应商默认地址"} ·{" "}
-                {connection.hasApiKey ? "API Key 已配置" : "未保存 API Key"}
+                {connection.baseUrl || t("providerDefault")} ·{" "}
+                {t(connection.hasApiKey ? "keyConfigured" : "noKey")}
               </small>
-              <WorkspaceDisclosure label={<>Agent 草稿引用 · {agents.filter(agent => [connection.reference, ...(connection.previousReferences ?? [])].includes(agent.configuration?.modelId ?? "")).length} 个</>}>
-                {agents.filter(agent => [connection.reference, ...(connection.previousReferences ?? [])].includes(agent.configuration?.modelId ?? "")).map(agent => <div className="model-agent-reference" key={agent.id}><span>{agent.name} · {agent.configuration?.modelId === connection.reference ? "当前修订" : "历史修订 · 可更新"}</span>{onOpenAgent ? <Button variant="ghost" size="sm" type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenAgent(agent.id)}>打开配置</Button> : null}</div>)}
-                <p className="draft-sub">编辑只创建新修订，不会自动更新草稿或已发布版本。打开 Agent 后可主动选择最新配置。</p>
+              <WorkspaceDisclosure label={t("draftReferences", { count: linkedAgents.length })}>
+                {linkedAgents.map(agent => <div className="model-agent-reference" key={agent.id}><span>{agent.name} · {t(agent.configuration?.modelId === connection.reference ? "currentRevision" : "oldRevision")}</span>{onOpenAgent ? <Button variant="ghost" size="sm" type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenAgent(agent.id)}>{t("openAgent")}</Button> : null}</div>)}
+                <p className="draft-sub">{t("referencesHelp")}</p>
               </WorkspaceDisclosure>
               {deleting === connection.id ? (
-                <div className="model-delete-confirm" role="group" aria-label={`确认删除 ${connection.name}`}>
-                  <p>删除「{connection.name}」后，它将从可选模型中移除。已绑定的 Agent 和发布版本仍可使用，凭据保留，可在下方恢复。</p>
+                <div className="model-delete-confirm" role="group" aria-label={t("confirmDeleteNamed", { name: connection.name })}>
+                  <p>{t("deleteHelp", { name: connection.name })}</p>
                   <div className="model-connection-actions">
-                    <Button type="button" disabled={busy} className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={() => setDeleting(null)}>取消</Button>
-                    <Button type="button" disabled={busy} className="btn btn-ghost btn-sm model-delete-button" variant="outline" size="sm" onClick={() => changeAvailability(connection)}>{busy ? "处理中…" : "确认删除"}</Button>
+                    <Button type="button" disabled={busy} className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={() => setDeleting(null)}>{t("cancel")}</Button>
+                    <Button type="button" disabled={busy} className="btn btn-ghost btn-sm model-delete-button" variant="outline" size="sm" onClick={() => changeAvailability(connection)}>{t(busy ? "working" : "confirmDelete")}</Button>
                   </div>
                 </div>
               ) : null}
-            </article>
-          ))}
+            </article>;
+          })}
           {!catalog.connections.length ? (
             <p className="draft-sub">
-              还没有模型配置。添加后可在多个 Agent 中复用。
+              {t("empty")}
             </p>
           ) : (
             <p className="draft-sub">
-              「测试连接」会发送一条小型文本请求并消耗额度。点击「编辑」可修改接入方式、模型、API 地址与密钥。修改后在 Agent 中选择新修订；已发布版本继续使用原配置。
+              {t("connectionHelp")}
             </p>
           )}
           {catalog.deletedConnections?.length ? (
-            <WorkspaceDisclosure className="model-deleted-list" label={`已删除配置（${catalog.deletedConnections.length}）`}>
-              <p className="draft-sub">保留已有 Agent 的绑定与凭据，恢复后可重新选择。</p>
+            <WorkspaceDisclosure className="model-deleted-list" label={t("deleted", { count: catalog.deletedConnections.length })}>
+              <p className="draft-sub">{t("deletedHelp")}</p>
               {catalog.deletedConnections.map((connection) => (
                 <article className="model-connection-item" key={connection.id}>
                   <div className="model-connection-heading">
                     <strong>{connection.name}</strong>
-                    <Button type="button" disabled={busy} className="btn btn-ghost btn-sm" variant="outline" size="sm" aria-label={`恢复模型 ${connection.name}`} onClick={() => changeAvailability(connection, true)}>恢复</Button>
+                    <Button type="button" disabled={busy} className="btn btn-ghost btn-sm" variant="outline" size="sm" aria-label={t("restoreNamed", { name: connection.name })} onClick={() => changeAvailability(connection, true)}>{t("restore")}</Button>
                   </div>
-                  <span>{modelFormatLabel(connection.provider)} · {connection.modelId}</span>
+                  <span>{connection.provider === "openai-compatible" ? t("compatibleProvider") : connection.provider} · {connection.modelId}</span>
                 </article>
               ))}
             </WorkspaceDisclosure>
           ) : null}
           {catalog.configuredModels.length ? (
             <p className="draft-sub">
-              部署配置的模型：{catalog.configuredModels.join("、")}
+              {t("configured", { models: catalog.configuredModels.join(t("modelSeparator")) })}
             </p>
           ) : null}
         </>
       ) : !error ? (
-        <p role="status">加载模型配置…</p>
+        <p role="status">{t("loading")}</p>
       ) : null}
     </div>
   );

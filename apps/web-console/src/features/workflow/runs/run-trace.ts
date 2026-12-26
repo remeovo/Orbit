@@ -39,7 +39,7 @@ export function selectRunTraces(run: WorkflowRunSnapshot, events: WorkflowRuntim
       if (event.status === "running") next.startedAt ??= event.at;
       if (["succeeded", "failed", "cancelled", "skipped"].includes(event.status)) next.finishedAt = event.at;
     } else if (event.type === "node.input") { next.input = event.input; next.agentVersion = event.agentVersion; }
-    else if (event.type === "node.output") next.output = { ...next.output, ...event.output };
+    else if (event.type === "node.output" && event.delta === undefined) next.output = { ...next.output, ...event.output };
     traces.set(key, next);
   }
   const instancedNodes = new Set(Object.values(run.nodeInstances ?? {}).filter((item) => item.containerId !== item.nodeId).map((item) => item.nodeId));

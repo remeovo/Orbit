@@ -10,7 +10,7 @@ it("按实例、尝试拆分日志、原始输出和 child 版本", () => {
   }, childRuns: { c2: { childRunId: "c2", parentNodeId: "a", status: "succeeded", agentVersion: { id: "v", agentProfileId: "p", version: 1, contentHash: "hash" } } } };
   const events: WorkflowRuntimeEvent[] = [
     { id: 1, runId: "r", at: 1, type: "node.status", nodeId: "a", instanceId: "one", attempt: 1, status: "running" },
-    { id: 2, runId: "r", at: 2, type: "node.output", nodeId: "a", instanceId: "one", delta: "FIRST", output: {} },
+    { id: 2, runId: "r", at: 2, type: "node.output", nodeId: "a", instanceId: "one", delta: "FIRST", output: { delta: "FIRST" } },
     { id: 3, runId: "r", at: 3, type: "node.status", nodeId: "a", instanceId: "one", attempt: 1, status: "failed" },
     { id: 4, runId: "r", at: 4, type: "node.status", nodeId: "a", instanceId: "one", attempt: 2, status: "running" },
     { id: 5, runId: "r", at: 5, type: "node.output", nodeId: "a", instanceId: "one", delta: "SECOND", output: {} },
@@ -20,6 +20,7 @@ it("按实例、尝试拆分日志、原始输出和 child 版本", () => {
   const first = traces.find((t) => t.instanceId === "one" && t.attempt === 1)!;
   const second = traces.find((t) => t.instanceId === "one" && t.attempt === 2)!;
   expect(first.events.map((e) => e.id)).toEqual([1, 2, 3]);
+  expect(first.output).toBeUndefined();
   expect(first.agentVersion).toBeUndefined();
   expect(second.events.map((e) => e.id)).toEqual([4, 5]);
   expect(second.agentVersion?.id).toBe("v");

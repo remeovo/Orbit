@@ -1,3 +1,5 @@
+import { useMessages } from "../../../components/beui/lib/i18n";
+import { modelMessages } from "../lib/model-messages";
 import { Input } from "../../../components/beui/components/motion/input";
 import { WorkspaceSelect } from "../../../components/controls/WorkspaceSelect";
 import { Button } from "../../../components/beui/components/motion/button/base";
@@ -13,6 +15,7 @@ export function ModelProviderSelect({ providers, value, onChange, loading, error
   error: string;
   onRetry: () => void;
 }) {
+  const t = useMessages("modelConnections", modelMessages);
   const [query, setQuery] = useState("");
   const current = providers.find((provider) => provider.id === value);
   const search = query.trim().toLowerCase();
@@ -20,24 +23,27 @@ export function ModelProviderSelect({ providers, value, onChange, loading, error
   const visible = providers.filter((provider) => matches.includes(provider) || provider.id === value || provider.id === "openai-compatible");
   return (
     <div className="field model-provider-select">
-      <label htmlFor="connection-provider-search">接入方式</label>
-      <Input id="connection-provider-search" classNames={{ field: "workspace-input-field", input: "" }} type="search" autoFocus placeholder="搜索供应商名称，如 DeepSeek、Anthropic" value={query} disabled={loading || Boolean(error)} onChange={(nextValue) => setQuery(nextValue)} />
-      <label className="sr-only" htmlFor="connection-format">供应商接入方式</label>
+      <label htmlFor="connection-provider-search">{t("provider")}</label>
+      <Input id="connection-provider-search" classNames={{ field: "workspace-input-field", input: "" }} type="search" autoFocus placeholder={t("providerSearch")} value={query} disabled={loading || Boolean(error)} onChange={(nextValue) => setQuery(nextValue)} />
+      <label className="sr-only" htmlFor="connection-format">{t("providerSelect")}</label>
       <WorkspaceSelect id="connection-format" className="input" value={value} disabled={loading || Boolean(error)} aria-describedby="connection-provider-hint" onValueChange={(nextValue) => onChange(nextValue)}>
-        <option value="">{loading ? "加载供应商目录…" : "请选择接入方式"}</option>
-        {value && !current ? <option value={value}>{value}（原配置）</option> : null}
-        {visible.map((provider) => <option key={provider.id} value={provider.id} disabled={Boolean(provider.unavailableReason)}>{provider.name}{provider.id !== "openai-compatible" ? ` · ${provider.id}` : ""}{provider.unavailableReason ? "（暂不可用）" : ""}</option>)}
+        <option value="">{t(loading ? "providerLoading" : "providerChoose")}</option>
+        {value && !current ? <option value={value}>{t("previousProvider", { provider: value })}</option> : null}
+        {visible.map((provider) => {
+          const label = provider.id === "openai-compatible" ? t("compatibleProvider") : t("availableProvider", { provider: provider.name, id: provider.id });
+          return <option key={provider.id} value={provider.id} disabled={Boolean(provider.unavailableReason)}>{provider.unavailableReason ? t("unavailableProvider", { provider: label }) : label}</option>;
+        })}
       </WorkspaceSelect>
-      {error ? <div role="alert"><p>供应商目录加载失败：{error}</p><Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={onRetry}>重新加载供应商</Button></div> : null}
-      {search && !matches.length && !loading && !error ? <p role="status" className="draft-sub">没有匹配的供应商；可清空搜索，或选择其他服务。</p> : null}
+      {error ? <div role="alert"><p>{t("providerFailed", { error })}</p><Button type="button" className="btn btn-ghost btn-sm" variant="outline" size="sm" onClick={onRetry}>{t("retryProviders")}</Button></div> : null}
+      {search && !matches.length && !loading && !error ? <p role="status" className="draft-sub">{t("noProviders")}</p> : null}
       <p id="connection-provider-hint" className="draft-sub">
-        {current?.unavailableReason || (value && !current && !loading && !error
-          ? "当前框架目录未包含此接入方式，请重新选择；原连接仍保留。"
+        {current?.unavailableReason === modelMessages.gatewayUnavailable ? t("gatewayUnavailable") : current?.unavailableReason || (value && !current && !loading && !error
+          ? t("previousProviderHelp")
           : value === "openai-compatible"
-            ? "用于未列出的兼容服务或本地模型，请填写其 OpenAI 兼容 API 地址。"
+            ? t("compatibleProviderHelp")
             : current?.requiresBaseUrl
-              ? "此供应商需要包含账户或部署信息的完整 API 地址，请按服务提供的地址填写。"
-              : "选择服务对应的接入方式，协议由 Mastra 处理。接入支持不代表模型支持工具或严格 JSON Schema。")}
+              ? t("requiredUrlHelp")
+              : t("providerHelp"))}
       </p>
     </div>
   );

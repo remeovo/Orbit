@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/motion/card
 
-import { animate, isDragActive, motion, useMotionValue, useReducedMotion } from "motion/react";
+import { animate, isDragActive, motion, useMotionValue, useReducedMotionConfig } from "motion/react";
 import { type ComponentPropsWithRef, createContext, useContext, useEffect, useRef } from "react";
 import { SPRING_PRESS } from "../../lib/ease";
 import { cn } from "../../lib/utils";
@@ -60,7 +60,7 @@ export function Card({
   onPointerDown,
   ...props
 }: CardProps) {
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   // The press is driven by hand: whileTap would make motion give the card
   // tabIndex 0, an unnamed tab stop ahead of the control that owns the card.
   const scale = useMotionValue(1);

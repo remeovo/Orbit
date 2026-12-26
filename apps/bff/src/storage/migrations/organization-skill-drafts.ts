@@ -30,6 +30,6 @@ export function migrateOrganizationSkillDrafts(database: Database.Database) {
             where v.issuer=old.issuer and v.tenant_id=old.tenant_id and json_extract(b.value,'$.skillId')=old.reference)
         begin select raise(abort,'skill draft is referenced'); end;
     `);
-    database.prepare("insert into schema_migrations(version,applied_at) values (?,?)").run(28, Date.now());
+    database.prepare("insert or ignore into schema_migrations(version,applied_at) values (?,?)").run(28, Date.now());
   })();
 }

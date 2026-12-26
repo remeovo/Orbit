@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { cancelFrame, frame, motion, MotionConfig, useReducedMotion, useSpring, type MotionValue, type Transition } from "motion/react";
+import { cancelFrame, frame, motion, MotionConfig, useReducedMotionConfig, useSpring, type MotionValue, type Transition } from "motion/react";
 import {
   createContext,
   useCallback,
@@ -121,7 +121,7 @@ export function Tabs<T extends string = string>({
   const t = useMessages("tabs", tabsMessages, labels);
   const [internal, setInternal] = useState<string>(defaultValue ?? "");
   const layoutId = useId();
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   const controlled = value !== undefined;
   const current = controlled ? value : internal;
   const play = useSound(selectSound, { enabled: sound });
@@ -227,7 +227,7 @@ export function TabsList({
   wrapperClassName?: string;
 } & HTMLAttributes<HTMLDivElement>) {
   const { variant, value, icons, track, placed, setPlaced, t } = useTabs();
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   const tracked = icons === "selected" && variant !== "underline";
   const rootRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -484,7 +484,7 @@ const ICON_GAP = 6;
  */
 function TriggerIcon({ icon, active }: { icon: ReactNode; active: boolean }) {
   const { icons } = useTabs();
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   if (icons === "always") {
     return (
       <span aria-hidden="true" className="mr-1.5 inline-flex shrink-0 items-center">
@@ -674,7 +674,7 @@ export function TabsContent({
   className?: string;
 }) {
   const { value: current, registerPanel, unregisterPanel, tabId, panelId } = useTabs();
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   const active = current === value;
   useLayoutEffect(() => {
     registerPanel(value);

@@ -1,3 +1,5 @@
+import { SettingsService } from "../../../src/workspace/settings.service.js";
+import { WorkbenchError } from "../../../src/workbench/workbench.errors.js";
 import { WORKBENCH_AGENT_TOOLS, WORKBENCH_TOOLS } from "@orbit/runtime-contracts";
 import { WorkbenchOperations } from "../../../src/workbench/workbench-operations.service.js";
 import { WorkbenchToolRegistry } from "../../../src/workbench/workbench-tool-registry.js";
@@ -128,5 +130,163 @@ it("模型目录和连接测试走各自注册的处理器，只返回公开字�
     const tested = await qa.operations.call(token, auth, { operationId: "model-test", tool: "test_model_connection", arguments: { reference: "qa-ref" } });
     expect(tested).toMatchObject({ status: "succeeded", result: { reference: "qa-ref", passed: true, durationMs: 10 } });
     expect(provider).toHaveBeenCalledTimes(3);
+  } finally { await qa.close(); }
+});
+
+it("主助手按指定草稿修订发版，重放不重复发布，旧修订不能覆盖当前草稿", async () => {
+  const qa = await createWorkbenchFixture();
+  try {
+    const card = await qa.agents.createAgent({ name: "需求拆解", systemPrompt: "严格依据原文", configuration: { modelId: "qa" } });
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "publish", revision: 0, message: "给需求拆解助手发版" });
+    const { token } = qa.grants.open(session.id, "publish");
+    const call = { operationId: "publish", tool: "publish_agent_version", arguments: { agentId: card.id, revision: card.revision, releaseNotes: "首次发布" } };
+    const published = await qa.operations.call(token, auth, call);
+    expect(published).toMatchObject({ status: "succeeded", result: { version: { agentProfileId: card.id, version: 1, releaseNotes: "首次发布" } } });
+    expect(await qa.operations.call(token, auth, call)).toEqual(published);
+    const [version] = qa.versions.list(card.id);
+    expect(version).toMatchObject({ instructions: ["严格依据原文"], modelId: "qa", version: 1 });
+    expect(qa.state.get(session.id).resources).toEqual([{ type: "agent", id: card.id, versionId: version!.id, revision: card.revision }]);
+
+    await qa.agents.updateAgent(card.id, { revision: card.revision, systemPrompt: "只输出风险点" });
+    expect(await qa.operations.call(token, auth, { ...call, operationId: "stale" })).toMatchObject({ status: "failed", error: { code: "WORKBENCH_CONFLICT" } });
+    await expect(qa.operations.call(token, auth, { ...call, operationId: "forged", arguments: { ...call.arguments, systemPrompt: "覆盖发布内容" } })).rejects.toMatchObject({ status: 400 });
+    await expect(qa.operations.call(token, auth, { ...call, operationId: "overlong", arguments: { ...call.arguments, releaseNotes: "文".repeat(501) } })).rejects.toMatchObject({ status: 400 });
+    expect(qa.versions.list(card.id)).toEqual([version]);
+    expect((await qa.agents.getAgent(card.id))?.systemPrompt).toBe("只输出风险点");
+  } finally { await qa.close(); }
+});
+
+
+it.each([true, false])("临时查询错误重试三次，沿用操作记录并持久化终态（恢复=%s）", async recovers => {
+  const qa = await createWorkbenchFixture();
+  try {
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "read", revision: 0, message: "读取 Agent" });
+    const { token, grant } = qa.grants.open(session.id, "read");
+    const read = vi.spyOn(qa.agents, "listAgents").mockRejectedValue(new WorkbenchError("WORKBENCH_UNAVAILABLE", "查询暂不可用。", 503));
+    if (recovers) {
+      let attempts = 0;
+      read.mockImplementation(async () => {
+        if (++attempts < 4) throw new WorkbenchError("WORKBENCH_UNAVAILABLE", "查询暂不可用。", 503);
+        return [];
+      });
+    }
+    const call = { operationId: "query", tool: "list_agents", arguments: {} };
+    const pending = qa.operations.call(token, auth, call);
+    await vi.waitFor(() => expect(qa.state.get(session.id).operations).toMatchObject([{ id: "query", status: "running", retryCount: 1 }]));
+    const result = await pending;
+    expect(result).toMatchObject({ id: "query", status: recovers ? "succeeded" : "failed", retryCount: 3 });
+    expect(await qa.operations.call(token, auth, call)).toEqual(result);
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(grant.calls).toBe(1);
+  } finally { await qa.close(); }
+});
+
+it("停止回合时取消查询退避，停掉后续重试", async () => {
+  const qa = await createWorkbenchFixture();
+  try {
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "stop", revision: 0, message: "读取 Agent" });
+    const { token } = qa.grants.open(session.id, "stop");
+    const read = vi.spyOn(qa.agents, "listAgents").mockRejectedValue(new WorkbenchError("WORKBENCH_UNAVAILABLE", "查询暂不可用。", 503));
+    const pending = qa.operations.call(token, auth, { operationId: "query", tool: "list_agents", arguments: {} });
+    await vi.waitFor(() => expect(qa.state.get(session.id).operations[0]?.retryCount).toBe(1));
+    qa.state.cancel(session.id, "stop");
+    qa.grants.abort(session.id, "stop");
+    await expect(pending).resolves.toMatchObject({ status: "failed" });
+    expect(read).toHaveBeenCalledOnce();
+  } finally { await qa.close(); }
+});
+
+it("主对话与资料页共用本人资料，修改不同字段可合并，同字段冲突与重放有明确结果", async () => {
+  const qa = await createWorkbenchFixture();
+  try {
+    await qa.store.writeSection("profile", { displayName: "原昵称", description: "原简介", subject: "旧资料中的身份字段" });
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "profile", revision: 0, message: "查询我的昵称，再把昵称改成验收用户" });
+    const { token } = qa.grants.open(session.id, "profile");
+    const read = { operationId: "profile-read", tool: "get_my_profile", arguments: {} };
+    const edit = { operationId: "profile-write", tool: "update_my_display_name", arguments: { displayName: " 验收用户 ", expectedDisplayName: "原昵称" } };
+    expect(await qa.operations.call(token, auth, read)).toMatchObject({ status: "succeeded", result: { profile: { displayName: "原昵称", description: "原简介" } } });
+    expect((await qa.operations.call(token, auth, read)).result).toEqual({ profile: { displayName: "原昵称", description: "原简介" } });
+    await expect(qa.operations.call(token, auth, { ...edit, arguments: { ...edit.arguments, userId: "another" } })).rejects.toMatchObject({ status: 400 });
+    await expect(qa.operations.call(token, auth, { ...edit, arguments: { ...edit.arguments, displayName: " " } })).rejects.toMatchObject({ status: 400 });
+    const saved = await qa.operations.call(token, auth, edit);
+    expect(saved).toMatchObject({ status: "succeeded", resources: [], result: { profile: { displayName: "验收用户", description: "原简介" } } });
+    await qa.profile.updateProfile({ description: "页面简介", expected: { description: "原简介" } });
+    expect(await qa.operations.call(token, auth, edit)).toEqual(saved);
+    expect(await qa.profile.getProfile()).toEqual({ displayName: "验收用户", description: "页面简介" });
+    await expect(qa.profile.updateProfile({ displayName: "旧页面昵称", expected: { displayName: "原昵称" } })).rejects.toMatchObject({ code: "PROFILE_CONFLICT" });
+    const stale = await qa.operations.call(token, auth, { ...edit, operationId: "stale-name" });
+    expect(stale).toMatchObject({ status: "failed", error: { code: "PROFILE_CONFLICT" } });
+    expect(await qa.profile.getProfile()).toEqual({ displayName: "验收用户", description: "页面简介" });
+  } finally { await qa.close(); }
+});
+
+it("本地主对话和资料设置共用主题，拒绝旧值或额外字段，重放不覆盖手动修改", async () => {
+  const qa = await createWorkbenchFixture();
+  const settings = new SettingsService(qa.store);
+  try {
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "theme", revision: 0, message: "把界面切到浅色主题" });
+    const { token } = qa.grants.open(session.id, "theme");
+    expect(await qa.operations.call(token, auth, { operationId: "read-theme", tool: "get_my_theme", arguments: {} })).toMatchObject({ status: "succeeded", result: { theme: "dark" } });
+    await settings.patchSettings({ language: "en-US" });
+    expect(await settings.getSettings()).toMatchObject({ themeStored: false });
+    const set = { operationId: "set-theme", tool: "update_my_theme", arguments: { theme: "light", expectedTheme: "dark" } };
+    await expect(qa.operations.call(token, auth, { ...set, arguments: { ...set.arguments, language: "zh-CN" } })).rejects.toMatchObject({ status: 400 });
+    await expect(qa.operations.call(token, auth, { ...set, arguments: { ...set.arguments, theme: "system" } })).rejects.toMatchObject({ status: 400 });
+    const saved = await qa.operations.call(token, auth, set);
+    expect(saved).toMatchObject({ status: "succeeded", result: { theme: "light" } });
+    expect(await settings.getSettings()).toMatchObject({ themeStored: true, settings: { theme: "light", language: "en-US" } });
+    await expect(settings.patchSettings({ theme: "dark", expectedTheme: null })).rejects.toMatchObject({ status: 409, code: "SETTINGS_THEME_CONFLICT" });
+    expect(await qa.operations.call(token, auth, { ...set, operationId: "stale-theme" })).toMatchObject({ status: "failed", error: { code: "SETTINGS_THEME_CONFLICT" } });
+    await settings.patchSettings({ theme: "dark" });
+    expect(await qa.operations.call(token, auth, set)).toEqual(saved);
+    expect(await settings.getSettings()).toMatchObject({ settings: { theme: "dark", language: "en-US" } });
+  } finally { await qa.close(); }
+});
+
+it("减少动效默认沿用系统，聊天与设置共享开关，过期回执与重放不覆盖新值", async () => {
+  const qa = await createWorkbenchFixture();
+  const settings = new SettingsService(qa.store);
+  try {
+    await qa.store.writeSection("settings", { theme: "light", language: "en-US", shortcutHints: false });
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "motion", revision: 0, message: "帮我开启减少动效" });
+    const { token } = qa.grants.open(session.id, "motion");
+    const read = { operationId: "read-motion", tool: "get_my_motion_preference", arguments: {} };
+    expect(await qa.operations.call(token, auth, read)).toMatchObject({ status: "succeeded", result: { reduceMotion: false } });
+    const update = { operationId: "set-motion", tool: "update_my_motion_preference", arguments: { reduceMotion: true, expectedReduceMotion: false } };
+    await expect(qa.operations.call(token, auth, { ...update, arguments: { ...update.arguments, reduceMotion: "true" } })).rejects.toMatchObject({ status: 400 });
+    const saved = await qa.operations.call(token, auth, update);
+    expect(saved).toMatchObject({ status: "succeeded", result: { reduceMotion: true } });
+    expect(await settings.getSettings()).toMatchObject({ settings: { reduceMotion: true, theme: "light", language: "en-US", shortcutHints: false } });
+    expect(await qa.operations.call(token, auth, { ...update, operationId: "stale-motion" })).toMatchObject({ status: "failed", error: { code: "SETTINGS_MOTION_CONFLICT" } });
+    await settings.patchSettings({ reduceMotion: false });
+    expect(await qa.operations.call(token, auth, update)).toEqual(saved);
+    expect(await qa.operations.call(token, auth, { ...read, operationId: "read-motion-again" })).toMatchObject({ status: "succeeded", result: { reduceMotion: false } });
+  } finally { await qa.close(); }
+});
+
+it("主对话读写界面语言，兼容旧值并保留其他偏好", async () => {
+  const qa = await createWorkbenchFixture();
+  const settings = new SettingsService(qa.store);
+  try {
+    await qa.store.writeSection("settings", { language: "en", theme: "light", reduceMotion: true });
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "language", revision: 0, message: "把工作台界面改成中文" });
+    const { token } = qa.grants.open(session.id, "language");
+    const read = { operationId: "read-language", tool: "get_my_interface_language", arguments: {} };
+    expect(await qa.operations.call(token, auth, read)).toMatchObject({ status: "succeeded", result: { language: "en-US" } });
+    const write = { operationId: "set-language", tool: "update_my_interface_language", arguments: { language: "zh-CN", expectedLanguage: "en-US" } };
+    await expect(qa.operations.call(token, auth, { ...write, arguments: { ...write.arguments, language: "fr-FR" } })).rejects.toMatchObject({ status: 400 });
+    const saved = await qa.operations.call(token, auth, write);
+    expect(saved).toMatchObject({ status: "succeeded", result: { language: "zh-CN" } });
+    expect(await qa.operations.call(token, auth, { ...write, operationId: "stale-language" })).toMatchObject({ status: "failed", error: { code: "SETTINGS_LANGUAGE_CONFLICT" } });
+    await settings.patchSettings({ language: "en-US", expectedLanguage: "zh-CN" });
+    expect(await qa.operations.call(token, auth, write)).toEqual(saved);
+    expect(await settings.getSettings()).toMatchObject({ settings: { language: "en-US", theme: "light", reduceMotion: true } });
   } finally { await qa.close(); }
 });

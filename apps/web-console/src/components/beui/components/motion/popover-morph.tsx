@@ -6,7 +6,7 @@ import {
   motion,
   useMotionValue,
   usePresence,
-  useReducedMotion,
+  useReducedMotionConfig,
   useTransform,
 } from "motion/react";
 import {
@@ -321,7 +321,7 @@ function MorphPopoverSurface({
   className,
 }: MorphPopoverContentProps) {
   const ctx = useMorphContext("MorphPopoverContent");
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const [isPresent, safeToRemove] = usePresence();
   const layout = usePopoverPortalPosition(
     ctx.triggerRef,

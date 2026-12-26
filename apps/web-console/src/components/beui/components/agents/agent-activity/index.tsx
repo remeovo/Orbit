@@ -2,7 +2,7 @@
 // beui.dev/components/agents/agent-activity
 
 import { ChevronDown } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { AgentDisclosure } from "../agent-disclosure";
 import { ThinkingShimmer } from "../loading-states/thinking-shimmer";
@@ -132,7 +132,7 @@ export function AgentActivity({
   className,
   contentClassName,
 }: AgentActivityProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const t = useMessages("agentActivity", agentActivityMessages, labels);
   const baseId = useId();
   const triggerId = `${baseId}-trigger`;
@@ -155,7 +155,7 @@ export function AgentActivity({
     ? getContentType(items)
     : (initialContentType ?? "mixed");
   const cappedHeight = Math.min(contentHeight, Math.max(0, maxHeight));
-  const viewportHeight = working ? Math.max(0, maxHeight) : cappedHeight;
+  const viewportHeight = cappedHeight;
   const capped = contentHeight > maxHeight;
   const streamOffset = working
     ? Math.min(0, viewportHeight - contentHeight)

@@ -33,9 +33,9 @@ export type BuiltinNodeType =
 /** Start/Input 节点配置。 */
 export type StartNodeConfig = { inputs: WorkflowInputDefinition[] };
 
-/** End/Output 节点配置。 */
+/** End/Output 节点配置，显式声明 dataType 的字段在返回前校验。 */
 export type EndNodeConfig = {
-  outputs: Array<{ id: string; name: string; value?: VariableRef }>;
+  outputs: Array<{ id: string; name: string; value?: VariableRef; dataType?: WorkflowDataType }>;
 };
 
 /** LLM 节点配置。 */

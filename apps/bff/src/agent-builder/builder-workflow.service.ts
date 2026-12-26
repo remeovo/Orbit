@@ -110,7 +110,7 @@ export class BuilderWorkflowService {
   async materialize(id: string, revision: number) {
     return this.builder.editSession(id, revision, async current => {
       const design = this.requireWorkflow(current);
-      if (design.openQuestions.length) throw new AgentBuilderError("BUILDER_WORKFLOW_PENDING", "还有待确认的设计问题，请先继续对话或调整方案。");
+      if (design.openQuestions.length) throw new AgentBuilderError("BUILDER_WORKFLOW_PENDING", `请先确认：${design.openQuestions[0]}${design.openQuestions.length > 1 ? ` 其余 ${design.openQuestions.length - 1} 个问题见设计方案。` : ""}`);
       // 旧会话也重新经过助手产物校验，避免升级前保存的错误映射绕过新门禁。
       const references = design.roles.flatMap(role => role.agentVersionId ? [{ ...this.versions.get(role.agentVersionId), agentVersionId: role.agentVersionId }] : []);
       const candidate = previewBuilderWorkflowDesign(design, references);

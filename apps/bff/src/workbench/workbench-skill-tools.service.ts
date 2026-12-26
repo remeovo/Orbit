@@ -21,7 +21,7 @@ export class WorkbenchSkillTools {
     const linked = this.state.get(scope.sessionId).resources;
     if (["import_skill_attachment", "install_skill", "bind_agent_skill"].includes(call.tool) && linked.length > 97) throw new WorkbenchError("WORKBENCH_LIMIT", "主会话资源接近上限，请开始新会话。", 429);
     if (call.tool === "get_skill_attachment" || call.tool === "import_skill_attachment") {
-      const attachment = await this.attachments.get(scope.sessionId, String(args.attachmentId));
+      const attachment = await this.attachments.getSkill(scope.sessionId, String(args.attachmentId));
       const { package: content, importedSha256: _receipt, ...metadata } = attachment;
       if (call.tool === "get_skill_attachment") return { data: { attachment: metadata, files: content.files.map(({ path }) => path), verified: true }, resources: empty };
       if (this.importing.has(attachment.skillId)) throw new WorkbenchError("WORKBENCH_BUSY", "该技能正在导入。", 409);

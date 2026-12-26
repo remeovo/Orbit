@@ -2,7 +2,7 @@
 // beui.dev/components/motion/collapsible
 
 import { ChevronDown } from "lucide-react";
-import { type HTMLMotionProps, isValidMotionProp, motion, useReducedMotion } from "motion/react";
+import { type HTMLMotionProps, isValidMotionProp, motion, useReducedMotionConfig } from "motion/react";
 import {
   cloneElement,
   createContext,
@@ -74,7 +74,7 @@ export function Collapsible({
 }: CollapsibleProps) {
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const open = controlledOpen ?? internalOpen;
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const id = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const stateRef = useRef({ open, controlled: controlledOpen !== undefined, disabled, onOpenChange });

@@ -41,6 +41,14 @@
 .compact-console .workflow-free-canvas .workflow-run-grid { min-height: 0; overflow-y: auto; }
 .compact-console .workflow-free-canvas .workflow-run-panel { display: flex; flex-direction: column; }
 
+/* 控制台各列独立滚动，展开的选项跟随本列内容，避免超出滚动区后无法点击。 */
+.compact-console .workflow-free-canvas .workflow-run-panel .workspace-select-options[aria-hidden="false"] {
+  position: relative;
+  inset: auto;
+  max-height: 10rem;
+  overflow-y: auto;
+}
+
 /* 预览采用上下布局，画布 fitView 只计算控制台上方的可见空间。 */
 .compact-console .workflow-free-canvas.is-run-preview .workflow-workspace { flex-direction: column; }
 .compact-console .workflow-free-canvas.is-run-preview .workflow-run-panel {

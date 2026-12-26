@@ -27,11 +27,12 @@ export * from "./builder-workflow-preview.js";
 export * from "./workbench.js";
 export * from "./workbench-input.js";
 export * from "./workbench-tools.js";
+export * from "./workspace-settings.js";
 export * from "./workbench-runtime.js";
 export * from "./workbench-attachments.js";
 export * from "./workbench-search.js";
 export * from "./workflow-run-center.js";
 
 export * from "./workflow-schedules.js";
-
+export * from "./workbench-files.js";
 export * from "./evaluations.js";

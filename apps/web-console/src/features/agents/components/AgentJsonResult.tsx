@@ -1,6 +1,6 @@
 import { WorkspaceDisclosure } from "../../../components/controls/WorkspaceDisclosure";
 import { CopyButton } from "../../../components/beui/components/motion/copy-button";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 function JsonValue({ value, depth = 0 }: { value: unknown; depth?: number }) {
   if (value !== null && typeof value === "object") {
@@ -15,7 +15,11 @@ function JsonValue({ value, depth = 0 }: { value: unknown; depth?: number }) {
 }
 
 /** 安全展示模型结果，文本正常换行，复杂结构可折叠，并保留原始 JSON。 */
-export function AgentJsonResult({ value }: { value: unknown }) {
+export function AgentJsonResult({ value, className = "", textPreview }: {
+  value: unknown;
+  className?: string;
+  textPreview?: { text: string; render: (text: string) => ReactNode };
+}) {
   const [notice, setNotice] = useState("");
   let parsed = value;
   if (typeof value === "string" && /^[\s]*[\[{]/.test(value)) {
@@ -23,10 +27,10 @@ export function AgentJsonResult({ value }: { value: unknown }) {
     try { parsed = JSON.parse(value); } catch { /* 非 JSON 文本保留原文。 */ }
   }
   const raw = JSON.stringify(value, null, 2) ?? String(value);
-  const text = parsed && typeof parsed === "object" && !Array.isArray(parsed) && Object.keys(parsed).length === 1 && "text" in parsed && typeof parsed.text === "string" ? parsed.text : typeof parsed === "string" ? parsed : null;
-  return <section className="agent-json-result" aria-label="结构化测试结果">
+  const text = textPreview?.text ?? (parsed && typeof parsed === "object" && !Array.isArray(parsed) && Object.keys(parsed).length === 1 && "text" in parsed && typeof parsed.text === "string" ? parsed.text : typeof parsed === "string" ? parsed : null);
+  return <section className={`agent-json-result ${className}`} aria-label="结构化测试结果">
     <div className="json-result-heading"><strong>输出结果</strong><CopyButton showLabel value={text ?? raw} labels={{ copy: text !== null ? "复制文本" : "复制 JSON", copied: "已复制" }} onCopy={() => setNotice("")} onCopyError={() => setNotice("复制失败，请展开原始 JSON 手动复制。")} /></div>
-    {text !== null ? <div className="agent-text-result">{text}</div> : <JsonValue value={parsed} />}
+    {textPreview ? textPreview.render(textPreview.text) : text !== null ? <div className="agent-text-result">{text}</div> : <JsonValue value={parsed} />}
     {notice ? <p role="status" className="draft-sub">{notice}</p> : null}
     <WorkspaceDisclosure label={<>原始 JSON</>}><pre>{raw}</pre></WorkspaceDisclosure>
   </section>;

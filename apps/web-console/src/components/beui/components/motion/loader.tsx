@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/motion/loader
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotionConfig } from "motion/react";
 import { useEffect, useId, useState } from "react";
 import { EASE_IN_OUT } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";
@@ -75,7 +75,7 @@ export function Loader({
 }: LoaderProps) {
   const t = useMessages("loader", loaderMessages, labels);
   const label = labelProp ?? t("label");
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
 
   return (
     <span

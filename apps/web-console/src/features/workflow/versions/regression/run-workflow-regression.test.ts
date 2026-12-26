@@ -57,17 +57,28 @@ it("records input rejection but stops the batch on a service failure", async () 
   expect(startWorkflowRun).toHaveBeenCalledTimes(2);
 });
 
-it("cancels the current run at the observation deadline and starts no further runs", async () => {
-  const deadline = new AbortController();
-  vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
-  vi.mocked(startWorkflowRun).mockResolvedValueOnce(pending);
-  vi.mocked(cancelWorkflowRun).mockResolvedValueOnce({ ...pending, status: "cancelled" });
-  const batch = runWorkflowRegression({ cases: [test], draft, versionId: "v1", signal: new AbortController().signal, onRun: vi.fn() });
-  await Promise.resolve();
-  deadline.abort();
-  await expect(batch).rejects.toThrow(/超过 60 秒/);
-  expect(cancelWorkflowRun).toHaveBeenCalledWith(pending.id);
+it("keeps comparing after a workflow has run for more than a minute", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(AbortSignal, "timeout").mockImplementation(milliseconds => {
+    const deadline = new AbortController();
+    setTimeout(() => deadline.abort(), milliseconds);
+    return deadline.signal;
+  });
+  const onRun = vi.fn();
+  const finishesAt = Date.now() + 125_000;
+  vi.mocked(startWorkflowRun).mockResolvedValueOnce(pending).mockResolvedValueOnce({ ...passed, mode: "draft", id: "run-draft" });
+  vi.mocked(fetchWorkflowRun).mockImplementation(async () => Date.now() >= finishesAt ? passed : { ...pending, status: "running" });
+  vi.mocked(cancelWorkflowRun).mockResolvedValue({ ...pending, status: "cancelled" });
+  const batch = runWorkflowRegression({ cases: [test], draft, versionId: "v1", signal: new AbortController().signal, onRun });
+  const completion = batch.catch(error => error);
+  await vi.advanceTimersByTimeAsync(60_000);
   expect(startWorkflowRun).toHaveBeenCalledTimes(1);
+  expect(onRun).toHaveBeenLastCalledWith(test.name, "baseline", expect.objectContaining({ status: "running" }));
+  await vi.advanceTimersByTimeAsync(66_000);
+  expect(await completion).toBeUndefined();
+  expect(onRun).toHaveBeenCalledWith(test.name, "baseline", expect.objectContaining({ status: "succeeded" }));
+  expect(onRun).toHaveBeenLastCalledWith(test.name, "draft", expect.objectContaining({ status: "succeeded" }));
+  expect(cancelWorkflowRun).not.toHaveBeenCalled();
 });
 
 it("shows the actual terminal result if completion races with stop", async () => {

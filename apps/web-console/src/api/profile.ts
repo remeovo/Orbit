@@ -29,12 +29,13 @@ export async function fetchProfile(): Promise<UserProfile> {
 
 /** Saves the current local Web profile through the BFF business API. */
 export async function updateProfile(
-  profile: UserProfile,
+  profile: Partial<UserProfile>,
+  expected?: Partial<UserProfile>,
 ): Promise<UserProfile> {
   const response = await requestJson<JsonObject>("/api/profile", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(profile),
+    body: JSON.stringify(expected ? { ...profile, expected } : profile),
   });
   return normalizeUserProfile(response.profile);
 }

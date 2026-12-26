@@ -153,7 +153,7 @@ export class ModelCatalog {
       const apiKey = saved.apiKey || [config.apiKeyEnvVar].flat().map((key) => this.env[key]?.trim()).find(Boolean);
       if (saved.provider !== "openai-compatible" && !apiKey) throw new ModelConnectionError("模型连接缺少 API Key。");
       if (requirements.tools && saved.supportsTools === false) throw new ModelConnectionError("该模型连接声明不支持工具调用。");
-      return { connectionId: saved.id, providerId: saved.provider, modelId: saved.modelId, config, baseUrl: saved.baseUrl, apiKey, supportsTools: saved.supportsTools, contextWindowTokens: saved.contextWindowTokens, supportsTemperature: undefined, providerOptions: undefined };
+      return { connectionId: saved.id, providerId: saved.provider, modelId: saved.modelId, config, baseUrl: saved.baseUrl, apiKey, supportsTools: saved.supportsTools, supportsImages: saved.supportsImages ?? false, contextWindowTokens: saved.contextWindowTokens, supportsTemperature: undefined, providerOptions: undefined };
     }
     const alias = Object.hasOwn(this.settings.models, value)
       ? this.settings.models[value]

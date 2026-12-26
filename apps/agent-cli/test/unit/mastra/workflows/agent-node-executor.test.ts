@@ -147,7 +147,7 @@ describe("mastra/workflows/agent-node-executor", () => {
       policy: { allowedToolIds: ["read-file"], allowedSkillIds: ["review-skill"] },
       messages: [
         { role: "system", content: "Review carefully." },
-        { role: "system", content: expect.stringContaining("output schema") },
+        { role: "system", content: expect.stringContaining("plain text or Markdown") },
         { role: "user", content: "{\"task\":\"review\"}" },
       ],
     }));
@@ -317,6 +317,21 @@ it("固定 AgentVersion 输出方式传入 Runtime，prompt 版本保持普通�
   await executor.execute(context());
   expect(port.stream).toHaveBeenCalledWith(expect.objectContaining({ structuredOutput: { schema: version.outputSchema } }));
   const promptPort = runtime([final]);
-  await new MastraWorkflowAgentNodeExecutor({ runtime: promptPort, resolveVersion: () => version }).execute(context());
+  await expect(new MastraWorkflowAgentNodeExecutor({ runtime: promptPort, resolveVersion: () => version }).execute(context()))
+    .resolves.toMatchObject({ outputs: { result: { text: "ok" } } });
   expect(vi.mocked(promptPort.stream).mock.calls[0][0].structuredOutput).toBeUndefined();
+});
+
+it.each([
+  { name: "默认报告保留 Markdown、换行和引号", text: '# 预约\n\n- 显示 "已确认"\n\n```json\n{"confirmed":true}\n```', valid: true },
+  { name: "损坏的旧式 JSON 外壳明确失败", text: '{"text":"# 预约\\n\\n显示 "已确认""}', valid: false },
+])("$name", async ({ text, valid }) => {
+  const port = runtime([{ id: 1, runId: "child", at: 1, type: "run.final", result: {
+    id: "child", status: "succeeded", createdAt: 1, sessionId: "s", resourceId: "r", threadId: "t",
+    binding: { backend: "mastra", adapterVersion: "test" }, text, toolExecutions: [],
+  } }]);
+  const executor = new MastraWorkflowAgentNodeExecutor({ runtime: port, resolveVersion: () => version });
+  const run = executor.execute(context());
+  if (valid) await expect(run).resolves.toMatchObject({ outputs: { result: { text } } });
+  else await expect(run).rejects.toMatchObject({ code: "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID" });
 });

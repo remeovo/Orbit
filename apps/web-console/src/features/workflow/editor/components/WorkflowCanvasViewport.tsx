@@ -96,11 +96,13 @@ export function WorkflowCanvasViewport({
     };
   }, [geometryKey]);
   const updateNodeInternals = useUpdateNodeInternals();
-  const portKey = JSON.stringify([...geometry.ports]);
+  const portMeasurementKey = JSON.stringify(
+    editor.nodes.map(({ id, measured }) => [id, measured, geometry.ports.get(id)]),
+  );
   useEffect(() => {
-    // 统一批量测量；逐节点刷新会在同一帧覆盖受控节点的尺寸变更。
+    // 受控节点接收实测尺寸后，也要刷新端口边界，否则布局相同的连线可能一直不渲染。
     updateNodeInternals([...geometry.ports.keys()]);
-  }, [portKey, updateNodeInternals]);
+  }, [portMeasurementKey, updateNodeInternals]);
   const projected = run ? projectRunCanvas(editor.nodes, editor.edges, run) : editor;
   const nodes = projected.nodes.map((node) => ({
     ...node,

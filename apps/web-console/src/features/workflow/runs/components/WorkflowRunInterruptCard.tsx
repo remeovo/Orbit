@@ -92,6 +92,7 @@ function DecisionField(props: {
   name: string;
   schema: WorkflowJsonSchema;
   required: boolean;
+  disabled: boolean;
   value: string;
   onChange: (value: string) => void;
 }) {
@@ -103,7 +104,7 @@ function DecisionField(props: {
       <span>{label}{props.required ? <b>*</b> : null}<code>{type}</code></span>
       {props.schema.description ? <small>{props.schema.description}</small> : null}
       {props.schema.enum ? (
-        <WorkspaceSelect value={props.value} onValueChange={(nextValue) => props.onChange(nextValue)}>
+        <WorkspaceSelect disabled={props.disabled} value={props.value} onValueChange={(nextValue) => props.onChange(nextValue)}>
           <option value="">请选择</option>
           {props.schema.enum.map((value) => {
             const optionValue = enumOptionValue(value);
@@ -111,15 +112,16 @@ function DecisionField(props: {
           })}
         </WorkspaceSelect>
       ) : type === "boolean" ? (
-        <WorkspaceSelect value={props.value} onValueChange={(nextValue) => props.onChange(nextValue)}>
+        <WorkspaceSelect disabled={props.disabled} value={props.value} onValueChange={(nextValue) => props.onChange(nextValue)}>
           <option value="">未设置</option>
           <option value="true">true</option>
           <option value="false">false</option>
         </WorkspaceSelect>
       ) : multiline ? (
-        <textarea rows={2} value={props.value} placeholder={`${type} JSON`} onChange={(event) => props.onChange(event.target.value)} />
+        <textarea disabled={props.disabled} rows={2} value={props.value} placeholder={`${type} JSON`} onChange={(event) => props.onChange(event.target.value)} />
       ) : (
         <WorkspaceInput
+          disabled={props.disabled}
           type={type === "number" || type === "integer" ? "number" : "text"}
           step={type === "integer" ? 1 : undefined}
           min={props.schema.minimum}
@@ -138,10 +140,11 @@ function newIdempotencyKey(interruptId: string): string {
   return `${interruptId}:${globalThis.crypto.randomUUID()}`;
 }
 
-/** 只在当前 Workflow 测试 run waiting 时出现的 Human Approval interrupt 卡片。 */
+/** 使用当前运行的等待中断渲染人工审批表单。 */
 export function WorkflowRunInterruptCard(props: {
   run: WorkflowRunSnapshot | null;
   decisionPending: boolean;
+  disabled?: boolean;
   onResume: (decision: WorkflowRunInterruptDecision) => void;
 }) {
   const waiting = props.run?.status === "waiting" ? props.run.waiting?.waiting : undefined;
@@ -157,7 +160,9 @@ export function WorkflowRunInterruptCard(props: {
 
   if (!props.run || !waiting || waiting.kind !== "approval") return null;
 
+  const disabled = Boolean(props.disabled || props.decisionPending);
   const submit = (action: ApprovalDecisionAction) => {
+    if (disabled) return;
     setError("");
     try {
       const data = collectInterruptDecisionData(waiting.decisionSchema, values);
@@ -196,14 +201,15 @@ export function WorkflowRunInterruptCard(props: {
             name={name}
             schema={schema}
             required={required.has(name)}
+            disabled={disabled}
             value={values[name] ?? ""}
             onChange={(value) => setValues((current) => ({ ...current, [name]: value }))}
           />)}
         </div> : null}
         {error ? <div className="workflow-interrupt-error" role="alert">{error}</div> : null}
         <div className="workflow-interrupt-actions">
-          <Button variant="ghost" size="sm" type="button" className="reject" disabled={props.decisionPending} onClick={() => submit("reject")}><XCircle aria-hidden="true" />拒绝并继续</Button>
-          <Button variant="ghost" size="sm" type="button" className="approve" disabled={props.decisionPending} onClick={() => submit("approve")}><Check aria-hidden="true" />{props.decisionPending ? "正在恢复" : "同意并继续"}</Button>
+          <Button variant="ghost" size="sm" type="button" className="reject" disabled={disabled} onClick={() => submit("reject")}><XCircle aria-hidden="true" />拒绝并继续</Button>
+          <Button variant="ghost" size="sm" type="button" className="approve" disabled={disabled} onClick={() => submit("approve")}><Check aria-hidden="true" />{props.decisionPending ? "正在恢复" : "同意并继续"}</Button>
         </div>
       </div>
     </aside>

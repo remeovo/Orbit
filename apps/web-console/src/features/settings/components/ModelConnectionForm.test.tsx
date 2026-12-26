@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { LocaleProvider } from "../../../components/beui/lib/i18n";
+import { englishWorkspaceMessages } from "../lib/workspace-messages";
 import { ModelProviderSelect } from "./ModelProviderSelect";
 import { ModelConnectionForm } from "./ModelConnectionForm";
 import { useModelProviders } from "../hooks/use-model-providers";
@@ -15,6 +17,13 @@ const providers = [
   { id: "openai-compatible", name: "其他服务 · OpenAI 兼容", requiresBaseUrl: true },
 ];
 vi.mock("../hooks/use-model-providers", () => ({ useModelProviders: vi.fn() }));
+function renderTree(render: () => ReturnType<typeof ModelConnectionForm>) {
+  let element: ReturnType<typeof ModelConnectionForm>;
+  function Capture() { element = render(); return null; }
+  renderToStaticMarkup(<Capture />);
+  return element!;
+}
+
 const hooks = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
@@ -69,7 +78,7 @@ describe("模型接入方式", () => {
     const connection = { id: "1", reference: "connection:revision-1", name: "翻译", provider: "openai-compatible", modelId: "model-old", baseUrl: "https://example.com/v1", hasApiKey: true, createdAt: 1 };
     const onSaved = vi.fn();
     vi.mocked(updateModelConnection).mockResolvedValue({ ...connection, reference: "connection:revision-2" });
-    const render = () => { hooks.cursor = 0; return ModelConnectionForm({ connection, onSaved, onCancel: vi.fn() }); };
+    const render = () => { hooks.cursor = 0; return renderTree(() => ModelConnectionForm({ connection, onSaved, onCancel: vi.fn() })); };
     expect(find(render(), "id", "connection-model").props.value).toBe("model-old");
     expect(find(render(), "id", "connection-key").props.value).toBe("");
     find(render(), "id", "connection-model").props.onChange("model-new");
@@ -94,7 +103,7 @@ describe("模型接入方式", () => {
       });
       const render = () => {
         hooks.cursor = 0;
-        return ModelConnectionForm({ onSaved, onCancel: vi.fn() });
+        return renderTree(() => ModelConnectionForm({ onSaved, onCancel: vi.fn() }));
       };
       find(render(), "type", ModelProviderSelect).props.onChange(provider);
       for (const [id, value] of [
@@ -117,7 +126,7 @@ describe("模型接入方式", () => {
     },
   );
   it("原生 DeepSeek 留空地址由框架解析，目录中的新供应商无需前端硬编码", async () => {
-    const render = () => { hooks.cursor = 0; return ModelConnectionForm({ onSaved: vi.fn(), onCancel: vi.fn() }); };
+    const render = () => { hooks.cursor = 0; return renderTree(() => ModelConnectionForm({ onSaved: vi.fn(), onCancel: vi.fn() })); };
     hooks.values[1] = "deepseek";
     find(render(), "id", "connection-model").props.onChange("deepseek-flash");
     expect(find(render(), "id", "connection-url").props.placeholder).toContain("https://api.deepseek.com");
@@ -127,7 +136,7 @@ describe("模型接入方式", () => {
 
   it.each(["", "netlify", "missing-provider", "cloudflare-workers-ai", "openai-compatible"])("%s 缺少接入方式或必填地址时禁止保存", async (provider) => {
     hooks.values[1] = provider;
-    const render = () => { hooks.cursor = 0; return ModelConnectionForm({ onSaved: vi.fn(), onCancel: vi.fn() }); };
+    const render = () => { hooks.cursor = 0; return renderTree(() => ModelConnectionForm({ onSaved: vi.fn(), onCancel: vi.fn() })); };
     find(render(), "id", "connection-model").props.onChange("test-model");
     await find(render(), "data-action", "save-connection").props.onClick();
     expect(createModelConnection).not.toHaveBeenCalled();
@@ -138,7 +147,7 @@ describe("模型接入方式", () => {
     for (const state of [{ loading: true, error: "" }, { loading: false, error: "offline" }]) {
       hooks.cursor = 0;
       vi.mocked(useModelProviders).mockReturnValue({ providers: [], retry: vi.fn(), ...state });
-      const element = ModelConnectionForm({ onSaved: vi.fn(), onCancel: vi.fn() });
+      const element = renderTree(() => ModelConnectionForm({ onSaved: vi.fn(), onCancel: vi.fn() }));
       expect(find(element, "data-action", "save-connection").props.disabled).toBe(true);
     }
   });
@@ -146,7 +155,7 @@ describe("模型接入方式", () => {
 });
 it("模型能力声明可保存并修改为未知，非法容量不发请求", async () => {
   const connection = { id: "1", reference: "connection:old", name: "QA", provider: "openai-compatible", modelId: "test", baseUrl: "https://example.com/v1", hasApiKey: false, createdAt: 1, supportsTools: true, contextWindowTokens: 64000 };
-  const render = () => { hooks.cursor = 0; return ModelConnectionForm({ connection, onSaved: vi.fn(), onCancel: vi.fn() }); };
+  const render = () => { hooks.cursor = 0; return renderTree(() => ModelConnectionForm({ connection, onSaved: vi.fn(), onCancel: vi.fn() })); };
   expect(find(render(), "id", "connection-tools").props.value).toBe("yes"); expect(find(render(), "id", "connection-context").props.value).toBe("64000");
   vi.mocked(updateModelConnection).mockResolvedValue(connection);
   find(render(), "id", "connection-tools").props.onValueChange("no");
@@ -162,9 +171,23 @@ it("模型能力声明可保存并修改为未知，非法容量不发请求", a
 });
 it("更换模型 ID 或协议时清空旧能力声明，不能把上一模型的容量带入新模型", () => {
   const connection = { id: "1", reference: "connection:old", name: "QA", provider: "openai-compatible", modelId: "test", baseUrl: "https://example.com/v1", hasApiKey: false, createdAt: 1, supportsTools: true, contextWindowTokens: 64000 };
-  const render = () => { hooks.cursor = 0; return ModelConnectionForm({ connection, onSaved: vi.fn(), onCancel: vi.fn() }); };
+  const render = () => { hooks.cursor = 0; return renderTree(() => ModelConnectionForm({ connection, onSaved: vi.fn(), onCancel: vi.fn() })); };
   find(render(), "id", "connection-model").props.onChange("other-model");
   expect(find(render(), "id", "connection-tools").props.value).toBe("unknown"); expect(find(render(), "id", "connection-context").props.value).toBe("");
   find(render(), "id", "connection-tools").props.onValueChange("yes");
   find(render(), "type", ModelProviderSelect).props.onChange("deepseek"); expect(find(render(), "id", "connection-tools").props.value).toBe("unknown");
+});
+
+
+it("英文工作台翻译模型表单与供应商提示，保留供应商名称和已填模型 ID", () => {
+  const connection = { id: "1", reference: "connection:1", name: "翻译", provider: "openai-compatible", modelId: "qa-translation", baseUrl: "https://example.com/v1", hasApiKey: true, createdAt: 1 };
+  const html = renderToStaticMarkup(
+    <LocaleProvider locale="en-US" messages={englishWorkspaceMessages}>
+      <ModelConnectionForm connection={connection} onSaved={vi.fn()} onCancel={vi.fn()} />
+    </LocaleProvider>,
+  );
+  for (const text of ["Edit model connection", "API URL (required)", "Clear saved API key", "OpenAI-compatible service", "Model capabilities (optional)", "Save changes", "Anthropic", "qa-translation", "翻译"]) {
+    expect(html).toContain(text);
+  }
+  expect(html).not.toContain("请选择接入方式");
 });

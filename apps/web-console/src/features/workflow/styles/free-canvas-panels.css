@@ -138,8 +138,8 @@
   border-radius: 4px;
 }
 .workflow-layer-items button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
+  background: var(--surface-active);
+  color: var(--text-main);
 }
 .workflow-layer-items button:hover {
   background: var(--surface-hover);

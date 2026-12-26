@@ -1,5 +1,8 @@
-import { isWorkflowDraft, refreshNodePorts, normalizeWorkflowDraft, assertWorkflowDefinitionBudget, type WorkflowDraft } from "@orbit/workflow-core";
+import { isWorkflowDraft, refreshNodePorts, normalizeWorkflowDraft, assertWorkflowDefinitionBudget, type BuiltinNodeType, type WorkflowDraft } from "@orbit/workflow-core";
 import { parseAgentBuilderPlan, type AgentBuilderPlan } from "./agent-builder.js";
+/** 本地设计助手可读写的组件类型，供工具 schema、目录和产物校验共用。 */
+export const BUILDER_WORKFLOW_NODE_TYPES = ["start", "end", "agent", "condition", "parallel", "merge", "variable", "template", "human-approval"] as const satisfies readonly BuiltinNodeType[];
+
 /** 角色优先固定已有版本；新角色以配置草稿及独立测试输入补齐。 */
 export type BuilderWorkflowRole = { id: string; purpose: string; agentVersionId?: string; plan?: AgentBuilderPlan; testInputs?: Record<string, unknown> };
 /** 对话中的可编辑设计，不代表已创建或已发布工作流。Agent 节点以 role:<角色ID> 引用待解析角色。 */
@@ -35,7 +38,7 @@ export function parseBuilderWorkflowDesign(value: unknown): BuilderWorkflowDesig
     }
   }
   const draft = normalizeWorkflowDraft(d.draft);
-  if (draft.nodes.length > 50 || draft.edges.length > 100 || draft.nodes.some(node => node.kind !== "builtin" || !["start", "end", "agent", "condition", "parallel", "merge", "variable", "template"].includes(node.type))) throw new Error("搭建助手目前只开放开始、结束、Agent、条件、并行、聚合、变量与模板节点。");
+  if (draft.nodes.length > 50 || draft.edges.length > 100 || draft.nodes.some(node => node.kind !== "builtin" || !BUILDER_WORKFLOW_NODE_TYPES.some(type => type === node.type))) throw new Error("搭建助手目前只开放开始、结束、Agent、条件、并行、聚合、变量、模板与人工审批节点。");
   draft.nodes = draft.nodes.map(node => refreshNodePorts(node));
   for (const node of draft.nodes) if (node.kind === "builtin" && node.type === "agent") {
     if (!roles.some(role => node.config.agentProfileId === `role:${role.id}`)) throw new Error("Agent 节点必须引用当前方案的角色。");

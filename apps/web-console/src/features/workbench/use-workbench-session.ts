@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import type { WorkbenchCreateInput, WorkbenchSessionView, WorkbenchTurn } from "@orbit/runtime-contracts";
+import type { WorkbenchCreateInput, WorkbenchOperation, WorkbenchSessionView, WorkbenchTurn } from "@orbit/runtime-contracts";
 import { workbenchApi as api } from "../../api/workbench";
 import { getErrorMessage } from "../../lib/errors/error-factory";
 
 function mergeTurns(older: WorkbenchTurn[], newer: WorkbenchTurn[]) {
   return [...new Map([...older, ...newer].map(turn => [turn.id, turn])).values()].sort((a, b) => a.ordinal - b.ordinal);
+}
+
+function mergeOperations(older: WorkbenchOperation[], newer: WorkbenchOperation[]) {
+  return [...new Map([...older, ...newer].map(operation => [operation.id, operation])).values()];
 }
 
 /** 主会话查询与恢复状态。只读恢复不会发送消息；首页执行在主 Agent 接通后再装配。 */
@@ -21,7 +25,7 @@ export function useWorkbenchSession(sessionId?: string) {
     if (previous?.id === next.id) {
       if (next.lastSequence < previous.lastSequence || next.revision < previous.revision) return;
       const olderLoaded = (previous.turns[0]?.ordinal ?? Infinity) < (next.turns[0]?.ordinal ?? Infinity);
-      publish({ ...next, turns: mergeTurns(previous.turns, next.turns), history: olderLoaded ? { ...next.history, nextBefore: previous.history.nextBefore } : next.history });
+      publish({ ...next, turns: mergeTurns(previous.turns, next.turns), operations: mergeOperations(previous.operations, next.operations), history: olderLoaded ? { ...next.history, nextBefore: previous.history.nextBefore } : next.history });
     } else publish(next);
   }
   async function select(id?: string) {
@@ -63,7 +67,7 @@ export function useWorkbenchSession(sessionId?: string) {
     if (before === undefined) return view;
     const page = await api.history(view.id, before);
     if (page.items.some(turn => turn.sessionId !== view.id || turn.ordinal >= before)) throw new Error("主会话历史范围不匹配。");
-    return { ...view, turns: mergeTurns(page.items, view.turns), history: { totalTurns: page.totalTurns, nextBefore: page.nextBefore } };
+    return { ...view, turns: mergeTurns(page.items, view.turns), operations: mergeOperations(page.operations ?? [], view.operations), history: { totalTurns: page.totalTurns, nextBefore: page.nextBefore } };
   });
   const replay = () => query(async view => {
     let after = view.lastSequence;

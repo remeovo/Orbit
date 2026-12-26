@@ -98,6 +98,8 @@ export function getBashSandboxMode(env: Partial<NodeJS.ProcessEnv> = process.env
   return readEnum(env.AGENT_BASH_SANDBOX_MODE, ["off", "workspace-write", "strict-readonly"], "workspace-write");
 }
 
+const sharedRuntime = process.env.NODE_ENV === "production" || process.env.AGENT_MODE === "saas";
+
 export const RUNTIME_CONFIG: RuntimeConfig = {
   bashTimeoutMs: readInt("AGENT_BASH_TIMEOUT_MS", 120_000, 1),
   bashMaxOutputChars: readInt("AGENT_BASH_MAX_OUTPUT_CHARS", 50_000, 100),
@@ -128,8 +130,8 @@ export const RUNTIME_CONFIG: RuntimeConfig = {
   deliveryStageTimeoutMs: readInt("AGENT_DELIVERY_STAGE_TIMEOUT_MS", 180_000, 1_000),
   deliveryRetryMaxAttempts: readInt("AGENT_DELIVERY_RETRY_MAX_ATTEMPTS", 1, 0),
   deliveryAutoRunEnabled: readBool("AGENT_DELIVERY_AUTO_RUN_ENABLED", true),
-  modelSessionTokenBudget: readInt("AGENT_MODEL_SESSION_TOKEN_BUDGET", 200_000, 1_000),
-  modelDailyTokenBudget: readInt("AGENT_MODEL_DAILY_TOKEN_BUDGET", 2_000_000, 1_000),
+  modelSessionTokenBudget: readInt("AGENT_MODEL_SESSION_TOKEN_BUDGET", sharedRuntime ? 200_000 : 0, sharedRuntime ? 1_000 : 0),
+  modelDailyTokenBudget: readInt("AGENT_MODEL_DAILY_TOKEN_BUDGET", sharedRuntime ? 2_000_000 : 0, sharedRuntime ? 1_000 : 0),
 };
 
 export function getPrivacyConfig(env: NodeJS.ProcessEnv = process.env): PrivacyConfig {

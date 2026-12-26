@@ -11,7 +11,7 @@ import {
   SquareTerminal,
   Wrench,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { IconSwap } from "../icon-swap";
 import { EASE_OUT, SPRING_LAYOUT } from "../../../lib/ease";
 import { cn } from "../../../lib/utils";
@@ -123,7 +123,7 @@ function SearchRow({
   item: AgentActivitySearch;
   t: AgentActivityTranslate;
 }) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const enter = reduce ? { opacity: 1 } : { opacity: 0, y: 6 };
   const visible = { opacity: 1, y: 0 };
   const exit = reduce ? { opacity: 0 } : { opacity: 0, y: -3 };
@@ -237,7 +237,7 @@ function TraceIcon({ kind }: { kind: AgentActivityTrace["kind"] }) {
 
 function TraceRow({ item }: { item: AgentActivityTrace }) {
   return (
-    <div className="grid min-h-8 grid-cols-[1rem_auto_minmax(0,1fr)] items-center gap-2.5 rounded-md px-1.5 py-0.5">
+    <div className={cn("grid min-h-8 items-center gap-2.5 rounded-md px-1.5 py-0.5", item.detail ? "grid-cols-[1rem_auto_minmax(0,1fr)]" : "grid-cols-[1rem_minmax(0,1fr)]")}>
       <span
         aria-hidden="true"
         className="grid size-4 place-items-center text-muted-foreground/70"
@@ -249,9 +249,7 @@ function TraceRow({ item }: { item: AgentActivityTrace }) {
         <span className="min-w-0 truncate rounded-full bg-muted/80 px-2.5 py-1 font-mono text-xs text-muted-foreground/70">
           {item.detail}
         </span>
-      ) : (
-        <span />
-      )}
+      ) : null}
     </div>
   );
 }

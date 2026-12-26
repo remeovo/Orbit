@@ -6,7 +6,7 @@ import {
   type HTMLMotionProps,
   motion,
   useMotionValue,
-  useReducedMotion,
+  useReducedMotionConfig,
   useTransform,
 } from "motion/react";
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef } from "react";
@@ -56,7 +56,7 @@ export function ClipResizeFrame({
   children,
   ...props
 }: ClipResizeFrameProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const horizontal = axis === "x";
   const fromTop = !horizontal && edge === "top";
   const surfaceRef = useRef<HTMLDivElement>(null);

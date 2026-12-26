@@ -1,0 +1,58 @@
+.orbit-studio .workbench-run-output {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--panel-bg);
+}
+
+.workbench-run-output > .json-result-heading {
+  min-height: 48px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.workbench-run-output > :not(.json-result-heading) { margin: 12px 16px; }
+
+.workbench-run-output .markdown-body { min-width: 0; font-size: 14px; }
+.workbench-run-output .markdown-body h1 { font-size: 20px; }
+.workbench-run-output .markdown-body h2 { font-size: 16px; }
+.workbench-run-output pre { max-width: 100%; overflow: auto; }
+.workbench-run-output .json-string { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+
+/* The disclosure already uses full width by default. Let the card margins set its width. */
+.workbench-run-output > .workspace-disclosure { width: auto; }
+
+.workbench-run-details { grid-auto-rows: max-content; }
+
+.orbit-studio .workbench-run-details .workflow-run-interrupt {
+  margin: 0;
+  overflow: visible;
+  border-color: var(--border-subtle);
+  background: var(--panel-bg);
+  box-shadow: none;
+}
+
+.orbit-studio .workbench-run-details .workflow-interrupt-body { padding: 12px; }
+.orbit-studio .workbench-run-details .workflow-interrupt-rail {
+  border-color: var(--border-subtle);
+  border-radius: 9px 0 0 9px;
+  background: var(--app-bg);
+  color: var(--text-muted);
+}
+.orbit-studio .workbench-run-details .workflow-interrupt-head { flex-wrap: wrap; }
+.orbit-studio .workbench-run-details .workflow-interrupt-head strong { color: var(--text-primary); font-size: 13px; }
+.orbit-studio .workbench-run-details .workflow-interrupt-head span,
+.orbit-studio .workbench-run-details .workflow-interrupt-head time,
+.orbit-studio .workbench-run-details .workflow-interrupt-identity code { color: var(--text-muted); font-size: 10px; }
+.orbit-studio .workbench-run-details .workflow-interrupt-display dt,
+.orbit-studio .workbench-run-details .workflow-interrupt-display dd,
+.orbit-studio .workbench-run-details .workflow-interrupt-field > span { color: var(--text-secondary); font-size: 12px; }
+.orbit-studio .workbench-run-details .workflow-interrupt-field :is(input, textarea) {
+  border-color: var(--border-subtle);
+  background: var(--app-bg);
+  font-size: 12px;
+}
+.orbit-studio .workbench-run-details .workflow-interrupt-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.orbit-studio .workbench-run-details .workflow-interrupt-actions button { height: auto; padding: 5px 6px; font-size: 11px; }

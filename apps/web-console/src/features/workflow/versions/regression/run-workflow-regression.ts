@@ -23,9 +23,7 @@ export async function runWorkflowRegression({ cases, draft, versionId, signal, o
   for (const test of cases) for (const side of ["baseline", "draft"] as const) {
     if (signal.aborted) return;
     let snapshot: WorkflowRunSnapshot | undefined;
-    const deadline = AbortSignal.timeout(60_000);
-    const pollSignal = AbortSignal.any([signal, deadline]);
-    const report = ({ id, status, output, error }: WorkflowRunSnapshot) => onRun(test.name, side, { id, status, output, error });
+    const report = ({ id, status, output, error, waiting }: WorkflowRunSnapshot) => onRun(test.name, side, { id, status, output, error, ...(waiting && { waiting }) });
     try {
       // 等启动回执返回后才取消，避免丢失已经启动的 run ID。
       snapshot = await startWorkflowRun(side === "baseline"
@@ -33,13 +31,14 @@ export async function runWorkflowRegression({ cases, draft, versionId, signal, o
         : { workflowId: draft.id, mode: "draft", draft, inputs: test.inputs });
       report(snapshot);
       while (!isTerminalWorkflowRunStatus(snapshot.status) && snapshot.status !== "waiting") {
-        await delay(pollSignal);
-        snapshot = await fetchWorkflowRun(snapshot.id, pollSignal);
+        await delay(signal);
+        const previousStatus = snapshot.status;
+        snapshot = await fetchWorkflowRun(snapshot.id, signal);
+        if (snapshot.status !== previousStatus) report(snapshot);
       }
-      if (signal.aborted) throw signal.reason;
-      report(snapshot);
+      signal.throwIfAborted();
     } catch (error) {
-      if (!snapshot && !signal.aborted && !deadline.aborted && error instanceof ApiRequestError && [400, 422].includes(error.status)) {
+      if (!snapshot && !signal.aborted && error instanceof ApiRequestError && [400, 422].includes(error.status)) {
         onRun(test.name, side, { status: "rejected", error: { code: error.code, message: error.message } });
         continue;
       }
@@ -53,8 +52,7 @@ export async function runWorkflowRegression({ cases, draft, versionId, signal, o
           report(await fetchWorkflowRun(snapshot.id));
         }
       }
-      if (!signal.aborted && !deadline.aborted) throw error;
-      if (deadline.aborted && !signal.aborted) throw new UserInputError(`用例「${test.name}」超过 60 秒，批次已停止。`);
+      if (!signal.aborted) throw error;
       return;
     }
   }

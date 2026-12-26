@@ -36,15 +36,24 @@ export class AgentVersionService {
     @Inject(AGENT_VERSION_REPOSITORY) private readonly versions: AgentVersionRepository,
   ) {}
 
-  /** 发布请求仅接受审计元数据，运行字段全部来自服务端 profile 快照。 */
-  async publish(agentProfileId: string, input: unknown): Promise<AgentVersion> {
+  /** 发布使用服务端卡片快照。调用方可指定预期修订，并在写入前中止。 */
+  async publish(agentProfileId: string, input: unknown, options?: { expectedRevision: number; signal?: AbortSignal }): Promise<AgentVersion> {
     const profile = await this.profiles.getAgent(agentProfileId);
     if (!profile) throw new AgentVersionNotFoundError("profile", agentProfileId);
+    if (options && profile.revision !== options.expectedRevision) throw new AgentRevisionConflictError();
     const metadata = asRecord(input);
     const snapshot = this.snapshot(profile);
+    const contentHash = await createContentHash(snapshot);
+    // 计算快照哈希期间卡片仍可编辑，提交前重新核对修订。
+    if (options) {
+      const latest = await this.profiles.getAgent(agentProfileId);
+      if (!latest) throw new AgentVersionNotFoundError("profile", agentProfileId);
+      if (latest.revision !== options.expectedRevision) throw new AgentRevisionConflictError();
+      options.signal?.throwIfAborted();
+    }
     return this.versions.publish({
       ...snapshot,
-      contentHash: await createContentHash(snapshot),
+      contentHash,
       createdBy: cleanText(metadata.createdBy, "local-user", 80),
       releaseNotes: cleanText(metadata.releaseNotes, "", 500),
       createdAt: Date.now(),

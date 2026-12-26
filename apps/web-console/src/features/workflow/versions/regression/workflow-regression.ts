@@ -4,14 +4,18 @@ import { UserInputError } from "../../../../lib/errors/error-factory";
 export const WORKFLOW_REGRESSION_LIMIT = 8;
 export const WORKFLOW_REGRESSION_TEXT_LIMIT = 65_536;
 
-/** 一条回归用例固定业务输入，并按完整 JSON 输出或 Runtime 错误码判定。 */
+type ExpectedApproval = { nodeId: string; displayFields?: Record<string, unknown> };
+
+/** 一条回归用例固定业务输入，并断言完整输出、错误码或人工审批暂停。 */
 export type RegressionCase = { name: string; inputs: Record<string, unknown> } & (
-  { expected: Record<string, unknown>; expectedError?: never } | { expected?: never; expectedError: string }
+  { expected: Record<string, unknown>; expectedError?: never; expectedApproval?: never }
+  | { expected?: never; expectedError: string; expectedApproval?: never }
+  | { expected?: never; expectedError?: never; expectedApproval: ExpectedApproval }
 );
 
 /** 结果只带对比所需的运行字段，完整轨迹在运行历史中。 */
-export type RegressionRun = Pick<WorkflowRunSnapshot, "id" | "status" | "output" | "error"> | {
-  id?: never; status: "rejected"; output?: never; error: NonNullable<WorkflowRunSnapshot["error"]>;
+export type RegressionRun = Pick<WorkflowRunSnapshot, "id" | "status" | "output" | "error" | "waiting"> | {
+  id?: never; status: "rejected"; output?: never; waiting?: never; error: NonNullable<WorkflowRunSnapshot["error"]>;
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -29,7 +33,7 @@ export function parseRegressionCases(text: string): RegressionCase[] {
   }
   const names = new Set<string>();
   return value.map((item, index) => {
-    if (!isObject(item) || Object.keys(item).some(key => !["name", "inputs", "expected", "expectedError"].includes(key))) {
+    if (!isObject(item) || Object.keys(item).some(key => !["name", "inputs", "expected", "expectedError", "expectedApproval"].includes(key))) {
       throw new UserInputError(`第 ${index + 1} 条用例包含无效字段。`);
     }
     const name = typeof item.name === "string" ? item.name.trim() : "";
@@ -39,7 +43,21 @@ export function parseRegressionCases(text: string): RegressionCase[] {
     if (!isObject(item.inputs)) throw new UserInputError(`${name} 的输入必须是 JSON 对象。`);
     assertWorkflowInputBudget(item.inputs);
     const output = Object.hasOwn(item, "expected");
-    if (output === Object.hasOwn(item, "expectedError")) throw new UserInputError(`${name} 只能填写 expected 或 expectedError 中的一项。`);
+    const assertions = ["expected", "expectedError", "expectedApproval"].filter(key => Object.hasOwn(item, key));
+    if (assertions.length !== 1) throw new UserInputError(`${name} 只能填写 expected、expectedError 或 expectedApproval 中的一项。`);
+    if (assertions[0] === "expectedApproval") {
+      const approval = item.expectedApproval;
+      if (!isObject(approval) || Object.keys(approval).some(key => key !== "nodeId" && key !== "displayFields")
+        || typeof approval.nodeId !== "string" || !approval.nodeId.trim()) {
+        throw new UserInputError(`${name} 的 expectedApproval 须包含审批节点 nodeId。`);
+      }
+      if (Object.hasOwn(approval, "displayFields") && !isObject(approval.displayFields)) {
+        throw new UserInputError(`${name} 的 expectedApproval.displayFields 须为按字段 ID 索引的对象。`);
+      }
+      const displayFields = isObject(approval.displayFields) ? approval.displayFields : undefined;
+      if (displayFields) assertWorkflowInputBudget(displayFields);
+      return { name, inputs: item.inputs, expectedApproval: { nodeId: approval.nodeId.trim(), ...(displayFields && { displayFields }) } };
+    }
     if (output && isObject(item.expected)) {
       assertWorkflowInputBudget(item.expected);
       return { name, inputs: item.inputs, expected: item.expected };
@@ -51,19 +69,46 @@ export function parseRegressionCases(text: string): RegressionCase[] {
   });
 }
 
-/** 判定输出、执行失败和明确的输入拒绝，等待审批或取消继续显示实际状态。 */
+function approvalDetails(run: RegressionRun) {
+  const waiting = run.waiting?.waiting;
+  if (run.status !== "waiting" || waiting?.kind !== "approval") return;
+  return {
+    nodeId: run.waiting?.nodeId,
+    displayFields: Object.fromEntries(waiting.displayFields.map(({ id, value }) => [id, value])),
+    decisionSchema: waiting.decisionSchema,
+  };
+}
+
+/** 预期审批时校验暂停节点和公开业务内容，并要求尚无交付。 */
 export function evaluateRegressionRun(test: RegressionCase, run: RegressionRun): "passed" | "failed" | "incomplete" {
+  const expectedApproval = test.expectedApproval;
+  if (expectedApproval && run.status === "waiting") {
+    const actual = approvalDetails(run);
+    const matches = actual?.nodeId === expectedApproval.nodeId && run.output === undefined
+      && Object.entries(expectedApproval.displayFields ?? {}).every(([id, value]) => (
+        Object.hasOwn(actual.displayFields, id) && stableSerialize(actual.displayFields[id]) === stableSerialize(value)
+      ));
+    return matches ? "passed" : "failed";
+  }
   if (run.status !== "succeeded" && run.status !== "failed" && run.status !== "rejected") return "incomplete";
+  if (expectedApproval) return "failed";
   const matches = test.expectedError !== undefined ? run.status !== "succeeded" && run.error?.code === test.expectedError
     : run.status === "succeeded" && run.output !== undefined && stableSerialize(run.output) === stableSerialize(test.expected);
   return matches ? "passed" : "failed";
 }
 
-/** 比较两边实际终态和输出，键顺序不构成差异，数组顺序保留。 */
-export function compareRegressionRuns(baseline?: RegressionRun, draft?: RegressionRun): "same" | "changed" | "incomplete" {
-  const comparable = ["succeeded", "failed", "rejected"];
+/** 比较终态输出或显式预期的审批点，忽略运行生成的审批标识和截止时间。 */
+export function compareRegressionRuns(baseline?: RegressionRun, draft?: RegressionRun, test?: RegressionCase): "same" | "changed" | "incomplete" {
+  const comparable = ["succeeded", "failed", "rejected", ...(test?.expectedApproval ? ["waiting"] : [])];
   if (!baseline || !draft || !comparable.includes(baseline.status) || !comparable.includes(draft.status)) return "incomplete";
-  const matches = baseline.status === draft.status && (baseline.status === "succeeded"
-    ? stableSerialize(baseline.output ?? null) === stableSerialize(draft.output ?? null) : baseline.error?.code === draft.error?.code);
+  if (baseline.status !== draft.status) return "changed";
+  if (baseline.status === "waiting") {
+    const before = approvalDetails(baseline), after = approvalDetails(draft);
+    if (!before || !after) return "incomplete";
+    return stableSerialize(before) === stableSerialize(after)
+      && stableSerialize(baseline.output ?? null) === stableSerialize(draft.output ?? null) ? "same" : "changed";
+  }
+  const matches = baseline.status === "succeeded"
+    ? stableSerialize(baseline.output ?? null) === stableSerialize(draft.output ?? null) : baseline.error?.code === draft.error?.code;
   return matches ? "same" : "changed";
 }

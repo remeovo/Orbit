@@ -164,6 +164,23 @@ describe("SqliteWorkflowRunsRepository", () => {
     } finally { database.onModuleDestroy(); }
   });
 
+  it("晚到的最终输出仍入库，流式片段保留在事件回放中", async () => {
+    const { database, repository } = await createRepository();
+    try {
+      const run = queuedRun();
+      repository.saveRun(run);
+      const identity = { runId: run.id, nodeId: "node1", instanceId: "branch-a", childRunId: "child-a" };
+      repository.saveEvent({ ...identity, id: 3, at: 30, type: "node.output", output: { delta: "。" }, delta: "。" });
+      const output = { result: { text: "完成。" } };
+      repository.saveEvent({ ...identity, id: 2, at: 20, type: "node.output", output });
+      const saved = repository.getRun(run.id);
+      expect(saved?.nodeRuns.node1?.output).toEqual(output);
+      expect(saved?.nodeInstances?.["node1::branch-a"]?.output).toEqual(output);
+      expect(saved?.childRuns?.["child-a"]?.output).toEqual(output);
+      expect(repository.listEvents(run.id, 2)).toEqual([{ ...identity, id: 3, at: 30, type: "node.output", delta: "。", output: { delta: "。" } }]);
+    } finally { database.onModuleDestroy(); }
+  });
+
   it("waiting 恢复窗口内保留技术状态，terminal retention 到期后按 run 级联清理", async () => {
     const { database, repository } = await createRepository();
     try {

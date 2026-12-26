@@ -6,7 +6,7 @@ import {
   motion,
   type PanInfo,
   useDragControls,
-  useReducedMotion,
+  useReducedMotionConfig,
 } from "motion/react";
 import { type PointerEvent, type ReactNode, useRef } from "react";
 import { EASE_DRAWER, EASE_OUT } from "../../lib/ease";
@@ -70,7 +70,7 @@ export function Drawer({
   labels,
 }: DrawerProps) {
   const t = useMessages("drawer", drawerMessages, labels);
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   const panelRef = useRef<HTMLDivElement>(null);
   const dragControls = useDragControls();
 

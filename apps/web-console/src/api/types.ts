@@ -3,7 +3,6 @@ import {
   type AgentConfiguration,
   type WorkflowDiagnostic,
   type WorkflowDraft,
-  type WorkflowRunMode,
   type WorkflowVersion,
 } from "@orbit/workflow-core";
 
@@ -56,16 +55,7 @@ export type WorkflowImportPreview = {
   publishable: boolean;
 };
 
-/** Web 调试面板启动运行时的参数。 */
-export type StartWorkflowRunInput = {
-  workflowId: string;
-  mode: WorkflowRunMode;
-  versionId?: string;
-  draft?: WorkflowDraft;
-  inputs?: Record<string, unknown>;
-  targetNodeId?: string;
-  nodeInputs?: Record<string, unknown>;
-};
+export type { StartWorkflowRunInput } from "@orbit/workflow-core";
 
 /** 可关闭的工作流 SSE 订阅。 */
 export type WorkflowRunEventStream = { close(): void };

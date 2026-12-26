@@ -140,7 +140,7 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
     const agentReport = await finish(agentBatch.id, 2);
     expect(agentReport.datasetHash).toBe(skillReport.datasetHash);
     expect(evaluationGate(agentReport)).toBe("blocked");
-    const workflow = createTestDraft("evaluation-workflow");
+    const workflow = createTestDraft("agent-test-evaluation-workflow");
     await request("workflows", "POST", { draft: workflow });
     const publish = (expectedRevision: number) => request(`workflows/${workflow.id}/publish`, "POST", { expectedRevision });
     const { data: workflowBaseline } = await publish(0);

@@ -2,7 +2,7 @@
 // beui.dev/components/motion/center-morph-modal
 
 import { X } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import {
   cloneElement,
   createContext,
@@ -220,7 +220,7 @@ export function CenterMorphModalContent({
     centerMorphModalMessages,
     useContext(CenterMorphModalLabelsContext),
   );
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const [mounted, setMounted] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 

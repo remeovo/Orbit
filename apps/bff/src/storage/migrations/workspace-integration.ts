@@ -25,8 +25,11 @@ export function migrateWorkspaceIntegration(db: Database.Database) {
     const hasConversations = tables.has("agent_space_conversations");
     const hasOperations = tables.has("workbench_operations");
     if (current === workspaceIntegrationVersion) {
-      if (!hasSpaces || !hasWorkbench || !hasConversations || !hasOperations) throw new WorkflowStorageError("数据库缺少工作区或主会话表。");
-      return;
+      if (hasSpaces && hasWorkbench && hasConversations && hasOperations) return;
+      // 旧工作台的 v21 用于消息附件。同版没有空间表，v28 会继续使用已有附件索引。
+      if (hasSpaces || !hasWorkbench || !hasOperations || !tables.has("workbench_files")) {
+        throw new WorkflowStorageError("数据库缺少工作区或主会话表。");
+      }
     }
     if (current > workspaceIntegrationVersion || (current >= 18 && !hasSpaces && !hasWorkbench)
       || (hasConversations && !hasSpaces) || (hasOperations && !hasWorkbench)) {

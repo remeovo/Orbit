@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import type { ReactNode } from "react";
 import { SPRING_SWAP } from "../../lib/ease";
 import { cn } from "../../lib/utils";
@@ -18,7 +18,7 @@ export interface IconSwapProps {
  * Reduced motion keeps the fade and drops the scale.
  */
 export function IconSwap({ id, children, className }: IconSwapProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   return (
     <AnimatePresence mode="popLayout" initial={false}>
       <motion.span

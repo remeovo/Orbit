@@ -1,22 +1,27 @@
+import { englishWorkspaceMessages } from "../../features/settings/lib/workspace-messages";
+import { LocaleProvider } from "../beui/lib/i18n";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { SpaceConversationTreeProps } from "../../features/agent-spaces/SpaceConversationTree";
 import { AnimatedSidebarProvider } from "../beui/components/motion/animated-sidebar";
 import { AppSidebar } from "./AppSidebar";
 
-function renderSidebar({ conversations = [], spaces = [], assignments = {}, activeId = null }: {
+function renderSidebar({ conversations = [], spaces = [], assignments = {}, activeId = null, language = "zh-CN" }: {
   conversations?: SpaceConversationTreeProps["conversations"];
   spaces?: SpaceConversationTreeProps["directory"]["spaces"];
   assignments?: SpaceConversationTreeProps["directory"]["assignments"];
   activeId?: string | null;
+  language?: "zh-CN" | "en-US";
 } = {}) {
   return renderToStaticMarkup(
+    <LocaleProvider locale={language} messages={language === "en-US" ? englishWorkspaceMessages : undefined}>
     <AnimatedSidebarProvider labels={{ toggle: "切换侧栏" }}>
       <AppSidebar current="agent" theme="dark" onNavigate={vi.fn()} onSettings={vi.fn()} onThemeToggle={vi.fn()}
         newChatDisabled={false} onSearch={vi.fn()} searchShortcut="⌘⇧K" activeSessionId={activeId} onNewChat={vi.fn()} onSelectSession={vi.fn()}
         spaceTree={{ conversations, activeWorkspaceId: activeId ? assignments[activeId] : undefined, onNewChat: vi.fn(), onPin: vi.fn(), onDelete: vi.fn(),
           directory: { spaces, assignments, ready: true, error: undefined, load: vi.fn(), create: vi.fn(), move: vi.fn(), assign: vi.fn(), forget: vi.fn() } }} />
-    </AnimatedSidebarProvider>,
+    </AnimatedSidebarProvider>
+    </LocaleProvider>,
   );
 }
 
@@ -44,4 +49,10 @@ describe("AppSidebar", () => {
     expect(markup.indexOf("未归属对话")).toBeGreaterThan(recent);
     expect(markup).toContain('aria-current="page"');
   });
+});
+
+it("英文界面切换侧栏文案并保留原会话标题", () => {
+  const markup = renderSidebar({ language: "en-US", conversations: [{ id: "chat", kind: "file", label: "原始标题" }] });
+  for (const label of ["Home", "Settings", "New chat", "Recent conversations"]) expect(markup).toContain(`aria-label="${label}"`);
+  expect(markup).toContain("原始标题");
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, animate, motion, useReducedMotionConfig } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "../../lib/ease";
 import { cn } from "../../lib/utils";
@@ -144,7 +144,7 @@ function drawnX(el: HTMLElement) {
  * retargets every spring from where it is.
  */
 export function TextMorph({ children: text, className }: TextMorphProps) {
-  const reduce = Boolean(useReducedMotion());
+  const reduce = Boolean(useReducedMotionConfig());
   const [morph, setMorph] = useState(() => firstMorph(text));
   // Derive the next morph during render, so the new glyphs and their ids
   // land in the same commit as the text.

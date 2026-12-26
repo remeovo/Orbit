@@ -60,7 +60,8 @@ it("摘要与成功回合原子提交，拒绝伪造来源、缺口、越界与�
       expect(() => qa.state.complete(s.id, "active", { reply: "完成", context: bad })).toThrow();
       expect(qa.state.get(s.id).memory).toBeUndefined(); expect(qa.state.getTurn(s.id, "active").status).toBe("running");
     }
-    qa.state.complete(s.id, "active", { reply: "完成", context });
+    const attempts = { ...context, progress: { ...progress, summary: { ...progress.summary, calls: 2, completedCalls: 2 } }, contextSnapshot: { ...context.contextSnapshot, summaryCalls: 2 } };
+    qa.state.complete(s.id, "active", { reply: "完成", context: attempts });
     expect(qa.state.get(s.id).memory).toEqual(memory);
     expect(qa.state.context.bind(qa.state, s.id, "active")).toThrow();
     qa.state.begin(s.id, { turnId: "failed", revision: qa.state.get(s.id).revision, message: "失败" });
@@ -70,5 +71,25 @@ it("摘要与成功回合原子提交，拒绝伪造来源、缺口、越界与�
     qa.state.cancel(s.id, "cancelled");
     expect(() => qa.state.complete(s.id, "cancelled", { reply: "迟到", context })).toThrow();
     expect(qa.state.get(s.id).memory).toEqual(memory);
+  } finally { await qa.close(); }
+});
+
+it("工作台可以记录未采用的归纳调用并按完整原文结束回合", async () => {
+  const qa = await createWorkbenchFixture();
+  try {
+    const session = qa.state.create({ modelId: "qa" });
+    qa.state.begin(session.id, { turnId: "first", revision: session.revision, message: "设计流程" });
+    qa.state.complete(session.id, "first", { reply: "已保存方案" });
+    const revision = qa.state.get(session.id).revision;
+    qa.state.begin(session.id, { turnId: "second", revision, message: "原样提交无效输入" });
+    const phase = { calls: 1, completedCalls: 1, knownUsageCalls: 0 };
+    const context = {
+      type: "result" as const, text: "完成",
+      progress: { generation: phase, summary: phase, reservedTokens: 8000, contextWindowTokens: 16000 },
+      contextSnapshot: { sessionRevision: revision + 1, memoryRevision: 0, includedMessageIds: ["w1-user", "w1-assistant"], estimatedInputTokens: 4000, inputBudgetTokens: 11904, contextWindowTokens: 16000, outputReserveTokens: 2048, toolReserveTokens: 2048, estimator: "tokenx-1.3-margin-20pct" as const, summaryCalls: 1 },
+    };
+    qa.state.complete(session.id, "second", { reply: context.text, context });
+    expect(qa.state.getTurn(session.id, "second").status).toBe("succeeded");
+    expect(qa.state.get(session.id).memory).toBeUndefined();
   } finally { await qa.close(); }
 });

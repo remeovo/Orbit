@@ -11,13 +11,16 @@ it("附件校验、会话隔离、持久化、过期、路径和大小；元信�
     const a = qa.state.create({ modelId: "qa" }), b = qa.state.create({ modelId: "qa" });
     const input = { name: "skill.json", package: skillPackage() };
     const attachment = await qa.attachments.upload(a.id, input);
+    const legacyRows = await qa.store.readSection<Array<{ kind?: string }>>("workbench-skill-attachments", []);
+    await qa.store.writeSection("workbench-skill-attachments", legacyRows.map(({ kind: _kind, ...row }) => row));
     expect(await qa.attachments.upload(a.id, input)).toEqual(attachment);
+    expect(await qa.attachments.list(a.id)).toEqual([attachment]);
     expect(JSON.stringify(await qa.attachments.list(a.id))).not.toContain("技能生效：");
-    await expect(qa.attachments.get(b.id, attachment.id)).rejects.toMatchObject({ status: 404 });
+    await expect(qa.attachments.getSkill(b.id, attachment.id)).rejects.toMatchObject({ status: 404 });
     for (const value of [{ name: "../skill.json", package: input.package }, { name: "skill.zip", package: input.package }, { ...input, package: { files: [{ path: "../SKILL.md", content: "x" }] } }, { ...input, package: { files: [{ path: "SKILL.md", content: "x".repeat(WORKBENCH_ATTACHMENT_LIMITS.maxBytes) }] } }]) await expect(qa.attachments.upload(a.id, value)).rejects.toThrow();
     const stored = await qa.store.readSection<Array<{ expiresAt: number }>>("workbench-skill-attachments", []);
     await qa.store.writeSection("workbench-skill-attachments", stored.map(item => ({ ...item, expiresAt: 1 })));
-    await expect(qa.attachments.get(a.id, attachment.id)).rejects.toMatchObject({ status: 404 });
+    await expect(qa.attachments.getSkill(a.id, attachment.id)).rejects.toMatchObject({ status: 404 });
     expect(await qa.attachments.list(a.id)).toEqual([]);
   } finally { await qa.close(); }
 });
@@ -25,6 +28,7 @@ it("导入/安装/固定绑定/解除/卸载分别记录真实状态，重复操
   const qa = await createWorkbenchFixture();
   try {
     const s = qa.state.create({ modelId: "qa" }), attachment = await qa.attachments.upload(s.id, { name: "skill.json", package: skillPackage() });
+    if (attachment.kind !== "skill") throw new Error("Expected Skill attachment");
     qa.state.begin(s.id, { turnId: "t", revision: 0, message: "导入安装并绑定技能" }); const scope = qa.grants.open(s.id, "t"); let index = 0;
     const call = (tool: string, args: Record<string, unknown>) => qa.operations.call(scope.token, auth, { operationId: `op${++index}`, tool, arguments: args });
     const imported = await call("import_skill_attachment", { attachmentId: attachment.id }); expect(imported.status, JSON.stringify(imported.error)).toBe("succeeded");
@@ -77,6 +81,6 @@ it("运行回合锁住附件增删，数量和持久化正文校验不能绕过"
     const rows = await qa.store.readSection<Array<{ id: string; package: ReturnType<typeof skillPackage> }>>("workbench-skill-attachments", []);
     rows.find(item => item.id === first.id)!.package.files[0]!.content += "篡改正文";
     await qa.store.writeSection("workbench-skill-attachments", rows);
-    await expect(qa.attachments.get(s.id, first.id)).rejects.toMatchObject({ code: "WORKBENCH_ATTACHMENT_INVALID" });
+    await expect(qa.attachments.getSkill(s.id, first.id)).rejects.toMatchObject({ code: "WORKBENCH_ATTACHMENT_INVALID" });
   } finally { await qa.close(); }
 });

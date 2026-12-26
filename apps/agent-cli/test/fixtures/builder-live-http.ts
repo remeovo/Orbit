@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,28 +13,41 @@ export async function createBuilderLiveHttp(connectionRoot: string, port = 0, ag
   await symlink(connectionRoot, join(agentRoot, ".runtime", "model-connections"), "dir");
   const token = "builder-live-isolated-service-token-0123456789";
   const entry = new URL("../../dist/entrypoints/server.js", import.meta.url).href;
-  const program = `import { runServer } from ${JSON.stringify(entry)}; const server = await runServer({ port: 0, mode: "local", bindAddress: "127.0.0.1" }); console.log("QA_READY:"+server.address().port);`;
-  const child = spawn(process.execPath, ["--input-type=module", "--eval", program], { cwd: agentRoot, env: { ...process.env, NODE_ENV: "test", AGENT_MODE: "local", AGENT_SERVICE_TOKEN: token, AGENT_SKILLHUB_ROOTS: join(bffRoot, "skills"), ...agentEnvironment }, stdio: ["ignore", "pipe", "pipe"] });
-  child.stderr!.resume();
-  const stopAgent = async () => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    const done = new Promise<void>(resolve => child.once("exit", () => resolve())); child.kill("SIGTERM");
-    const timer = setTimeout(() => child.kill("SIGKILL"), 4000);
+  let child: ChildProcess | undefined;
+  function startAgent(port: number) {
+    const program = `import { runServer } from ${JSON.stringify(entry)}; const server = await runServer({ port: ${port}, mode: "local", bindAddress: "127.0.0.1" }); console.log("QA_READY:"+server.address().port);`;
+    const processHandle = spawn(process.execPath, ["--input-type=module", "--eval", program], { cwd: agentRoot, env: { ...process.env, NODE_ENV: "test", AGENT_MODE: "local", AGENT_SERVICE_TOKEN: token, AGENT_SKILLHUB_ROOTS: join(bffRoot, "skills"), ...agentEnvironment }, stdio: ["ignore", "pipe", "pipe"] });
+    child = processHandle;
+    processHandle.stderr.resume();
+    return new Promise<number>((resolve, reject) => {
+      let pending = ""; const timer = setTimeout(() => reject(new Error("隔离 Agent 启动超时。")), 30000);
+      processHandle.once("error", () => { clearTimeout(timer); reject(new Error("隔离 Agent 无法启动。")); });
+      processHandle.once("exit", () => { clearTimeout(timer); reject(new Error("隔离 Agent 提前退出。")); });
+      processHandle.stdout.on("data", chunk => { pending = (pending + String(chunk)).slice(-8000); const ready = /QA_READY:(\d+)/.exec(pending); if (ready) { clearTimeout(timer); resolve(Number(ready[1])); } });
+    });
+  }
+  const stopAgent = async (signal: NodeJS.Signals = "SIGTERM") => {
+    const current = child;
+    if (!current?.pid || current.exitCode !== null || current.signalCode !== null) return;
+    const done = new Promise<void>(resolve => current.once("exit", () => resolve()));
+    current.kill(signal);
+    const timer = setTimeout(() => current.kill("SIGKILL"), 4000);
     try { await done; } finally { clearTimeout(timer); }
   };
   let server: Awaited<ReturnType<typeof createBffHttpServer>> | undefined;
   try {
-    const agentUrl = await new Promise<string>((resolve, reject) => {
-      let pending = ""; const timer = setTimeout(() => reject(new Error("隔离 Agent 启动超时。")), 30000);
-      child.once("error", () => { clearTimeout(timer); reject(new Error("隔离 Agent 无法启动。")); });
-      child.once("exit", () => { clearTimeout(timer); reject(new Error("隔离 Agent 提前退出。")); });
-      child.stdout!.on("data", chunk => { pending = (pending + String(chunk)).slice(-8000); const ready = /QA_READY:(\d+)/.exec(pending); if (ready) { clearTimeout(timer); resolve(`http://127.0.0.1:${ready[1]}`); } });
-    });
+    const agentPort = await startAgent(0);
+    const agentUrl = `http://127.0.0.1:${agentPort}`;
     server = await createBffHttpServer({ agentBaseUrl: agentUrl, agentServiceToken: token, filePath: join(bffRoot, "state.json"), workflowDataRoot: join(bffRoot, "workflows"), skillDataRoot: join(bffRoot, "skills"), skillsRoot: join(bffRoot, "builtin"), registryServiceUrl: "", remoteRegistryUrl: join(bffRoot, "registry.json") });
     await new Promise<void>(resolve => server!.listen(port, "127.0.0.1", resolve));
     const address = server.address(); if (!address || typeof address === "string") throw new Error("隔离 BFF 无有效端口。");
     const baseUrl = `http://127.0.0.1:${address.port}`;
     return { root, baseUrl, agentUrl,
+      /** 模拟崩溃后在同一数据目录和端口启动，BFF 继续代理原运行。 */
+      async restartAgent() {
+        await stopAgent("SIGKILL");
+        await startAgent(agentPort);
+      },
       async api<T>(path: string, body?: unknown, method = "POST"): Promise<T> {
         const response = await fetch(baseUrl + path, { method: body === undefined ? "GET" : method, headers: { "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
         const result = await response.json();

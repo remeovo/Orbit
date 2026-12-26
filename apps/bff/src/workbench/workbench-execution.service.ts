@@ -57,6 +57,24 @@ export class WorkbenchExecution implements OnModuleDestroy {
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, WORKBENCH_RUN_LIMITS.timeoutMs + 5000);
     try {
       const view = this.state.get(id), turn = view.turns.find(item => item.id === turnId)!;
+      if (turn.saveWorkflowDraft) {
+        const operation = await this.operations.saveSelectedWorkflowDraft(grant, turn.saveWorkflowDraft);
+        controller.signal.throwIfAborted();
+        if (operation.status !== "succeeded" || !operation.resources.some(resource => resource.type === "workflow")) {
+          throw new WorkbenchError(operation.error?.code ?? "WORKBENCH_DRAFT_FAILED", operation.error?.message ?? "未能生成 Workflow 草稿。", 409);
+        }
+        this.state.complete(id, turnId, { reply: "已生成可编辑 Workflow 草稿，可以在右栏打开。" });
+        return;
+      }
+      if (turn.replayWorkflowRun) {
+        const operation = await this.operations.replaySelectedWorkflowRun(grant, turn.replayWorkflowRun);
+        controller.signal.throwIfAborted();
+        if (operation.status !== "succeeded" || !operation.resources.some(resource => resource.type === "run")) {
+          throw new WorkbenchError(operation.error?.code ?? "WORKBENCH_TOOL_FAILED", operation.error?.message ?? "未能复跑 Workflow。", 409);
+        }
+        this.state.complete(id, turnId, { reply: "已按原输入发起新的运行。你可以打开「查看结果」跟踪进度。" });
+        return;
+      }
       if (turn.spaceRun) {
         const operation = await this.operations.runSelectedSpace(grant);
         controller.signal.throwIfAborted();
@@ -66,8 +84,15 @@ export class WorkbenchExecution implements OnModuleDestroy {
         this.state.complete(id, turnId, { reply: operation.result.reply });
         return;
       }
-      const response = await this.runtime.workbenchTurnStream({ sessionId: id, turnId, modelId: view.modelId, grant: token, toolIds: this.tools.toolIds.filter(tool => tool !== "run_space_csv"), message: turn.message,
-        ...this.state.context(id, turnId), attachments: await this.attachments.list(id), tasks: view.tasks, resources: view.resources, operations: view.operations.map(({ id, tool, status, reservedId, resources, error }) => ({ id, tool, status, reservedId, resources, error })) }, controller.signal);
+      const attachments = await this.attachments.list(id);
+      const attachmentKinds = new Set(attachments.map(attachment => attachment.kind));
+      const toolIds = this.tools.toolIds.filter(tool => {
+        if (tool === "get_workflow_attachment" || tool === "import_workflow_attachment") return attachmentKinds.has("workflow");
+        if (tool === "get_skill_attachment" || tool === "import_skill_attachment") return attachmentKinds.has("skill");
+        return tool !== "run_space_csv";
+      });
+      const response = await this.runtime.workbenchTurnStream({ sessionId: id, turnId, modelId: view.modelId, grant: token, toolIds, message: turn.message, files: turn.files, recentFiles: view.turns.filter(item => item.id !== turnId).flatMap(item => item.files ?? []).slice(-12),
+        ...this.state.context(id, turnId), attachments, tasks: view.tasks, resources: view.resources, operations: view.operations.slice(-50).map(({ id, tool, status, reservedId, resources, error }) => ({ id, tool, status, reservedId, resources, error })) }, controller.signal);
       if (!response.ok || !response.body) throw new WorkbenchError("WORKBENCH_UNAVAILABLE", "主助手运行服务未连接。", 502);
       let result: Extract<WorkbenchRuntimeEvent, { type: "result" }> | undefined;
       let progress;
@@ -83,7 +108,8 @@ export class WorkbenchExecution implements OnModuleDestroy {
         if (event.type === "progress") { progress = validateBuilderProgress(event.progress, progress); this.state.progress(id, turnId, progress); this.grants.progress(token, progress); }
         if (event.type === "result") {
           const final = validateBuilderProgress(event.progress, progress);
-          if (!progress || JSON.stringify(final) !== JSON.stringify(progress) || final.generation.calls < 1 || final.generation.calls !== final.generation.completedCalls) throw new WorkbenchError("WORKBENCH_RESULT_INVALID", "主助手最终统计不完整。", 502);
+          // 澄清可以不调用模型，仍须提交匹配的进度和完整的统计。
+          if (!progress || JSON.stringify(final) !== JSON.stringify(progress) || final.generation.calls !== final.generation.completedCalls) throw new WorkbenchError("WORKBENCH_RESULT_INVALID", "主助手最终统计不完整。", 502);
           result = event;
         }
       }

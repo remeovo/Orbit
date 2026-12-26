@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDown } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import {
   type ComponentPropsWithRef,
   type Ref,
@@ -157,7 +157,7 @@ export function MessageScroller({
   labels,
   ...props
 }: MessageScrollerProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const t = useMessages("messageScroller", messageScrollerMessages, labels);
   // Read by the stable rail sync so inline `labels` don't rebuild it each render.
   const tRef = useRef(t);
@@ -479,6 +479,7 @@ export function MessageScroller({
   const viewport = (
     <section
       ref={setViewportRef}
+      data-slot="message-scroller-viewport"
       aria-label={label ?? t("label")}
       {...restViewportProps}
       onScroll={(event) => {
@@ -500,7 +501,7 @@ export function MessageScroller({
         onViewportKeyDown?.(event);
       }}
       className={cn(
-        "h-full overflow-y-auto overscroll-contain outline-none [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "h-full overflow-y-auto overscroll-contain outline-none [overflow-anchor:none]",
         navigation === "rail"
           ? "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           : "[scrollbar-gutter:stable]",

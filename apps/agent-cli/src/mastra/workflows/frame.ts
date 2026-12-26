@@ -8,6 +8,7 @@ import type {
 } from "@orbit/workflow-core";
 import { assertWorkflowOutputBudget, isWorkflowOutputLimitError, WORKFLOW_OUTPUT_LIMITS, WorkflowOutputLimitError } from "@orbit/workflow-core";
 import { z } from "zod";
+import { workflowStepTracing } from "./step-tracing-context.js";
 import { createStep, type OutputWriter, type Step } from "@mastra/core/workflows";
 import { assertWorkflowValueType, WorkflowVariableContext } from "../../workflows/context.js";
 import type {
@@ -430,19 +431,22 @@ export function createMastraWorkflowNodeStep(
     description: node.label,
     inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
     outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
-    execute: async ({ inputData, abortSignal, resumeData, suspend, outputWriter }) => (
-      executeNode(
-        inputData,
-        node,
-        ir,
-        executors,
-        abortSignal,
-        resumeData,
-        suspend,
-        options.captureUnhandledFailure === true,
-        outputWriter,
-      ) as Promise<MastraWorkflowFrame>
-    ),
+    execute: async ({ inputData, abortSignal, resumeData, suspend, outputWriter, tracingContext }) => {
+      const parent = tracingContext?.currentSpan;
+      return workflowStepTracing.run({ traceId: parent?.traceId, parentSpanId: parent?.id }, () => (
+        executeNode(
+          inputData,
+          node,
+          ir,
+          executors,
+          abortSignal,
+          resumeData,
+          suspend,
+          options.captureUnhandledFailure === true,
+          outputWriter,
+        ) as Promise<MastraWorkflowFrame>
+      ));
+    },
   });
 }
 

@@ -36,8 +36,8 @@
   color: var(--text-main);
 }
 .compact-console .workflow-free-canvas .workflow-float-icon[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
+  background: var(--surface-active);
+  color: var(--text-main);
 }
 .compact-console .workflow-free-canvas .workflow-document-bar {
   min-height: 57px;

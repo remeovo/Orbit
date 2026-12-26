@@ -6,7 +6,7 @@ import {
   AnimatePresence,
   LayoutGroup,
   motion,
-  useReducedMotion,
+  useReducedMotionConfig,
 } from "motion/react";
 import {
   useCallback,
@@ -126,7 +126,7 @@ export function AttachmentUpload({
   const lifecycleTimersRef = useRef(
     new Set<ReturnType<typeof setTimeout>>(),
   );
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const [dragging, setDragging] = useState(false);
   const [previewItem, setPreviewItem] =
     useState<AttachmentUploadItem | null>(null);

@@ -6,7 +6,7 @@
 .orbit-studio .agent-workbench-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 20px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 20px; }
 .orbit-studio .agent-tool-list { max-height: 380px; overflow-y: auto; }
 .orbit-studio .field .agent-tool-option, .orbit-studio .agent-tool-option { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; cursor: pointer; }
-.orbit-studio .agent-tool-option input { margin-top: 3px; accent-color: var(--accent); }
+.orbit-studio .agent-tool-option input { margin-top: 3px; accent-color: var(--text-main); }
 .orbit-studio .agent-tool-option b { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
 .orbit-studio .agent-tool-option small { display: block; color: var(--text-muted); margin-top: 4px; font-size: 12px; line-height: 1.5; }
 .orbit-studio .agent-unavailable-tool, .orbit-studio .agent-action-row, .orbit-studio .agent-run-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; }

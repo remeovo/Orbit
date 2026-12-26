@@ -76,7 +76,8 @@ export class WorkflowController {
       writeJson(res, error instanceof WorkflowResourceLimitError || error instanceof TenantQuotaError ? error.statusCode : 400, {
         ok: false,
         error: {
-          code: error instanceof WorkflowResourceLimitError || error instanceof TenantQuotaError ? error.code : "WORKFLOW_RUN_INVALID",
+          code: error instanceof WorkflowResourceLimitError || error instanceof TenantQuotaError ? error.code
+            : error instanceof RuntimePortError && error.code === "RUNTIME_INPUT_INVALID" ? "WORKFLOW_RUN_INPUT_INVALID" : "WORKFLOW_RUN_INVALID",
           message: error instanceof Error ? error.message : String(error),
         },
       });

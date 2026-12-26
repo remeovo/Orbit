@@ -1,6 +1,14 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ModelConnectionsPanel } from "./ModelConnectionsPanel";
 import { deleteModelConnection, fetchModelConnections, restoreModelConnection } from "../../../api/model-connections";
+
+function renderTree(render: () => ReturnType<typeof ModelConnectionsPanel>) {
+  let element: ReturnType<typeof ModelConnectionsPanel>;
+  function Capture() { element = render(); return null; }
+  renderToStaticMarkup(<Capture />);
+  return element!;
+}
 
 const hooks = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0 }));
 vi.mock("react", async (original) => ({
@@ -29,7 +37,7 @@ vi.mock("../../../api/index", () => ({ fetchAgents: vi.fn().mockResolvedValue([]
 const connection = { id: "qa", reference: "connection:qa", name: "QA", provider: "openai-compatible", modelId: "qa", createdAt: 1, hasApiKey: false };
 const catalog = { connections: [connection], deletedConnections: [], configuredModels: [], defaultModel: "" };
 const hidden = { ...catalog, connections: [], deletedConnections: [{ ...connection, deletedAt: 2 }] };
-const render = () => { hooks.cursor = 0; return ModelConnectionsPanel(); };
+const render = () => { hooks.cursor = 0; return renderTree(() => ModelConnectionsPanel()); };
 const button = (text: string) => find(render(), "children", text);
 
 beforeEach(() => {

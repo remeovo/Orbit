@@ -7,6 +7,12 @@ vi.mock("react", async (original) => {
   const react = await original<typeof import("react")>();
   return { ...react, useState: (initial: unknown) => hooks.direct ? [hooks.query, (query: string) => { hooks.query = query; }] : react.useState(initial) };
 });
+function renderProvider(props: Parameters<typeof ModelProviderSelect>[0]) {
+  let element: ReturnType<typeof ModelProviderSelect>;
+  function Capture() { element = ModelProviderSelect(props); return null; }
+  renderToStaticMarkup(<Capture />);
+  return element!;
+}
 function renderMarkup(element: ReturnType<typeof ModelProviderSelect>) {
   hooks.direct = false;
   try { return renderToStaticMarkup(element); }
@@ -31,7 +37,7 @@ function find(element: any, key: string, value: string): any {
 beforeEach(() => { hooks.query = ""; vi.clearAllMocks(); });
 
 it("动态展示新增供应商，兼容项保持最后，未装配 Gateway 明确禁用", () => {
-  const element = ModelProviderSelect(props);
+  const element = renderProvider(props);
   expect(find(element, "value", "new-provider")).toBeDefined();
   expect(find(element, "value", "netlify").props.disabled).toBe(true);
   const html = renderMarkup(element);
@@ -40,8 +46,8 @@ it("动态展示新增供应商，兼容项保持最后，未装配 Gateway 明�
 });
 
 it("名称和 ID 均可忽略大小写搜索，搜索保留已有选择，不调用配置修改", () => {
-  find(ModelProviderSelect(props), "id", "connection-provider-search").props.onChange("  DeEpSeEk ");
-  const element = ModelProviderSelect({ ...props, value: "anthropic" });
+  find(renderProvider(props), "id", "connection-provider-search").props.onChange("  DeEpSeEk ");
+  const element = renderProvider({ ...props, value: "anthropic" });
   expect(find(element, "value", "deepseek")).toBeDefined();
   expect(find(element, "value", "anthropic")).toBeDefined();
   expect(find(element, "value", "new-provider")).toBeUndefined();
@@ -53,7 +59,7 @@ it("名称和 ID 均可忽略大小写搜索，搜索保留已有选择，不调
 
 it("无搜索结果时提供明确提示和通用兼容入口，旧配置不会丢失", () => {
   hooks.query = "not-listed";
-  const element = ModelProviderSelect({ ...props, value: "legacy-provider" });
+  const element = renderProvider({ ...props, value: "legacy-provider" });
   const html = renderMarkup(element);
   expect(html).toContain("没有匹配的供应商");
   expect(html).toContain("legacy-provider（原配置）");
@@ -63,10 +69,10 @@ it("无搜索结果时提供明确提示和通用兼容入口，旧配置不会�
 });
 
 it("目录失败时可重试，失败和加载期间禁止改变供应商", () => {
-  const element = ModelProviderSelect({ ...props, error: "offline", providers: [] });
+  const element = renderProvider({ ...props, error: "offline", providers: [] });
   expect(find(element, "id", "connection-format").props.disabled).toBe(true);
   find(element, "children", "重新加载供应商").props.onClick();
   expect(props.onRetry).toHaveBeenCalledOnce();
   expect(renderMarkup(element)).toContain("供应商目录加载失败");
-  expect(find(ModelProviderSelect({ ...props, loading: true }), "id", "connection-format").props.disabled).toBe(true);
+  expect(find(renderProvider({ ...props, loading: true }), "id", "connection-format").props.disabled).toBe(true);
 });

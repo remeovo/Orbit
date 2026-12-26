@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/motion/switch
 
-import { animate, motion, MotionConfig, useReducedMotion } from "motion/react";
+import { animate, motion, MotionConfig, useReducedMotionConfig } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useSound } from "../../lib/sound";
 import { toggleOffSound, toggleOnSound } from "../../lib/sounds/toggle";
@@ -17,6 +17,8 @@ export interface SwitchProps {
   onCheckedChange: (checked: boolean) => void;
   /** Dims the switch and stops it from toggling. */
   disabled?: boolean;
+  /** Blocks changes while a save is pending and keeps keyboard focus. */
+  pending?: boolean;
   /** Visible text beside the switch, also its accessible name. */
   label?: string;
   /** Accessible name when there is no visible `label`. */
@@ -31,6 +33,7 @@ export function Switch({
   checked,
   onCheckedChange,
   disabled,
+  pending,
   label,
   ariaLabel,
   sound = false,
@@ -40,7 +43,7 @@ export function Switch({
   const playOn = useSound(toggleOnSound, { enabled: sound });
   const playOff = useSound(toggleOffSound, { enabled: sound });
   const thumbRef = useRef<HTMLDivElement>(null);
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   const [isPressed, setIsPressed] = useState(false);
 
   // Disabled shake feedback when pressed.
@@ -55,7 +58,7 @@ export function Switch({
     }
   }, [disabled, isPressed, reduce]);
 
-  const squish = !disabled && isPressed && !reduce;
+  const squish = !disabled && !pending && isPressed && !reduce;
 
   return (
     <MotionConfig transition={reduce ? { duration: 0 } : THUMB_SPRING}>
@@ -67,8 +70,9 @@ export function Switch({
           aria-checked={checked}
           aria-label={ariaLabel}
           disabled={disabled}
+          aria-disabled={pending || undefined}
           onClick={() => {
-            if (disabled) return;
+            if (disabled || pending) return;
             if (checked) playOff();
             else playOn();
             onCheckedChange(!checked);
@@ -81,7 +85,7 @@ export function Switch({
           className={cn(
             "group peer inline-flex h-7 w-12 shrink-0 cursor-pointer items-center px-1 rounded-full outline-none transition-colors duration-200",
             "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-            "disabled:cursor-not-allowed disabled:opacity-60",
+            "disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60",
             checked ? "justify-end bg-primary" : "justify-start bg-muted-foreground/60",
           )}
         >

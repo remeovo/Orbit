@@ -2,6 +2,7 @@ import { migrateEvaluations } from "./migrations/evaluations.js";
 import { migrateWorkflowScheduleDispatches } from "./migrations/workflow-schedule-dispatches.js";
 import { migrateSpaceWorkflowData } from "./migrations/space-workflow-data.js";
 import { isLegacyAgentSpaceDatabase, migrateWorkspaceIntegration, workspaceIntegrationVersion } from "./migrations/workspace-integration.js";
+import { migrateWorkbenchFiles } from "./migrations/workbench-files.js";
 import { resolveWorkflowDataRoot } from "../config.js";
 import { migrateOrganizationModelConnections } from "./migrations/organization-model-connections.js";
 import { migrateModelInvocations } from "./migrations/model-invocations.js";
@@ -29,7 +30,7 @@ export type WorkflowDatabaseOptions = {
   requireTenantContext?: boolean;
 };
 
-const latestMigrationVersion = 30;
+const latestMigrationVersion = 31;
 
 function readPragmaValue(row: unknown, key: string): string {
   if (!row || typeof row !== "object") return "";
@@ -123,6 +124,10 @@ export class WorkflowDatabase implements OnModuleDestroy {
       // integrity_check 只验证 SQLite 结构；迁移号正确但业务表缺失也必须拒绝。
       const requiredSchema = [
         "select run_id,schedule_id,scheduled_at,status,message from workflow_schedule_dispatches limit 0",
+        "select session_id,id,turn_id,content_json from workbench_files limit 0",
+        "select hash,body_json from evaluation_datasets limit 0",
+        "select id,name,dataset_hash,target_json,arms_json,scorer,created_at,cancel_requested from evaluation_experiments limit 0",
+        "select experiment_id,case_index,arm,run_id,status,started_at,result_json from evaluation_tasks limit 0",
         "select session_id,id,turn_id,content_json from workbench_operations limit 0",
         "select id,revision,lifecycle,content_json from workbench_sessions limit 0",
         "select session_id,id,ordinal,content_json from workbench_turns limit 0",
@@ -563,9 +568,18 @@ export class WorkflowDatabase implements OnModuleDestroy {
       database.prepare("insert into schema_migrations values (?,?)").run(26, Date.now());
     }).immediate();
     if (current.version < 27) migrateSpaceWorkflowData(database);
-    if (current.version < 28) migrateOrganizationSkillDrafts(database);
+    // 工作台预览版曾把附件记录为 v28，识别该版本并补做组织技能草稿迁移。
+    const attachmentPreview = current.version === 28 && database.prepare(`
+      select 1 from sqlite_schema where type='table' and name='workbench_files'
+        and not exists(select 1 from sqlite_schema where type='trigger' and name='organization_skill_discard_references')
+    `).get();
+    if (current.version < 28 || attachmentPreview) migrateOrganizationSkillDrafts(database);
     if (current.version < 29) migrateWorkflowScheduleDispatches(database);
-    if (current.version < 30) migrateEvaluations(database);
+    if (current.version < 31) {
+      // 两条分支的 v30 只包含其中一种表。补齐后用 v31 标识统一的数据库结构。
+      migrateWorkbenchFiles(database);
+      migrateEvaluations(database);
+    }
     const after = database.prepare("select coalesce(max(version), 0) as version from schema_migrations").get() as { version: number };
     if (after.version !== latestMigrationVersion) throw new WorkflowStorageError(`不支持的 Workflow 数据库迁移版本：${after.version}。`);
   }

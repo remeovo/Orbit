@@ -30,11 +30,25 @@ for (const shape of ["serial", "parallel", "condition"] as const) it(`${shape}�
     expect(design.workflowDesign!.roles.every(role => role.agentVersionId && !role.plan)).toBe(true);
     const saved = await qa.call(scope.token, "save_workflow_design", { taskId: task.id, revision: design.revision }); expect(saved.status).toBe("succeeded");
     const draft = qa.workflows.getDraft(saved.resources[0]!.id);
-    const run = await qa.call(scope.token, "run_workflow", { workflowId: draft.id, revision: draft.revision, inputs: { text: "Orbit shipped 120 items." } }); expect(run.status).toBe("succeeded");
+    const text = "Orbit shipped 120 items." + (shape === "serial" ? "出货".repeat(1200) : "");
+    const run = await qa.call(scope.token, "run_workflow", { workflowId: draft.id, revision: draft.revision, inputs: { text } }); expect(run.status).toBe("succeeded");
     const runId = run.resources.find(r => r.type === "run")!.id;
     await vi.waitFor(async () => expect((await qa.runs.get(runId)).status).toBe("succeeded"), { timeout: 10000 });
     expect(JSON.stringify((await qa.runs.get(runId)).output)).toContain("Orbit");
     expect((await qa.call(scope.token, "get_run", { runId })).status).toBe("succeeded");
+    const inspected = await qa.call(scope.token, "get_run", { runId, nodeId: "translate" });
+    expect(inspected).toMatchObject({ status: "succeeded", resources: [], result: { run: { revision: draft.revision, node: {
+      nodeId: "translate", status: "succeeded", outputRecorded: true, output: { result: { text: expect.stringContaining("Orbit") } },
+      ...(shape === "serial" ? { inputPreview: JSON.stringify({ text }).slice(0, 2000), inputTruncated: true } : { input: { text } }),
+    } } } });
+    if (shape === "serial") expect(inspected.result).not.toHaveProperty("run.node.input");
+    expect(await qa.call(scope.token, "get_run", { runId, nodeId: "unknown" })).toMatchObject({ status: "failed", error: { code: "WORKBENCH_NOT_FOUND" } });
+    const foreign = qa.state.create({ modelId: "qa" });
+    qa.state.begin(foreign.id, { turnId: "foreign-inspection", revision: 0, message: "查询他人的运行" });
+    const unauthorized = qa.grants.open(foreign.id, "foreign-inspection");
+    expect(await qa.call(unauthorized.token, "get_run", { runId, nodeId: "translate" })).toMatchObject({ status: "failed", error: { code: "WORKBENCH_FORBIDDEN" } });
+    expect(await qa.call(unauthorized.token, "run_workflow", { sourceRunId: runId })).toMatchObject({ status: "failed", resources: [], error: { code: "WORKBENCH_FORBIDDEN" } });
+    qa.grants.close(unauthorized.token);
     expect(qa.versions.list()).toHaveLength(2); expect(await qa.agents.listAgents()).toHaveLength(2);
     qa.state.complete(qa.session.id, scope.turnId, { reply: "流程验证完成" });
     qa.grants.close(scope.token);
@@ -45,6 +59,23 @@ for (const shape of ["serial", "parallel", "condition"] as const) it(`${shape}�
     expect(qa.workflows.getDraft(draft.id)).toEqual(modified);
     const staleRun = await qa.call(next.token, "run_workflow", { workflowId: draft.id, revision: draft.revision, inputs: { text: "stale" } }); expect(staleRun.status).toBe("failed");
     expect((await qa.call(next.token, "get_workflow", { workflowId: draft.id })).result).toMatchObject({ workflow: { revision: modified.revision, name: "人工画布名称" } });
+    if (shape === "serial") {
+      const replayArgs = { workflowId: draft.id, revision: modified.revision, sourceRunId: runId };
+      const otherDraft = qa.workflows.createDraft({ ...modified, id: "other-draft" });
+      expect(await qa.call(next.token, "run_workflow", { ...replayArgs, workflowId: otherDraft.id, revision: otherDraft.revision })).toMatchObject({
+        status: "failed", resources: [], error: { code: "WORKBENCH_WORKFLOW_INPUT_INVALID" },
+      });
+      expect(await qa.call(next.token, "run_workflow", { ...replayArgs, revision: draft.revision })).toMatchObject({
+        status: "failed", resources: [], error: { code: "WORKBENCH_CONFLICT" },
+      });
+      const replay = await qa.call(next.token, "run_workflow", replayArgs);
+      expect(replay).toMatchObject({ status: "succeeded", result: { sourceRunId: runId, revision: modified.revision } });
+      const replayId = replay.resources.find(resource => resource.type === "run")!.id;
+      expect(replayId).not.toBe(runId);
+      await vi.waitFor(async () => expect(await qa.runs.get(replayId)).toMatchObject({ status: "succeeded", inputs: { text } }), { timeout: 10000 });
+      expect(qa.runs.definition(replayId)).toMatchObject({ revision: modified.revision, name: modified.name });
+
+    }
   } finally { await qa.close(); }
 }, 30000);
 
@@ -107,3 +138,38 @@ it("主助手取消实际活动流程，传播到 Mastra 并保留原草稿和�
     expect(qa.workflows.getDraft(draft.id)).toEqual(draft); expect(qa.versions.list()).toHaveLength(2);
   } finally { await qa.close(); }
 }, 15000);
+
+it("导入草稿仅绑定当前会话已试跑的精确版本，保留节点配置、连线和最新修订", async () => {
+  const qa = await createWorkbenchProduct();
+  try {
+    const source = builderWorkflowFixture("qa").draft;
+    const agent = await qa.agents.createAgent({ name: "替换译者", systemPrompt: "翻译出货通知", configuration: { modelId: "qa" } });
+    const version = await qa.versions.publish(agent.id, {});
+    const uploaded = { ...source, nodes: source.nodes.map(node => node.kind === "builtin" && node.type === "agent"
+      ? { ...node, config: { ...node.config, agentVersionId: "missing", outputSchema: version.outputSchema } } : node) };
+    const attachment = await qa.attachments.upload(qa.session.id, { kind: "workflow", name: "import.json", package: uploaded });
+    const scope = qa.begin("导入并试跑替换译者");
+    const imported = await qa.call(scope.token, "import_workflow_attachment", { attachmentId: attachment.id });
+    const workflowId = imported.resources[0]!.id;
+    const test = await qa.call(scope.token, "test_agent", { agentId: agent.id, revision: agent.revision, inputs: { text: "Orbit shipped 120 items." } });
+    const runId = test.resources[0]!.id;
+    await vi.waitFor(async () => expect((await qa.runs.get(runId)).status).toBe("succeeded"));
+    const args = { workflowId, revision: 0, nodeId: "translate", versionId: version.id, runId };
+    const call = (override: Partial<typeof args> = {}) => qa.call(scope.token, "bind_workflow_draft_agent", { ...args, ...override });
+    expect(await call({ runId: "unrelated" })).toMatchObject({ status: "failed", error: { code: "WORKBENCH_FORBIDDEN" } });
+    expect(await call({ nodeId: "start" })).toMatchObject({ status: "failed", error: { code: "WORKBENCH_NOT_FOUND" } });
+    await qa.agents.updateAgent(agent.id, { revision: agent.revision, systemPrompt: "已改变职责" });
+    const untested = await qa.versions.publish(agent.id, {});
+    expect(await call({ versionId: untested.id })).toMatchObject({ status: "failed", error: { code: "WORKBENCH_DESIGN_PENDING" } });
+    const draft = qa.workflows.getDraft(workflowId);
+    const manual = qa.workflows.saveDraft(workflowId, { expectedRevision: draft.revision, draft: { ...draft, summary: "人工变更" } });
+    expect(await call()).toMatchObject({ status: "failed", error: { code: "WORKBENCH_CONFLICT" } });
+    expect(qa.workflows.getDraft(workflowId)).toEqual(manual);
+    expect(await call({ revision: manual.revision })).toMatchObject({ status: "succeeded", resources: [{ id: workflowId, revision: 2 }] });
+    const saved = qa.workflows.getDraft(workflowId);
+    expect(saved.nodes).toEqual(manual.nodes.map(node => node.id === "translate" && node.kind === "builtin" && node.type === "agent"
+      ? { ...node, config: { ...node.config, agentProfileId: agent.id, agentVersionId: version.id } } : node));
+    expect(saved).toMatchObject({ summary: manual.summary, edges: manual.edges });
+    expect(await call({ revision: saved.revision })).toMatchObject({ status: "succeeded", resources: [{ id: workflowId, revision: 2 }] });
+  } finally { await qa.close(); }
+}, 15_000);

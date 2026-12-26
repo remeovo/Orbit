@@ -37,7 +37,9 @@ it("待确认问题、配置变化、错误/未完成测试、越权节点和会
   const qa = await createBuilderProductRuntime(); cleanup.push(qa.close);
   let session = await qa.builder.create({ modelId: "qa", mode: "workflow" }); const design = builderWorkflowFixture("qa");
   session = await qa.workflow.update(session.id, session.revision, { ...design, openQuestions: ["确认审校方向"] });
-  await expect(qa.workflow.materialize(session.id, session.revision)).rejects.toThrow("待确认");
+  await expect(qa.workflow.materialize(session.id, session.revision)).rejects.toMatchObject({
+    code: "BUILDER_WORKFLOW_PENDING", message: expect.stringContaining("确认审校方向"),
+  });
   session = await qa.workflow.update(session.id, session.revision, design);
   session = await qa.workflow.prepareRole(session.id, session.revision, "translator");
   await expect(qa.workflow.testRole(session.id, 0, "translator")).rejects.toMatchObject({ code: "BUILDER_CONFLICT" });

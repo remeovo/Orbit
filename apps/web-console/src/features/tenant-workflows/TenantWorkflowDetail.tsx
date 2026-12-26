@@ -6,9 +6,8 @@ import type { BrowserIdentitySession, BrowserWorkflowRunPage } from "@orbit/runt
 import type { WorkflowDraft } from "@orbit/workflow-core";
 import type { WorkflowVersionSummary } from "../../api/types";
 import { ApiRequestError } from "../../api/client";
-import { fetchWorkflowVersions, publishWorkflowDraft, saveWorkflowDraftRemote, startWorkflowRun } from "../../api/workflows";
+import { fetchWorkflowRunPage, fetchWorkflowVersions, publishWorkflowDraft, saveWorkflowDraftRemote, startWorkflowRun } from "../../api/workflows";
 import { getErrorMessage } from "../../lib/errors/error-factory";
-import { fetchOrganizationRuns } from "./tenant-workflow-api";
 import { createOrganizationApprovalWorkflow, organizationApprovalText } from "./approval-workflow";
 import { TenantRunPanel } from "./TenantRunPanel";
 
@@ -49,7 +48,7 @@ export function TenantWorkflowDetail({ draft, session, onSaved, onSessionInvalid
     setLoadingMore(false);
     setLoading(true); setError("");
     try {
-      const [published, recent] = await Promise.all([fetchWorkflowVersions(draft.id, session), fetchOrganizationRuns(draft.id, session)]);
+      const [published, recent] = await Promise.all([fetchWorkflowVersions(draft.id, session), fetchWorkflowRunPage(draft.id, undefined, session)]);
       if (!live.current || generation !== reads.current) return;
       setVersions(published); setRunPage(recent);
       setVersionId((id) => published.some((item) => item.id === id) ? id : published[0]?.id ?? "");
@@ -72,7 +71,7 @@ export function TenantWorkflowDetail({ draft, session, onSaved, onSessionInvalid
     setLoadingMore(true);
     setError("");
     try {
-      const page = await fetchOrganizationRuns(draft.id, session, { cursor: nextCursor, signal: request.signal });
+      const page = await fetchWorkflowRunPage(draft.id, { cursor: nextCursor, signal: request.signal }, session);
       if (request.signal.aborted) return;
       setRunPage(({ items, statusRefreshIncomplete }) => {
         // 翻页期间运行可能结束并移到后页，同一运行只展示一次。

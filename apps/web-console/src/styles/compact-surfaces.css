@@ -53,7 +53,6 @@
 .compact-console .composer-box { border-radius: 14px; }
 .compact-console .composer textarea { font-size: 12px; }
 .compact-console .composer:focus-within { box-shadow: none; }
-.compact-console .composer-box:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
 .compact-console .composer textarea:focus-visible { outline: none; }
 .compact-console .send { border-radius: 4px; background: var(--control-bg); color: var(--control-ink); }
 .compact-console .send:hover { background: var(--control-bg); box-shadow: none; }

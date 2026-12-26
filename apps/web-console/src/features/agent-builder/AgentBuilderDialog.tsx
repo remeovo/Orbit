@@ -1,3 +1,4 @@
+import { useReducedMotionConfig } from "motion/react";
 import { Drawer } from "../../components/beui/components/motion/drawer";
 import { AgentBuilderHistory } from "./AgentBuilderHistory";
 import { AgentBuilderProfile } from "./AgentBuilderProfile";
@@ -24,6 +25,7 @@ export function AgentBuilderDialog({ agentId, onClose, onApplied, onOpenAgent, o
   onConsumeChatRequest?: () => void;
   agentId?: string; onClose: () => void; onApplied: () => void | Promise<void>; onOpenAgent: (id: string) => Promise<void>;
 }) {
+  const reduceMotion = useReducedMotionConfig();
   const titleId = useId();
   const builder = useAgentBuilder(agentId, onApplied, mode);
   const { setInput } = builder;
@@ -42,7 +44,7 @@ export function AgentBuilderDialog({ agentId, onClose, onApplied, onOpenAgent, o
   const [openError, setOpenError] = useState("");
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => { const previous = document.activeElement as HTMLElement | null;if (!inline) dialog.current?.focus();return () => { if (!inline) previous?.focus(); }; }, [inline]);
-  const plan = mode === "workflow" ? <AgentBuilderWorkflowPlan session={builder.session} busy={Boolean(builder.busy || builder.readOnly)} onReload={builder.reload} onOpen={onOpenWorkflow} onDirtyChange={setWorkflowDirty} onBusy={setProductWorking} actionsRef={workflowEditorActions} /> : (<AgentBuilderPlan plan={builder.plan ?? builder.baseline} session={builder.session} catalog={builder.catalog} disabled={Boolean(builder.busy || builder.readOnly)} dirty={builder.dirty} conflict={builder.conflict} onResolveConflict={builder.resolveConflict} onCheckConflict={() => void builder.checkConflict()} onUndo={id => void builder.undoPlan(id)} onViewRequirement={messageId => { setShowPlan(false); requestAnimationFrame(() => document.getElementById(`ab-message-${messageId}`)?.scrollIntoView({ behavior: "smooth", block: "center" })); }} onChange={builder.setPlan} onSave={() => void builder.savePlan()} onDiscard={builder.discard} onApply={() => void builder.apply()} onOpen={() => { if (builder.session) { setOpenError("");void onOpenAgent(builder.session.agentId).then(() => setShowPlan(false)).catch(cause => setOpenError(getErrorMessage(cause))); } }} />);
+  const plan = mode === "workflow" ? <AgentBuilderWorkflowPlan session={builder.session} busy={Boolean(builder.busy || builder.readOnly)} onReload={builder.reload} onOpen={onOpenWorkflow} onDirtyChange={setWorkflowDirty} onBusy={setProductWorking} actionsRef={workflowEditorActions} /> : (<AgentBuilderPlan plan={builder.plan ?? builder.baseline} session={builder.session} catalog={builder.catalog} disabled={Boolean(builder.busy || builder.readOnly)} dirty={builder.dirty} conflict={builder.conflict} onResolveConflict={builder.resolveConflict} onCheckConflict={() => void builder.checkConflict()} onUndo={id => void builder.undoPlan(id)} onViewRequirement={messageId => { setShowPlan(false); requestAnimationFrame(() => document.getElementById(`ab-message-${messageId}`)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" })); }} onChange={builder.setPlan} onSave={() => void builder.savePlan()} onDiscard={builder.discard} onApply={() => void builder.apply()} onOpen={() => { if (builder.session) { setOpenError("");void onOpenAgent(builder.session.agentId).then(() => setShowPlan(false)).catch(cause => setOpenError(getErrorMessage(cause))); } }} />);
   const close = () => { if (productWorking) return; if (builder.dirty || workflowDirty) { setConfirmClose(true);return; }builder.stop();onClose(); };
   return <div className={inline ? "ab-inline" : "ab-backdrop"}><div ref={dialog} role={inline ? "region" : "dialog"} aria-modal={inline ? undefined : true} aria-labelledby={titleId} tabIndex={-1} className={`ab-dialog ${expanded ? "ab-expanded" : ""} ${showContext ? "ab-show-context" : ""}`} onKeyDown={event => {
     if (!inline && !event.defaultPrevented && event.key === "Escape") { event.stopPropagation();close(); }

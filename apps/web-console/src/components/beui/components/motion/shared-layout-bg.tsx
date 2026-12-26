@@ -4,7 +4,7 @@ import {
   AnimatePresence,
   type HTMLMotionProps,
   motion,
-  useReducedMotion,
+  useReducedMotionConfig,
   type Variants,
 } from "motion/react";
 import {
@@ -68,7 +68,7 @@ export const SharedLayoutBg = forwardRef<HTMLElement, SharedLayoutBgProps>(
   ) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const uid = useId();
-  const reduce = useReducedMotion();
+  const reduce = useReducedMotionConfig();
   // Focus leaving the list only clears the pill when the pointer is not
   // still resting on an item.
   const hovering = useRef(false);

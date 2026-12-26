@@ -1,14 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { EVALUATION_SCORER, parseEvaluationInput, scoreEvaluationCase, type EvaluationCase } from "@orbit/runtime-contracts";
+import { EVALUATION_SCORER, parseEvaluationInput, scoreEvaluationCase, type EvaluationCase, type EvaluationTarget } from "@orbit/runtime-contracts";
 import { createContentHash, isTerminalWorkflowRunStatus, type WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
 import { WorkflowRunsService } from "../workflow-runs/workflow-runs.service.js";
 import { EvaluationRepository, type EvaluationTaskRow } from "./evaluation-repository.js";
 import { EvaluationTargets } from "./evaluation-targets.js";
-
-import { AGENT_TEST_WORKFLOW_PREFIX } from "../workflow-runs/workflow-runs.types.js";
 
 const runTimeoutMs = 120_000;
 
@@ -90,7 +88,7 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
         this.repository.finish(id, "execution_error", { error: error instanceof WorkflowRunControlError ? error.code : "EVALUATION_START_FAILED" });
         return;
       }
-      this.record(run, item, scorer);
+      this.record(run, target.kind, item, scorer);
       return;
     }
     const expired = Date.now() - task.started_at! >= runTimeoutMs;
@@ -120,11 +118,11 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private recordPersisted(task: EvaluationTaskRow, run: WorkflowRunSnapshot) {
-    const { item, scorer } = this.repository.specification(task.experiment_id, task.case_index);
-    this.record(run, item, scorer);
+    const { item, scorer, target } = this.repository.specification(task.experiment_id, task.case_index);
+    this.record(run, target.kind, item, scorer);
   }
 
-  private record(run: WorkflowRunSnapshot, item: EvaluationCase, scorer: string) {
+  private record(run: WorkflowRunSnapshot, kind: EvaluationTarget["kind"], item: EvaluationCase, scorer: string) {
     if (!isTerminalWorkflowRunStatus(run.status)) return;
     const durationMs = run.startedAt !== undefined && run.finishedAt !== undefined ? Math.max(0, run.finishedAt - run.startedAt) : undefined;
     const execution = { runStatus: run.status, durationMs };
@@ -138,7 +136,7 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
     }
     try {
       if (scorer !== EVALUATION_SCORER) throw new Error("Unknown scorer version");
-      const output = run.workflowId.startsWith(AGENT_TEST_WORKFLOW_PREFIX) ? run.output?.result : run.output;
+      const output = kind === "workflow" ? run.output : run.output?.result;
       const checks = scoreEvaluationCase(item, output);
       this.repository.finish(run.id, checks.every(check => check.passed) ? "passed" : "failed", { checks, ...execution });
     } catch {

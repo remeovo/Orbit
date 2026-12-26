@@ -1,5 +1,5 @@
-import { builtinNodeRegistry } from "@orbit/workflow-core";
-import { parseModelCapabilities, type AgentBuilderCatalog, type ModelConnectionCatalog } from "@orbit/runtime-contracts";
+import { getBuiltinNodeDefinition } from "@orbit/workflow-core";
+import { BUILDER_WORKFLOW_NODE_TYPES, parseModelCapabilities, type AgentBuilderCatalog, type ModelConnectionCatalog } from "@orbit/runtime-contracts";
 import type { SkillRegistryService } from "../skills/skill-registry.service.js";
 import type { AgentProxyService } from "../runtime-connection/agent-proxy.service.js";
 import type { AgentVersionService } from "../agents/agent-version.service.js";
@@ -14,9 +14,8 @@ export async function loadBuilderCatalog(skills: Pick<SkillRegistryService, "lis
   return {
     ...(models?.defaultModel ? { defaultModel: models.defaultModel } : {}),
     ...(versions ? { agents: versions.list().slice(-100).map(version => ({ agentProfileId: version.agentProfileId, agentVersionId: version.id, name: version.name, description: version.description, version: version.version, contentHash: version.contentHash, outputSchema: version.outputSchema })) } : {}),
-    workflowNodes: ["start", "end", "agent", "condition", "parallel", "merge", "variable", "template"].map(type => {
-      if (!builtinNodeRegistry.has(type)) throw new Error("节点注册表缺失。");
-      const definition = builtinNodeRegistry.get(type)!, config = definition.createDefaultConfig();
+    workflowNodes: BUILDER_WORKFLOW_NODE_TYPES.map(type => {
+      const definition = getBuiltinNodeDefinition(type), config = definition.createDefaultConfig();
       return { type, label: definition.label, configSchema: definition.configSchema, defaultConfig: config, ports: definition.createPorts(config) };
     }),
     models: [...(models?.connections ?? []).map(model => ({ reference: model.reference, name: model.name })), ...(models?.configuredModels ?? []).map(id => ({ reference: id, name: id })), ...(models?.defaultModel ? [{ reference: models.defaultModel, name: `默认 · ${models.defaultModel}` }] : [])]

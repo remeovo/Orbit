@@ -4,7 +4,7 @@ import {
   AnimatePresence,
   type HTMLMotionProps,
   motion,
-  useReducedMotion,
+  useReducedMotionConfig,
 } from "motion/react";
 import {
   forwardRef,
@@ -86,7 +86,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     },
     ref,
   ) {
-    const reduce = useReducedMotion();
+    const reduce = useReducedMotionConfig();
     const [ripples, setRipples] = useState<Ripple[]>([]);
     const nextId = useRef(0);
     const play = useSound(pressSound, { enabled: sound });
@@ -188,7 +188,7 @@ export const ButtonLink = forwardRef<HTMLAnchorElement, ButtonLinkProps>(
     },
     ref,
   ) {
-    const reduce = useReducedMotion();
+    const reduce = useReducedMotionConfig();
 
     return (
       <motion.a

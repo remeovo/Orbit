@@ -22,6 +22,29 @@ describe("Workflow regression cases", () => {
     expect(compareRegressionRuns(baseline, { id: "other", status: "waiting" })).toBe("incomplete");
   });
 
+  it("matches an expected business approval without relying on generated interrupt IDs", () => {
+    const expectedApproval = { nodeId: "confirm", displayFields: { review: { ruleId: "LB-14" } } };
+    const [test] = parseRegressionCases(JSON.stringify([{ name: "冲突", inputs: {}, expectedApproval }]));
+    const waiting = { id: "run-1", status: "waiting" as const, waiting: { nodeId: "confirm", reason: "waiting", waiting: {
+      kind: "approval" as const, interruptId: "pause-1", approvalRequestId: "pause-1", deadline: 100,
+      displayFields: [{ id: "review", label: "冲突", value: { ruleId: "LB-14" } }], decisionSchema: { type: "object" as const },
+    } } };
+    const metadata = waiting.waiting.waiting;
+    const second = { ...waiting, id: "run-2", waiting: { ...waiting.waiting, waiting: { ...metadata, interruptId: "pause-2", approvalRequestId: "pause-2", deadline: 200 } } };
+    const wrong = { ...second, waiting: { ...second.waiting, waiting: { ...metadata, displayFields: [{ id: "review", label: "冲突", value: { ruleId: "LB-03" } }] } } };
+    expect(test).toEqual({ name: "冲突", inputs: {}, expectedApproval });
+    expect(evaluateRegressionRun(test!, waiting)).toBe("passed");
+    expect(evaluateRegressionRun(test!, wrong)).toBe("failed");
+    expect(evaluateRegressionRun(test!, { ...waiting, output: { leaked: true } })).toBe("failed");
+    expect(evaluateRegressionRun(test!, { id: "run-3", status: "succeeded", output: {} })).toBe("failed");
+    expect(compareRegressionRuns(waiting, second, test)).toBe("same");
+    expect(compareRegressionRuns(waiting, wrong, test)).toBe("changed");
+    expect(compareRegressionRuns(waiting, { id: "run-3", status: "failed" }, test)).toBe("changed");
+    expect(compareRegressionRuns(waiting, second)).toBe("incomplete");
+    expect(() => parseRegressionCases(JSON.stringify([{ ...good, expectedApproval }]))).toThrow(/只能填写/);
+    expect(() => parseRegressionCases(JSON.stringify([{ name: "空节点", inputs: {}, expectedApproval: { nodeId: " " } }]))).toThrow(/nodeId/);
+  });
+
   it("matches an expected Runtime error while incomplete runs stay unevaluated", () => {
     expect(evaluateRegressionRun(invalid, { id: "failed", status: "failed", error: { code: invalid.expectedError, message: "缺列" } })).toBe("passed");
     expect(evaluateRegressionRun(good, { id: "other", status: "waiting" })).toBe("incomplete");

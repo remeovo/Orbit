@@ -52,6 +52,8 @@ export class PersonalWorkbench {
     let input;
     try { input = parseWorkbenchMessage(value); }
     catch { throw new WorkbenchError("WORKBENCH_INPUT_INVALID", "主会话消息参数无效。"); }
+    if (input.saveWorkflowDraft) throw new WorkbenchError("WORKBENCH_INPUT_INVALID", "此入口不支持生成 Workflow 草稿。");
+    if (input.replayWorkflowRun) throw new WorkbenchError("WORKBENCH_INPUT_INVALID", "此入口不支持复跑 Workflow 草稿。");
     const session = this.state.get(id);
     const organization = this.isOrganization();
     try {
