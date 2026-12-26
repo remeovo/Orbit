@@ -107,6 +107,7 @@ async function withLibraryBrowser(run: (qa: Awaited<ReturnType<typeof createBuil
         response.pipe(res);
       });
       upstream.on("error", () => res.destroy());
+      res.on("close", () => upstream.destroy());
       req.pipe(upstream);
     });
     const origin = await listenHttp(proxy);
@@ -291,18 +292,27 @@ it.skipIf(!useReleaseFixture && !(model && modelUrl && process.env.ORBIT_WORKBEN
       await page.getByRole("button", { name: workflow.name, exact: true }).click();
       await page.locator(".react-flow__edge-path").first().waitFor({ state: "attached" });
     }
-    const requests: Array<{ mode: string; versionId?: string; draft?: { revision: number }; inputs: { text: string } }> = [];
+    const requests: unknown[] = [];
     page.on("request", req => {
-      if (req.method() === "POST" && req.url() === `${origin}/api/workflow-runs`) requests.push(req.postDataJSON());
+      if (req.method() === "POST" && req.url() === `${origin}${workflowPath}/regression/run`) requests.push(req.postDataJSON());
     });
     await openCanvas();
     let regression = await openRegression();
+    const publish = (expectedRevision: number, extra = {}) => page.request.post(`${origin}${workflowPath}/publish`, { data: { expectedRevision, ...extra } });
     const cases = JSON.stringify([normalCase, conflictCase]);
     await regression.getByRole("textbox", { name: "回归用例 JSON" }).fill(cases);
     await regression.getByRole("button", { name: "保存用例" }).click();
     await regression.getByText("已保存 2 条用例。", { exact: true }).waitFor();
+    expect(await page.getByRole("button", { name: "发布新版本" }).isDisabled()).toBe(true);
+    expect((await publish(brokenDraft.revision)).status()).toBe(409);
     await regression.getByRole("button", { name: "运行回归" }).click();
     await regression.getByText("回归已结束。", { exact: true }).waitFor({ timeout: 360_000 });
+    await page.getByText("发布前回归失败", { exact: true }).waitFor();
+    const blocked = await publish(brokenDraft.revision, { regression: { status: "passed", revision: brokenDraft.revision } });
+    expect(blocked.status()).toBe(409);
+    expect(await blocked.json()).toMatchObject({ error: { code: "WORKFLOW_REGRESSION_REQUIRED", failures: [
+      { name: normalCase.name, reason: "draft" }, { name: conflictCase.name, reason: "draft" },
+    ] } });
     let normalRow = regression.getByRole("article", { name: normalCase.name });
     let conflictRow = regression.getByRole("article", { name: conflictCase.name });
     await normalRow.getByText(/结果有变化/).waitFor();
@@ -326,6 +336,8 @@ it.skipIf(!useReleaseFixture && !(model && modelUrl && process.env.ORBIT_WORKBEN
     await openCanvas();
     regression = await openRegression();
     expect(await regression.getByRole("textbox", { name: "回归用例 JSON" }).inputValue()).toBe(cases);
+    await page.getByText("草稿已变更，请重新回归", { exact: true }).waitFor();
+    expect((await publish(repairedDraft.revision)).status()).toBe(409);
     await regression.getByRole("button", { name: "运行回归" }).click();
     await regression.getByText("回归已结束。", { exact: true }).waitFor({ timeout: 360_000 });
     normalRow = regression.getByRole("article", { name: normalCase.name });
@@ -361,10 +373,25 @@ it.skipIf(!useReleaseFixture && !(model && modelUrl && process.env.ORBIT_WORKBEN
       expect(approved).toMatchObject({ id, status: "succeeded", childRuns: pending[index]?.childRuns, output: { text: expected.replace(pickup, resolvedPickup) } });
       await approval.waitFor({ state: "hidden" });
     }
-    expect(requests).toEqual([brokenDraft.revision, repairedDraft.revision].flatMap(revision => [normal, conflict].flatMap(text => [
-      expect.objectContaining({ mode: "production", versionId: baseline.id, inputs: { text } }),
-      expect.objectContaining({ mode: "draft", draft: expect.objectContaining({ revision }), inputs: { text } }),
-    ])));
+    expect(requests).toEqual([
+      { expectedRevision: brokenDraft.revision, suiteId: expect.any(String) },
+      { expectedRevision: repairedDraft.revision, suiteId: expect.any(String) },
+    ]);
+    await openCanvas();
+    await openRegression();
+    await page.getByText("发布前回归通过", { exact: true }).waitFor();
+    const [publication] = await Promise.all([
+      page.waitForResponse(response => response.url() === `${origin}${workflowPath}/publish`),
+      page.getByRole("button", { name: "发布新版本" }).click(),
+    ]);
+    expect(publication.status()).toBe(201);
+    expect(await publication.json()).toMatchObject({ data: { version: 2, regression: {
+      revision: repairedDraft.revision, baselineVersionId: baseline.id, caseCount: 2, status: "passed",
+    } } });
+    const amended = await api<WorkflowDraft>(workflowPath, { draft: { ...repairedDraft, name: "馆际交接下一版" }, expectedRevision: repairedDraft.revision }, "PUT");
+    const stale = await publish(amended.revision, { regression: { revision: repairedDraft.revision, status: "passed" } });
+    expect(stale.status()).toBe(409);
+    expect(await stale.json()).toMatchObject({ error: { code: "WORKFLOW_REGRESSION_REQUIRED", revision: amended.revision } });
     console.log("WORKBENCH_LIBRARY_RELEASE", JSON.stringify({ baseline: baseline.id, badAgent: bad.id, goodAgent: good.id, brokenTurn: trial.turnId,
       brokenRun: broken.id, approvalRuns: runIds, draftRevisions: [brokenDraft.revision, repairedDraft.revision], fixture: useReleaseFixture }));
   }, useReleaseFixture);

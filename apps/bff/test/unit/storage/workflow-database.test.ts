@@ -25,10 +25,10 @@ describe("WorkflowDatabase", () => {
   it("启用 WAL 并创建显式迁移表、Workflow 运行表和 AgentVersion，但不创建审批产品表", async () => {
     const database = new WorkflowDatabase({ workflowDataRoot: await root() });
     try {
-      expect(database.health()).toMatchObject({ ok: true, journalMode: "wal", migrationVersion: 30 });
+      expect(database.health()).toMatchObject({ ok: true, journalMode: "wal", migrationVersion: 31 });
       const tables = database.database.prepare("select name from sqlite_master where type = 'table' order by name").all() as Array<{ name: string }>;
       expect(tables.map((item) => item.name)).toEqual(expect.arrayContaining([
-        "schema_migrations",
+        "schema_migrations", "workflow_regressions",
         "workflow_drafts",
         "workflow_versions",
         "workflow_templates",
@@ -77,7 +77,7 @@ describe("WorkflowDatabase", () => {
       const upgraded = new WorkflowDatabase({ workflowDataRoot });
       try {
         const db = upgraded.database;
-        expect(upgraded.health().migrationVersion).toBe(30);
+        expect(upgraded.health().migrationVersion).toBe(31);
         expect(new SqliteWorkflowsRepository(upgraded).getDraft(draft.id)?.name).toBe(draft.name);
         expect(db.pragma("foreign_key_check")).toEqual([]);
         if (branch === "agent-space") {
@@ -114,7 +114,7 @@ describe("WorkflowDatabase", () => {
 
     const database = new WorkflowDatabase({ workflowDataRoot, requireTenantContext: true });
     try {
-      expect(database.health().migrationVersion).toBe(30);
+      expect(database.health().migrationVersion).toBe(31);
       const write = database.database.prepare("insert into agent_space_workflows values (?,?,?,?)");
       expect(() => write.run(issuer, "alpha", "space", foreign.id)).toThrow(/FOREIGN KEY/);
       expect(() => write.run(issuer, "beta", "space", foreign.id)).toThrow(/FOREIGN KEY/);
@@ -166,7 +166,7 @@ describe("WorkflowDatabase", () => {
     const restored = new WorkflowDatabase(options);
     try {
       const db = restored.database;
-      expect(restored.health().migrationVersion).toBe(30);
+      expect(restored.health().migrationVersion).toBe(31);
       expect(db.prepare("select count(*) from workbench_files").pluck().get()).toBe(0);
       expect(db.prepare("select tenant_id,space_id,version_id from agent_space_workflows").get())
         .toEqual({ tenant_id: actor.tenantId, space_id: "space", version_id: versionId });
@@ -176,11 +176,11 @@ describe("WorkflowDatabase", () => {
     } finally { restored.onModuleDestroy(); }
   });
 
-  it.each([28, 29])("升级两条分支的 v%i 数据库并保留原记录", async version => {
+  it.each([28, 29, 30])("升级两条分支的 v%i 数据库并保留原记录", async version => {
     const options = { workflowDataRoot: await root() };
     const fixture = new WorkflowDatabase(options);
     try {
-      fixture.database.exec("delete from schema_migrations where version = 30");
+      fixture.database.exec(`drop table workflow_regressions; delete from schema_migrations where version > ${version}`);
       if (version === 28) {
         fixture.database.exec(`
           drop table workflow_schedule_dispatches;
@@ -190,7 +190,7 @@ describe("WorkflowDatabase", () => {
             values ('preview', 0, 'active', '{}', 1, 1);
           insert into workbench_files (session_id, id, created_at, digest, name, content_json)
             values ('preview', 'attachment', 1, 'digest', '需求.txt', '{}');`);
-      } else {
+      } else if (version === 29) {
         fixture.database.exec(`
           drop table workbench_files;
           insert into workflow_schedule_dispatches values ('run', 'schedule', 1, 'started', null);`);
@@ -200,7 +200,7 @@ describe("WorkflowDatabase", () => {
     const upgraded = new WorkflowDatabase(options);
     try {
       const db = upgraded.database;
-      expect(upgraded.health().migrationVersion).toBe(30);
+      expect(upgraded.health().migrationVersion).toBe(31);
       expect(db.prepare("select id from workbench_files").pluck().all()).toEqual(version === 28 ? ["attachment"] : []);
       expect(db.prepare("select run_id from workflow_schedule_dispatches").pluck().all()).toEqual(version === 29 ? ["run"] : []);
       expect(db.prepare("select name from sqlite_schema where type='trigger' and name='organization_skill_discard_references'").pluck().get())
@@ -371,9 +371,9 @@ describe("WorkflowDatabase", () => {
     const upgraded = new WorkflowDatabase({ workflowDataRoot });
     try {
       const db = upgraded.database;
-      expect(upgraded.health().migrationVersion).toBe(30);
+      expect(upgraded.health().migrationVersion).toBe(31);
       expect(db.prepare("select version from schema_migrations where version >= 15 order by version").pluck().all())
-        .toEqual([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]);
+        .toEqual([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]);
       expect(db.prepare("select count(*) from workbench_sessions").pluck().get()).toBe(0);
       expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
       expect(db.prepare("select state,revision,package_json from organization_skill_versions where reference='skill-ref'").get())
@@ -428,7 +428,7 @@ describe("WorkflowDatabase", () => {
     } finally { legacy.close(); }
     const database = new WorkflowDatabase({ workflowDataRoot: dataRoot, requireTenantContext: true });
     try {
-      expect(database.health().migrationVersion).toBe(30);
+      expect(database.health().migrationVersion).toBe(31);
       for (const table of ["workflow_drafts", "workflow_versions", "workflow_templates", "agent_versions"]) {
         const row = database.database.prepare(`select issuer, tenant_id from ${table}`).get() as { issuer: string; tenant_id: string };
         expect(row).toEqual({ issuer: "", tenant_id: "" });

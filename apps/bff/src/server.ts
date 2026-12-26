@@ -98,6 +98,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
       app.use("/api/workbench", localBuilderBoundary);
       app.use("/api/search", localBuilderBoundary);
       app.use("/api/workflow-schedules", localBuilderBoundary);
+      app.use("/api/workflows/:id/regression", localBuilderBoundary);
       app.use("/api/workflow-runs/:id/recover", localBuilderBoundary);
       expressApp.post("/api/workbench/sessions/:id/files", express.raw({ type: "application/octet-stream", limit: WORKBENCH_FILE_LIMITS.maxBytes, inflate: false }));
 

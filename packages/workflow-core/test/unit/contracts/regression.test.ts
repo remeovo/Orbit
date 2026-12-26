@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareRegressionRuns, evaluateRegressionRun, parseRegressionCases } from "./workflow-regression";
+import { compareRegressionRuns, evaluateRegressionRun, parseRegressionCases } from "../../../src/contracts/regression.js";
 
 const good = { name: "正常", inputs: { amount: 30 }, expected: { total: 30, summary: { a: true, b: [] } } };
 const invalid = { name: "缺列", inputs: {}, expectedError: "WORKFLOW_INVALID_INPUT" };

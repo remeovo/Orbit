@@ -1,3 +1,5 @@
+import { WorkflowRegressionController } from "./workflow-regression.controller.js";
+import { WorkflowRegressionService } from "./workflow-regression.service.js";
 import { WorkflowSchedulesController } from "./workflow-schedules.controller.js";
 import { WorkflowSchedulesService } from "./workflow-schedules.service.js";
 import { WorkflowScheduleDispatches } from "./workflow-schedule-dispatches.js";
@@ -24,12 +26,12 @@ export class WorkflowRunsModule {
     versions: DynamicModule;
     workflows: DynamicModule;
     reconcileSpaceRuns?: boolean;
-    localSchedules?: boolean;
+    localMode?: boolean;
   }): DynamicModule {
     return {
       module: WorkflowRunsModule,
       imports: [options.runtime, options.database, options.versions, options.workflows, OrganizationAuthorizationModule.register(options.database), AgentSpaceStorageModule.register(options.database)],
-      controllers: [WorkflowRunsController, WorkflowApprovalsController, ...(options.localSchedules ? [WorkflowSchedulesController] : [])],
+      controllers: [WorkflowRunsController, WorkflowApprovalsController, ...(options.localMode ? [WorkflowSchedulesController, WorkflowRegressionController] : [])],
       providers: [
         OrganizationModelConnectionsRepository,
         SqliteWorkflowRunsRepository,
@@ -37,7 +39,7 @@ export class WorkflowRunsModule {
         WorkflowRunsService,
         WorkflowRunCenterService,
         WorkflowApprovalsService,
-        ...(options.localSchedules ? [WorkflowSchedulesService, WorkflowScheduleDispatches] : []),
+        ...(options.localMode ? [WorkflowSchedulesService, WorkflowScheduleDispatches, WorkflowRegressionService] : []),
         ...(options.reconcileSpaceRuns ? [{ provide: SpaceWorkflowReconciliation, inject: [SpaceWorkflowData, WorkflowRunsService],
           useFactory: (data: SpaceWorkflowData, runs: WorkflowRunsService) => new SpaceWorkflowReconciliation(data, runs) }] : []),
       ],

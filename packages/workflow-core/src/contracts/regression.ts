@@ -1,8 +1,12 @@
-import { assertWorkflowInputBudget, stableSerialize, type WorkflowRunSnapshot } from "@orbit/workflow-core";
-import { UserInputError } from "../../../../lib/errors/error-factory";
+import type { WorkflowRunSnapshot } from "./runtime.js";
+import { stableSerialize } from "../serialization/stable.js";
+import { assertWorkflowInputBudget } from "../validation/json-budget.js";
 
 export const WORKFLOW_REGRESSION_LIMIT = 8;
 export const WORKFLOW_REGRESSION_TEXT_LIMIT = 65_536;
+
+/** 回归用例格式有误，可在执行前直接返回给用户。 */
+export class WorkflowRegressionInputError extends Error {}
 
 type ExpectedApproval = { nodeId: string; displayFields?: Record<string, unknown> };
 
@@ -18,41 +22,71 @@ export type RegressionRun = Pick<WorkflowRunSnapshot, "id" | "status" | "output"
   id?: never; status: "rejected"; output?: never; waiting?: never; error: NonNullable<WorkflowRunSnapshot["error"]>;
 };
 
+/** 回归批次的执行目标。 */
+export type RegressionSide = "baseline" | "draft";
+
+/** 门禁只保存判定摘要，详细输入和输出仍通过运行记录查看。 */
+export type WorkflowRegressionResult = {
+  suiteId: string;
+  revision: number;
+  caseCount: number;
+  baselineVersionId?: string;
+  status: "passed" | "failed";
+  failures: { name: string; reason: RegressionSide | "comparison" }[];
+  checkedAt: number;
+};
+
+/** 一份服务端配置及最近一次判定。空配置表示尚未启用门禁。 */
+export type WorkflowRegressionConfiguration = {
+  suiteId: string;
+  text: string;
+  baselineVersionId?: string;
+  result?: WorkflowRegressionResult;
+};
+
+/** BFF 在长时间回归中推送进度，最后一条结果只在 SQLite 保存成功后发出。 */
+export type WorkflowRegressionEvent =
+  | { type: "started"; attemptId: string }
+  | { type: "stopped" }
+  | { type: "run"; name: string; side: RegressionSide; run: RegressionRun }
+  | { type: "result"; result: WorkflowRegressionResult }
+  | { type: "error"; code: string; message: string; status: number };
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
 /** 一次校验所有用例，任何输入无效都在启动首条运行前报错。 */
 export function parseRegressionCases(text: string): RegressionCase[] {
-  if (text.length > WORKFLOW_REGRESSION_TEXT_LIMIT) throw new UserInputError("回归用例内容过长。");
+  if (text.length > WORKFLOW_REGRESSION_TEXT_LIMIT) throw new WorkflowRegressionInputError("回归用例内容过长。");
   let value: unknown;
   try { value = JSON.parse(text); }
-  catch { throw new UserInputError("回归用例需要是有效的 JSON。"); }
+  catch { throw new WorkflowRegressionInputError("回归用例需要是有效的 JSON。"); }
   if (!Array.isArray(value) || value.length > WORKFLOW_REGRESSION_LIMIT) {
-    throw new UserInputError(`用例需要是 JSON 数组，最多 ${WORKFLOW_REGRESSION_LIMIT} 条。`);
+    throw new WorkflowRegressionInputError(`用例需要是 JSON 数组，最多 ${WORKFLOW_REGRESSION_LIMIT} 条。`);
   }
   const names = new Set<string>();
   return value.map((item, index) => {
     if (!isObject(item) || Object.keys(item).some(key => !["name", "inputs", "expected", "expectedError", "expectedApproval"].includes(key))) {
-      throw new UserInputError(`第 ${index + 1} 条用例包含无效字段。`);
+      throw new WorkflowRegressionInputError(`第 ${index + 1} 条用例包含无效字段。`);
     }
     const name = typeof item.name === "string" ? item.name.trim() : "";
-    if (!name || name.length > 80) throw new UserInputError(`第 ${index + 1} 条用例名称必填且最多 80 字。`);
-    if (names.has(name)) throw new UserInputError(`用例重名：${name}。`);
+    if (!name || name.length > 80) throw new WorkflowRegressionInputError(`第 ${index + 1} 条用例名称必填且最多 80 字。`);
+    if (names.has(name)) throw new WorkflowRegressionInputError(`用例重名：${name}。`);
     names.add(name);
-    if (!isObject(item.inputs)) throw new UserInputError(`${name} 的输入必须是 JSON 对象。`);
+    if (!isObject(item.inputs)) throw new WorkflowRegressionInputError(`${name} 的输入必须是 JSON 对象。`);
     assertWorkflowInputBudget(item.inputs);
     const output = Object.hasOwn(item, "expected");
     const assertions = ["expected", "expectedError", "expectedApproval"].filter(key => Object.hasOwn(item, key));
-    if (assertions.length !== 1) throw new UserInputError(`${name} 只能填写 expected、expectedError 或 expectedApproval 中的一项。`);
+    if (assertions.length !== 1) throw new WorkflowRegressionInputError(`${name} 只能填写 expected、expectedError 或 expectedApproval 中的一项。`);
     if (assertions[0] === "expectedApproval") {
       const approval = item.expectedApproval;
       if (!isObject(approval) || Object.keys(approval).some(key => key !== "nodeId" && key !== "displayFields")
         || typeof approval.nodeId !== "string" || !approval.nodeId.trim()) {
-        throw new UserInputError(`${name} 的 expectedApproval 须包含审批节点 nodeId。`);
+        throw new WorkflowRegressionInputError(`${name} 的 expectedApproval 须包含审批节点 nodeId。`);
       }
       if (Object.hasOwn(approval, "displayFields") && !isObject(approval.displayFields)) {
-        throw new UserInputError(`${name} 的 expectedApproval.displayFields 须为按字段 ID 索引的对象。`);
+        throw new WorkflowRegressionInputError(`${name} 的 expectedApproval.displayFields 须为按字段 ID 索引的对象。`);
       }
       const displayFields = isObject(approval.displayFields) ? approval.displayFields : undefined;
       if (displayFields) assertWorkflowInputBudget(displayFields);
@@ -65,7 +99,7 @@ export function parseRegressionCases(text: string): RegressionCase[] {
     if (!output && typeof item.expectedError === "string" && item.expectedError.trim() && item.expectedError.length <= 120) {
       return { name, inputs: item.inputs, expectedError: item.expectedError.trim() };
     }
-    throw new UserInputError(`${name} 的 expected 须为 JSON 对象，expectedError 须为有效错误码。`);
+    throw new WorkflowRegressionInputError(`${name} 的 expected 须为 JSON 对象，expectedError 须为有效错误码。`);
   });
 }
 

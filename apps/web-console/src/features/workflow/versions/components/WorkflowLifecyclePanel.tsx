@@ -1,8 +1,11 @@
+import { useEffect, useState } from "react";
 import { Button } from "../../../../components/beui/components/motion/button/base";
 import { Drawer } from "../../../../components/beui/components/motion/drawer";
 import { Clock3, GitCommitHorizontal, History, RefreshCw, Rocket, RotateCcw, X } from "lucide-react";
 import type { WorkflowVersionSummary } from "../../../../api/index";
-import type { WorkflowDraft } from "@orbit/workflow-core";
+import type { WorkflowDraft, WorkflowRegressionConfiguration } from "@orbit/workflow-core";
+import { fetchWorkflowRegression } from "../../../../api/workflow-regression";
+import { getErrorMessage } from "../../../../lib/errors/error-factory";
 import { WorkflowSchedulesPanel } from "../../schedules/WorkflowSchedulesPanel";
 import { WorkflowRegressionPanel } from "../regression/WorkflowRegressionPanel";
 
@@ -31,6 +34,32 @@ export function WorkflowLifecyclePanel(props: {
   onOpenRun: (id: string) => void;
   onClose: () => void;
 }) {
+  const [loaded, setLoaded] = useState<{ id: string; configuration: WorkflowRegressionConfiguration | null }>();
+  const [loadError, setLoadError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [regressionBusy, setRegressionBusy] = useState(false);
+  const { open, draft } = props;
+  useEffect(() => {
+    setLoaded(undefined);
+    setLoadError("");
+    setRegressionBusy(false);
+    if (!open) return;
+    const controller = new AbortController();
+    void fetchWorkflowRegression(draft.id, controller.signal).then(configuration => {
+      if (!controller.signal.aborted) setLoaded({ id: draft.id, configuration });
+    }).catch(error => {
+      if (!controller.signal.aborted) setLoadError(getErrorMessage(error));
+    });
+    return () => controller.abort();
+  }, [open, draft.id, reload]);
+  const configuration = loaded?.id === draft.id ? loaded.configuration : undefined;
+  const result = configuration?.result;
+  const current = result?.revision === draft.revision ? result : undefined;
+  const gateAllowsPublish = !regressionBusy && (configuration === null || current?.status === "passed");
+  const ready = props.canPublish && gateAllowsPublish && (props.state === "idle" || props.state === "error");
+  const gateStatus = regressionBusy ? "正在验证回归" : configuration === undefined ? "正在读取回归状态"
+    : configuration === null ? "尚未配置回归用例" : current?.status === "passed" ? "发布前回归通过"
+    : current?.status === "failed" ? "发布前回归失败" : result ? "草稿已变更，请重新回归" : "当前草稿尚未通过回归";
   return (
     <Drawer
       open={props.open}
@@ -52,9 +81,13 @@ export function WorkflowLifecyclePanel(props: {
         <section className="workflow-release-card">
           <div className="workflow-release-title">
             <span><Rocket aria-hidden="true" />发布当前草稿</span>
-            <span className={props.canPublish ? "ready" : "waiting"}>{props.canPublish ? "可发布" : "等待同步"}</span>
+            <span className={ready ? "ready" : "waiting"}>{ready ? "可发布" : "待发布"}</span>
           </div>
-          <p>发布会创建不可变快照；之后继续编辑草稿不会改变历史版本。</p>
+          <p>{loadError || gateStatus}</p>
+          {current?.status === "failed" && current.failures.length ? <p className="break-words">
+            未通过用例：{[...new Set(current.failures.map(failure => failure.name))].join("、")}
+          </p> : null}
+          {loadError ? <Button type="button" variant="ghost" size="sm" onClick={() => setReload(value => value + 1)}>重新读取回归状态</Button> : null}
           <label>
             <span>发布说明</span>
             <textarea
@@ -68,7 +101,7 @@ export function WorkflowLifecyclePanel(props: {
           <Button variant="ghost" size="sm"
             type="button"
             className="workflow-release-submit"
-            disabled={!props.canPublish || props.state === "publishing"}
+            disabled={!ready}
             onClick={props.onPublish}
           >
             <Rocket aria-hidden="true" />
@@ -77,7 +110,8 @@ export function WorkflowLifecyclePanel(props: {
           {props.message ? <div className={`workflow-lifecycle-message ${props.state === "error" ? "error" : ""}`}>{props.message}</div> : null}
         </section>
 
-        {props.open ? <WorkflowRegressionPanel key={props.draft.id} draft={props.draft} versions={props.versions}
+        {open && configuration !== undefined ? <WorkflowRegressionPanel key={draft.id} draft={draft} versions={props.versions}
+          configuration={configuration} onChange={value => setLoaded({ id: draft.id, configuration: value })} onBusy={setRegressionBusy}
           canRun={props.canPublish && (props.state === "idle" || props.state === "error")} onOpenRun={props.onOpenRun} /> : null}
 
         {props.open ? <WorkflowSchedulesPanel key={props.draft.id} workflowId={props.draft.id} versions={props.versions} onOpenRun={props.onOpenRun} /> : null}

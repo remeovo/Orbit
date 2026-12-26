@@ -1,3 +1,4 @@
+import { WorkflowRegressionRepository } from "./workflow-regression.repository.js";
 import { OrganizationModelConnectionsRepository } from "../models/organization-model-connections.repository.js";
 import { Module, type DynamicModule } from "@nestjs/common";
 import type { WorkflowStageECapabilityRegistry } from "@orbit/workflow-core";
@@ -36,9 +37,10 @@ export class WorkflowsModule {
           useValue: resolveWorkflowStageECapabilities(options.workflowStageECapabilities),
         },
         { provide: WORKFLOWS_REPOSITORY, useClass: SqliteWorkflowsRepository },
+        WorkflowRegressionRepository,
         WorkflowsService,
       ],
-      exports: [WorkflowsService, WORKFLOWS_REPOSITORY],
+      exports: [WorkflowsService, WORKFLOWS_REPOSITORY, WorkflowRegressionRepository],
     };
   }
 }

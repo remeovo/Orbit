@@ -1,3 +1,4 @@
+import type { WorkflowRegressionResult } from "./regression.js";
 import type { WorkflowNode } from "./nodes.js";
 import { WORKFLOW_SCHEMA_VERSION } from "./primitives.js";
 
@@ -38,6 +39,8 @@ export type WorkflowVersion = {
   createdAt: number;
   createdBy: string;
   releaseNotes?: string;
+  /** 发布事务采纳的服务端回归判定。 */
+  regression?: WorkflowRegressionResult;
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
   metadata?: Record<string, unknown>;
