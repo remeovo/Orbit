@@ -153,6 +153,26 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
     expect(evaluationGate(agentReport)).toBe("blocked");
     await request(`evaluations/${agentReport.id}/retest`, "POST", { name: "无效复测", candidate: baseline.id }, 400);
     await request(`evaluations/${agentReport.id}/retest`, "POST", { name: "跨 Agent 复测", candidate: acceptanceVersion.id }, 422);
+    const { data: regression } = await request("evaluations/regression-sets", "POST", {
+      name: "会议纪要回归集", source: { evaluationId: agentReport.id, runId: agentReport.results[1]!.runId },
+    }, 201);
+    expect(regression.entries).toMatchObject([{ item: dataset.cases[0], source: { versionId: candidate.id, sampleIndex: 0 } }]);
+    await request(`evaluations/regression-sets/${regression.id}/cases`, "POST", {
+      evaluationId: agentReport.id, runId: agentReport.results[1]!.runId,
+    }, 409);
+    await request(`evaluations/regression-sets/${regression.id}/cases`, "POST", {
+      evaluationId: agentReport.id, runId: agentReport.results[0]!.runId,
+    }, 422);
+    const { data: publishedSet } = await request(`evaluations/regression-sets/${regression.id}/versions`, "POST", { revision: regression.revision }, 201);
+    await request(`evaluations/regression-sets/${regression.id}/cases/${regression.entries[0].id}`, "PUT", {
+      revision: regression.revision, item: { ...dataset.cases[0], name: "未知负责人" },
+    });
+    await request(`evaluations/regression-sets/${regression.id}/versions`, "POST", { revision: regression.revision }, 409);
+    await closeBff();
+    await startBff();
+    const { data: frozen } = await request(`evaluations/regression-sets/versions/${publishedSet.id}`);
+    expect(frozen.entries[0].item).toEqual(dataset.cases[0]);
+    await request("evaluations", "POST", { name: "混用数据集", target: agentReport.target, regressionVersionId: publishedSet.id, dataset }, 400);
     const workflow = createTestDraft("agent-test-evaluation-workflow");
     await request("workflows", "POST", { draft: workflow });
     const publish = (expectedRevision: number) => request(`workflows/${workflow.id}/publish`, "POST", { expectedRevision });
@@ -363,6 +383,19 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           await beforeOutput.getByText("null", { exact: true }).waitFor();
           await afterOutput.getByText("李明", { exact: true }).waitFor();
           expect((await beforeOutput.boundingBox())!.x).toBeLessThan((await afterOutput.boundingBox())!.x);
+          await report.getByRole("button", { name: "加入回归集", exact: true }).click();
+          await page.getByLabel("目标回归集", { exact: true }).click();
+          await page.getByRole("option", { name: "新建回归集", exact: true }).click();
+          await page.getByLabel("回归集名称", { exact: true }).fill("浏览器回归集");
+          await report.getByRole("button", { name: "保存到草稿", exact: true }).click();
+          await report.getByRole("button", { name: "查看回归集", exact: true }).click();
+          const library = page.getByRole("region", { name: "回归集管理" });
+          await library.getByRole("button", { name: "发布用例集版本", exact: true }).click();
+          await library.getByRole("heading", { name: "浏览器回归集 · v1", exact: true }).waitFor();
+          await library.getByRole("button", { name: "缺失负责人", exact: true }).click();
+          await library.getByRole("button", { name: "查看失败来源", exact: true }).click();
+          await expect.poll(() => page.getByLabel("查看采样", { exact: true }).innerText()).toBe("第 2 次");
+
           await comparison.getByRole("tab", { name: "运行差异", exact: true }).click();
           const runDiff = comparison.getByRole("tabpanel", { name: "运行差异" });
           await runDiff.getByText("断言失败", { exact: true }).waitFor();
@@ -403,6 +436,24 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           await report.getByRole("button", { name: "输出", exact: true }).click();
           await details.getByRole("button", { name: "运行差异", exact: true }).click();
           await details.getByRole("region", { name: "输出 JSON 差异" }).getByText("内容一致", { exact: true }).waitFor();
+          await details.getByRole("button", { name: "关闭用例详情", exact: true }).click();
+          await back.click();
+          await page.getByRole("button", { name: "新建评测", exact: true }).click();
+          await form.getByRole("button", { name: "Agent", exact: true }).click();
+          await page.getByRole("option", { name: profile.name, exact: true }).click();
+          await page.getByLabel("实验名称", { exact: true }).fill("运行固定回归集");
+          await page.getByLabel("验收版本", { exact: true }).click();
+          await page.getByRole("option", { name: "v3", exact: true }).click();
+          await page.getByRole("button", { name: "从回归集选择", exact: true }).click();
+          await page.getByLabel("回归集版本", { exact: true }).click();
+          await page.getByRole("option", { name: "浏览器回归集 · v1", exact: true }).click();
+          await page.getByText("1 条用例 · 计划运行 1 次", { exact: true }).waitFor();
+          await page.getByRole("button", { name: "运行评测", exact: true }).click();
+          await report.getByRole("heading", { name: "运行固定回归集", exact: true }).waitFor();
+          await report.getByText("验收通过", { exact: true }).waitFor();
+          await report.getByRole("button", { name: "浏览器回归集 · v1", exact: true }).click();
+          await library.getByRole("heading", { name: "浏览器回归集 · v1", exact: true }).waitFor();
+
         } finally { await browser.close(); }
       } finally {
         for (const server of [gateway, staticServer]) {

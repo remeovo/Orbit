@@ -3,6 +3,8 @@ import { evaluationGate, evaluationMetrics } from "@orbit/runtime-contracts";
 import type { ServerResponse } from "node:http";
 import { respondWorkflowRun } from "../workflow-runs/workflow-runs.controller.js";
 import { EvaluationEvidenceService } from "./evaluation-evidence.js";
+import { EvaluationRegressionSetsController } from "./evaluation-regression-sets.controller.js";
+import { EvaluationRegressionSets } from "./evaluation-regression-sets.service.js";
 import { EvaluationRepository } from "./evaluation-repository.js";
 import { EvaluationTargets } from "./evaluation-targets.js";
 import { EvaluationsService } from "./evaluations.service.js";
@@ -55,7 +57,7 @@ class EvaluationsController {
 @Module({})
 export class EvaluationsModule {
   static register(imports: DynamicModule[]): DynamicModule {
-    return { module: EvaluationsModule, imports, controllers: [EvaluationsController],
-      providers: [EvaluationsService, EvaluationEvidenceService, EvaluationRepository, EvaluationTargets], exports: [EvaluationsService] };
+    return { module: EvaluationsModule, imports, controllers: [EvaluationRegressionSetsController, EvaluationsController],
+      providers: [EvaluationsService, EvaluationEvidenceService, EvaluationRegressionSets, EvaluationRepository, EvaluationTargets], exports: [EvaluationsService] };
   }
 }

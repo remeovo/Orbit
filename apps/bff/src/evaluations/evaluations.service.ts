@@ -5,6 +5,7 @@ import { EVALUATION_SCORER, parseEvaluationInput, scoreEvaluationCase, type Eval
 import { createContentHash, isTerminalWorkflowRunStatus, type WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
 import { WorkflowRunsService } from "../workflow-runs/workflow-runs.service.js";
+import { EvaluationRegressionSets } from "./evaluation-regression-sets.service.js";
 import { EvaluationRepository, type EvaluationTaskRow } from "./evaluation-repository.js";
 import { evaluationOutput } from "./evaluation-output.js";
 import { EvaluationTargets } from "./evaluation-targets.js";
@@ -22,6 +23,7 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     @Inject(EvaluationRepository) private readonly repository: EvaluationRepository,
+    @Inject(EvaluationRegressionSets) private readonly regressionSets: EvaluationRegressionSets,
     @Inject(EvaluationTargets) private readonly targets: EvaluationTargets,
     @Inject(WorkflowRunsService) private readonly runs: Pick<WorkflowRunsService, "get" | "cancel">,
   ) {}
@@ -47,6 +49,16 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async create(body: unknown, source?: EvaluationReport) {
+    let regressionVersionId = source?.regressionVersion?.id;
+    if (!source && body && typeof body === "object" && Object.hasOwn(body, "regressionVersionId")) {
+      const { regressionVersionId: versionId, dataset, name, target, samplesPerCase } = body as Record<string, unknown>;
+      if (typeof versionId !== "string" || !versionId || dataset !== undefined) {
+        throw new WorkflowRunControlError(400, "EVALUATION_INPUT_INVALID", "请选择一个回归集发布版本或上传数据集。");
+      }
+      const version = this.regressionSets.version(versionId);
+      regressionVersionId = version.id;
+      body = { name, target, samplesPerCase, dataset: { name: version.name, cases: version.entries.map(entry => entry.item) } };
+    }
     let input;
     try { input = parseEvaluationInput(body); }
     catch (error) { throw new WorkflowRunControlError(400, "EVALUATION_INPUT_INVALID", error instanceof Error ? error.message : "评测配置无效。"); }
@@ -57,7 +69,7 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
       throw new WorkflowRunControlError(409, "EVALUATION_SOURCE_CHANGED", "来源数据集或基线与保存记录不一致，无法复测。");
     }
     const id = randomUUID();
-    this.repository.create(id, input, hash, arms, source?.id);
+    this.repository.create(id, input, hash, arms, source?.id, regressionVersionId);
     const report = this.repository.get(id);
     this.wake();
     return report;

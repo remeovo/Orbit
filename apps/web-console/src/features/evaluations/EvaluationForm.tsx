@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { EVALUATION_RUN_LIMIT, EVALUATION_SAMPLE_LIMIT, agentEvaluationVersionIssue, parseEvaluationDataset, parseEvaluationInput, type EvaluationInput, type EvaluationReport, type EvaluationTarget } from "@orbit/runtime-contracts";
+import { EVALUATION_RUN_LIMIT, EVALUATION_SAMPLE_LIMIT, agentEvaluationVersionIssue, parseEvaluationDataset, parseEvaluationInput, type EvaluationInput, type EvaluationReport, type EvaluationTarget, type RegressionSetVersion } from "@orbit/runtime-contracts";
 import { WorkflowResourceLimitError, type AgentVersion } from "@orbit/workflow-core";
 import { fetchAgentVersions } from "../../api/agents";
 import { fetchWorkflowDrafts, fetchWorkflowVersions } from "../../api/workflows";
@@ -12,6 +12,8 @@ import { WorkspaceInput } from "../../components/controls/WorkspaceInput";
 import { WorkspaceSelect } from "../../components/controls/WorkspaceSelect";
 import { ErrorNotice } from "../../components/feedback/ErrorNotice";
 
+import { RegressionVersionPicker } from "./RegressionVersionPicker";
+
 export type EvaluationSeed = { kind: "agent" | "workflow"; id: string } | { kind: "skill"; skillId: string };
 
 type Option = { id: string; name: string };
@@ -22,8 +24,9 @@ const sample = JSON.stringify({ name: "行动项标注", cases: [{ name: "未指
 ] }] }, null, 2);
 
 /** Choose published versions and import a labeled JSON dataset. */
-export function EvaluationForm({ onCreate, onClose, seed, source }: {
-  seed?: EvaluationSeed; source?: EvaluationReport; onCreate: (input: EvaluationInput) => Promise<void>; onClose: () => void;
+export function EvaluationForm({ onCreate, onClose, seed, source, initialVersion }: {
+  seed?: EvaluationSeed; source?: EvaluationReport; initialVersion?: RegressionSetVersion;
+  onCreate: (input: EvaluationInput, regressionVersionId?: string) => Promise<void>; onClose: () => void;
 }) {
   const [kind, setKind] = useState<EvaluationTarget["kind"]>(source?.target.kind ?? seed?.kind ?? "agent");
   const [options, setOptions] = useState<Option[]>([]);
@@ -35,6 +38,8 @@ export function EvaluationForm({ onCreate, onClose, seed, source }: {
   const [skillId, setSkillId] = useState(source?.target.kind === "skill" ? source.target.skillId : seed?.kind === "skill" ? seed.skillId : "");
   const [name, setName] = useState(source ? `复测 · ${source.name}`.slice(0, 80) : "");
   const [dataset, setDataset] = useState("");
+  const [useRegression, setUseRegression] = useState(Boolean(initialVersion));
+  const [regressionVersion, setRegressionVersion] = useState(initialVersion);
   const [samples, setSamples] = useState(source?.samplesPerCase ?? 1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -43,6 +48,7 @@ export function EvaluationForm({ onCreate, onClose, seed, source }: {
   const eligibleVersions = versions?.filter(version => !version.issue);
   const datasetPreview = useMemo(() => {
     if (source) return { dataset: source.dataset };
+    if (useRegression) return regressionVersion ? { dataset: { name: regressionVersion.name, cases: regressionVersion.entries.map(entry => entry.item) } } : undefined;
     if (!dataset.trim()) return undefined;
     let value: unknown;
     try { value = JSON.parse(dataset); }
@@ -51,7 +57,7 @@ export function EvaluationForm({ onCreate, onClose, seed, source }: {
     catch (error) {
       return { error: error instanceof TypeError || error instanceof WorkflowResourceLimitError ? error.message : getErrorMessage(error) };
     }
-  }, [dataset, source]);
+  }, [dataset, source, useRegression, regressionVersion]);
 
   useEffect(() => {
     let current = true;
@@ -93,7 +99,7 @@ export function EvaluationForm({ onCreate, onClose, seed, source }: {
     setBusy(true); setError("");
     try {
       const target = single ? { kind, mode: "single", id, candidate } : { kind, id, baseline, candidate, skillId };
-      await onCreate(parseEvaluationInput({ name, target, samplesPerCase: samples, dataset: datasetPreview.dataset }));
+      await onCreate(parseEvaluationInput({ name, target, samplesPerCase: samples, dataset: datasetPreview.dataset }), useRegression ? regressionVersion?.id : undefined);
     } catch (error) { setError(getErrorMessage(error)); }
     finally { setBusy(false); }
   }
@@ -149,15 +155,20 @@ export function EvaluationForm({ onCreate, onClose, seed, source }: {
           {source ? <WorkspaceDisclosure label={`数据集 · ${source.datasetName}`}>
             <pre className="evaluation-diff-source whitespace-pre-wrap break-words">{JSON.stringify(source.dataset, null, 2)}</pre>
           </WorkspaceDisclosure> : <>
-            <div className="evaluation-field-heading"><strong className="text-sm font-medium">数据集</strong>
-              <Button type="button" variant="ghost" size="sm" disabled={busy || Boolean(dataset)} onClick={() => setDataset(sample)}>填入示例</Button>
-            </div>
-            <WorkspaceJsonUpload label="导入数据集" maxSize={96 * 1024} sizeLabel="JSON · 最大 96 KB" compact disabled={busy} onFile={file => {
-              void file.text().then(setDataset, error => setError(getErrorMessage(error)));
-            }} onTooLarge={() => setError("数据集文件超出 96 KB。")} />
-            <WorkspaceDisclosure label="粘贴或编辑 JSON" openOnChange={Boolean(dataset)}>
-              <textarea aria-label="数据集 JSON" className="input agent-code-input" value={dataset} onChange={event => setDataset(event.target.value)} maxLength={98_304} rows={8} spellCheck={false} />
-            </WorkspaceDisclosure>
+            <Button size="sm" variant="outline" className="justify-self-start" disabled={busy} onClick={() => setUseRegression(value => !value)}>
+              {useRegression ? "使用自定义数据集" : "从回归集选择"}
+            </Button>
+            {useRegression ? <RegressionVersionPicker selected={regressionVersion} onSelect={setRegressionVersion} disabled={busy} /> : <>
+              <div className="evaluation-field-heading"><strong className="text-sm font-medium">数据集</strong>
+                <Button type="button" variant="ghost" size="sm" disabled={busy || Boolean(dataset)} onClick={() => setDataset(sample)}>填入示例</Button>
+              </div>
+              <WorkspaceJsonUpload label="导入数据集" maxSize={96 * 1024} sizeLabel="JSON · 最大 96 KB" compact disabled={busy} onFile={file => {
+                void file.text().then(setDataset, error => setError(getErrorMessage(error)));
+              }} onTooLarge={() => setError("数据集文件超出 96 KB。")} />
+              <WorkspaceDisclosure label="粘贴或编辑 JSON" openOnChange={Boolean(dataset)}>
+                <textarea aria-label="数据集 JSON" className="input agent-code-input" value={dataset} onChange={event => setDataset(event.target.value)} maxLength={98_304} rows={8} spellCheck={false} />
+              </WorkspaceDisclosure>
+            </>}
           </>}
           {datasetPreview?.error && <ErrorNotice message={datasetPreview.error} />}
           {datasetPreview?.dataset && <p className="evaluation-hint text-sm">{datasetPreview.dataset.cases.length} 条用例 · 计划运行 {planned} 次</p>}

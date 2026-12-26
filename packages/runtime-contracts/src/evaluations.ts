@@ -1,3 +1,4 @@
+import type { RegressionSetVersionRef } from "./evaluation-regression-sets.js";
 import { assertWorkflowInputBudget, assertWorkflowJsonBudget, stableSerialize, type AgentOutputMode, type AgentVersion, type WorkflowRunStatus, type WorkflowVersion } from "@orbit/workflow-core";
 
 export const EVALUATION_SCORER = "json-assertions/v1";
@@ -22,6 +23,8 @@ export type EvaluationTarget = { id: string; candidate: string } & (
   ))
 );
 export type EvaluationInput = { name: string; target: EvaluationTarget; dataset: EvaluationDataset; samplesPerCase?: number };
+/** Use a published regression set in place of uploading a dataset. */
+export type RegressionEvaluationInput = Omit<EvaluationInput, "dataset"> & { regressionVersionId: string };
 /** 复用来源记录的目标、基线和数据集，可更换候选版本与采样次数。 */
 export type EvaluationRetestInput = { name: string; candidate?: string; samplesPerCase?: number };
 export type EvaluationArm = {
@@ -42,6 +45,7 @@ export type EvaluationSummary = {
 export type EvaluationHistoryPage = { items: EvaluationSummary[]; nextCursor?: string };
 export type EvaluationReport = EvaluationSummary & {
   sourceEvaluationId?: string;
+  regressionVersion?: RegressionSetVersionRef;
   dataset: EvaluationDataset; datasetHash: string; scorer: typeof EVALUATION_SCORER;
   arms: EvaluationArm[]; results: EvaluationResult[];
 };

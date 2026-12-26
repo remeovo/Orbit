@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, GitCompare, Repeat2, X } from "lucide-react";
-import { evaluationCaseChange, evaluationGate, evaluationMetrics, summarizeEvaluationSamples, type EvaluationReport, type EvaluationResult, type ModelConnectionCatalog, type WorkflowRunCenterItem } from "@orbit/runtime-contracts";
+import { evaluationCaseChange, evaluationGate, evaluationMetrics, summarizeEvaluationSamples, type EvaluationCaseSource, type EvaluationReport, type EvaluationResult, type ModelConnectionCatalog, type RegressionSetVersionRef, type WorkflowRunCenterItem } from "@orbit/runtime-contracts";
 import { AnimatedBadge } from "../../components/beui/components/motion/animated-badge";
 import { Button } from "../../components/beui/components/motion/button/base";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "../../components/beui/components/motion/card";
@@ -11,6 +11,7 @@ import { WorkspaceSelect } from "../../components/controls/WorkspaceSelect";
 import { WorkflowRunCenterDetail } from "../workflow/runs/components/WorkflowRunCenterDetail";
 
 import { fetchModelConnections } from "../../api/model-connections";
+import { EvaluationCaptureCase } from "./EvaluationCaptureCase";
 import { EvaluationComparison } from "./EvaluationComparison";
 import { EvaluationExportButton } from "./EvaluationExportButton";
 import { EvaluationConfigurationDiff } from "./EvaluationConfigurationDiff";
@@ -22,16 +23,18 @@ const gateTones = { pending: "loading", passed: "success", blocked: "danger", in
 type CaseRow = { item: EvaluationReport["dataset"]["cases"][number]; results: EvaluationResult[]; regression: boolean; improved: boolean; priority: number };
 
 /** 用例对照、断言证据与原始运行详情。 */
-export function EvaluationReportView({ report, onRetest, onOpenReport }: {
+export function EvaluationReportView({ report, onRetest, onOpenReport, onOpenSet, sourceCase }: {
   report: EvaluationReport; onRetest: () => void; onOpenReport: (id: string) => void;
+  onOpenSet: (id: string, version?: RegressionSetVersionRef) => void; sourceCase?: EvaluationCaseSource;
 }) {
   const [run, setRun] = useState<WorkflowRunCenterItem>();
-  const [caseName, setCaseName] = useState<string>();
-  const [sampleIndex, setSampleIndex] = useState(0);
+  const [caseName, setCaseName] = useState(sourceCase ? report.dataset.cases[sourceCase.caseIndex]?.name : undefined);
+  const [sampleIndex, setSampleIndex] = useState(sourceCase?.sampleIndex ?? 0);
   const [showConfiguration, setShowConfiguration] = useState(false);
   const [catalog, setCatalog] = useState<ModelConnectionCatalog>();
   const gate = evaluationGate(report);
   const sourceId = report.sourceEvaluationId;
+  const regressionVersion = report.regressionVersion;
   const samplesPerCase = report.samplesPerCase ?? 1;
   const metrics = evaluationMetrics(report);
   const single = report.target.mode === "single";
@@ -61,6 +64,8 @@ export function EvaluationReportView({ report, onRetest, onOpenReport }: {
   }).sort((left, right) => right.priority - left.priority);
   const selected = rows.find(row => row.item.name === caseName) ?? (compareAgent ? rows[0] : undefined);
   const sampleResults = selected?.results.filter(result => (result.sampleIndex ?? 0) === sampleIndex) ?? [];
+  const failedSample = sampleResults.find(result => result.arm === "candidate" && result.status === "failed");
+  const capture = failedSample && <EvaluationCaptureCase key={failedSample.runId} evaluationId={report.id} runId={failedSample.runId} onOpenSet={onOpenSet} />;
   const samplePicker = samplesPerCase > 1 && <div className="grid gap-2">
     <label htmlFor="evaluation-report-sample" className="text-sm font-medium">查看采样</label>
     <WorkspaceSelect id="evaluation-report-sample" value={sampleIndex} onValueChange={value => setSampleIndex(Number(value))}>
@@ -126,6 +131,9 @@ export function EvaluationReportView({ report, onRetest, onOpenReport }: {
           <EvaluationExportButton id={report.id} />
           {baseline && candidate && <Button size="sm" variant="outline" aria-expanded={showConfiguration}
             onClick={() => setShowConfiguration(value => !value)}><GitCompare size={15} aria-hidden="true" />配置差异</Button>}
+          {regressionVersion && <Button size="sm" variant="ghost" onClick={() => onOpenSet(regressionVersion.setId, regressionVersion)}>
+            {regressionVersion.name} · v{regressionVersion.version}
+          </Button>}
           {sourceId && <Button size="sm" variant="ghost" onClick={() => onOpenReport(sourceId)}>查看来源评测</Button>}
         </div>
         {baseline && candidate && showConfiguration && <EvaluationConfigurationDiff kind={report.target.kind} id={report.target.id} baseline={baseline} candidate={candidate} />}
@@ -141,11 +149,14 @@ export function EvaluationReportView({ report, onRetest, onOpenReport }: {
             <span className="grid min-w-0 text-left">
               <span className="whitespace-normal break-words">{row.item.name}</span>
               <span className="whitespace-normal text-xs text-muted-foreground">{row.regression ? "候选退步" : row.improved ? "候选提升" : samplesPerCase > 1 ? `${row.results.filter(result => result.status !== "queued" && result.status !== "running").length}/${row.results.length} 已结束` : row.results.map(resultLabel).join(" → ")}</span>
+              {samplesPerCase > 1 && row.results.some(result => result.arm === "candidate" && result.status === "failed") &&
+                <span className="text-xs text-destructive">候选有失败样本</span>}
             </span>
           </Button>)}
         </nav></CardContent>
       </Card>
       <div className="grid min-w-0 content-start gap-3">{samplePicker}
+        {capture}
         <EvaluationComparison item={selected.item} arms={report.arms}
           results={sampleResults} catalog={catalog} onOpenRun={result => open(result, selected.item.name)} />
       </div>
@@ -184,6 +195,7 @@ export function EvaluationReportView({ report, onRetest, onOpenReport }: {
             <Button size="sm" variant="outline" onClick={() => open(result, selected.item.name)}>查看运行 <ArrowUpRight size={13} aria-hidden="true" /></Button>
           </CardFooter>}
         </Card>)}
+        {capture}
       </div>
     </Drawer>}
     {run && <WorkflowRunCenterDetail key={run.id} item={run} onClose={() => setRun(undefined)} onChanged={() => undefined} readOnly />}
