@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { EVALUATION_RUN_LIMIT, EVALUATION_SAMPLE_LIMIT, agentEvaluationVersionIssue, parseEvaluationDataset, parseEvaluationInput, type EvaluationInput, type EvaluationReport, type EvaluationTarget, type RegressionSetVersion } from "@orbit/runtime-contracts";
+import { EVALUATION_RUN_LIMIT, EVALUATION_SAMPLE_LIMIT, agentEvaluationVersionIssue, defaultEvaluationGatePolicy, parseEvaluationDataset, parseEvaluationGatePolicy, parseEvaluationInput, type EvaluationInput, type EvaluationReport, type EvaluationTarget, type RegressionSetVersion } from "@orbit/runtime-contracts";
 import { WorkflowResourceLimitError, type AgentVersion } from "@orbit/workflow-core";
 import { fetchAgentVersions } from "../../api/agents";
 import { fetchWorkflowDrafts, fetchWorkflowVersions } from "../../api/workflows";
@@ -12,6 +12,7 @@ import { WorkspaceInput } from "../../components/controls/WorkspaceInput";
 import { WorkspaceSelect } from "../../components/controls/WorkspaceSelect";
 import { ErrorNotice } from "../../components/feedback/ErrorNotice";
 
+import { EvaluationGateRequirements } from "./EvaluationGateDetails";
 import { RegressionVersionPicker } from "./RegressionVersionPicker";
 
 export type EvaluationSeed = { kind: "agent" | "workflow"; id: string } | { kind: "skill"; skillId: string };
@@ -41,6 +42,9 @@ export function EvaluationForm({ onCreate, onClose, seed, source, initialVersion
   const [useRegression, setUseRegression] = useState(Boolean(initialVersion));
   const [regressionVersion, setRegressionVersion] = useState(initialVersion);
   const [samples, setSamples] = useState(source?.samplesPerCase ?? 1);
+  const [acceptanceMinimum, setAcceptanceMinimum] = useState("100");
+  const [comparisonMinimum, setComparisonMinimum] = useState("");
+  const [maximumDrop, setMaximumDrop] = useState("0");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const single = kind === "agent" && mode === "single";
@@ -96,11 +100,21 @@ export function EvaluationForm({ onCreate, onClose, seed, source, initialVersion
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!canSubmit || !datasetPreview?.dataset) return;
-    setBusy(true); setError("");
+    let input: EvaluationInput;
     try {
       const target = single ? { kind, mode: "single", id, candidate } : { kind, id, baseline, candidate, skillId };
-      await onCreate(parseEvaluationInput({ name, target, samplesPerCase: samples, dataset: datasetPreview.dataset }), useRegression ? regressionVersion?.id : undefined);
-    } catch (error) { setError(getErrorMessage(error)); }
+      const rules = single ? { minCandidatePassPercent: Number(acceptanceMinimum) }
+        : { maxCaseDropPoints: maximumDrop.trim() ? Number(maximumDrop) : null,
+          ...(comparisonMinimum.trim() ? { minCandidatePassPercent: Number(comparisonMinimum) } : {}) };
+      const gatePolicy = source ? source.gatePolicy : parseEvaluationGatePolicy(rules, { mode: single ? "single" : undefined });
+      input = parseEvaluationInput({ name, target, samplesPerCase: samples, dataset: datasetPreview.dataset, gatePolicy });
+    } catch (error) {
+      setError(error instanceof TypeError || error instanceof WorkflowResourceLimitError ? error.message : getErrorMessage(error));
+      return;
+    }
+    setBusy(true); setError("");
+    try { await onCreate(input, useRegression ? regressionVersion?.id : undefined); }
+    catch (error) { setError(getErrorMessage(error)); }
     finally { setBusy(false); }
   }
 
@@ -152,6 +166,17 @@ export function EvaluationForm({ onCreate, onClose, seed, source, initialVersion
           <WorkspaceSelect id="evaluation-samples" value={samples} disabled={busy} onValueChange={value => setSamples(Number(value))}>
             {Array.from({ length: EVALUATION_SAMPLE_LIMIT }, (_, index) => <option key={index} value={index + 1}>{index + 1} 次</option>)}
           </WorkspaceSelect>
+          <WorkspaceDisclosure label="质量门禁">
+            {source ? <EvaluationGateRequirements policy={source.gatePolicy ?? defaultEvaluationGatePolicy(source.target)} /> : <div className="grid gap-2">
+              <label htmlFor="evaluation-minimum-pass">候选最低通过率（%）</label>
+              <WorkspaceInput id="evaluation-minimum-pass" inputMode="numeric" value={single ? acceptanceMinimum : comparisonMinimum}
+                onChange={event => (single ? setAcceptanceMinimum : setComparisonMinimum)(event.target.value)} placeholder={single ? undefined : "留空时不设最低通过率"} />
+              {!single && <>
+                <label htmlFor="evaluation-maximum-drop">单条用例最大通过率降幅（百分点）</label>
+                <WorkspaceInput id="evaluation-maximum-drop" inputMode="numeric" value={maximumDrop} onChange={event => setMaximumDrop(event.target.value)} />
+              </>}
+            </div>}
+          </WorkspaceDisclosure>
           {source ? <WorkspaceDisclosure label={`数据集 · ${source.datasetName}`}>
             <pre className="evaluation-diff-source whitespace-pre-wrap break-words">{JSON.stringify(source.dataset, null, 2)}</pre>
           </WorkspaceDisclosure> : <>

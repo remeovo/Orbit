@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, GitCompare, Repeat2, X } from "lucide-react";
-import { evaluationCaseChange, evaluationGate, evaluationMetrics, summarizeEvaluationSamples, type EvaluationCaseSource, type EvaluationReport, type EvaluationResult, type ModelConnectionCatalog, type RegressionSetVersionRef, type WorkflowRunCenterItem } from "@orbit/runtime-contracts";
+import { evaluationCaseChange, evaluationGateDecision, evaluationMetrics, summarizeEvaluationSamples, type EvaluationCaseSource, type EvaluationReport, type EvaluationResult, type ModelConnectionCatalog, type RegressionSetVersionRef, type WorkflowRunCenterItem } from "@orbit/runtime-contracts";
 import { AnimatedBadge } from "../../components/beui/components/motion/animated-badge";
 import { Button } from "../../components/beui/components/motion/button/base";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "../../components/beui/components/motion/card";
@@ -13,6 +13,7 @@ import { WorkflowRunCenterDetail } from "../workflow/runs/components/WorkflowRun
 import { fetchModelConnections } from "../../api/model-connections";
 import { EvaluationCaptureCase } from "./EvaluationCaptureCase";
 import { EvaluationComparison } from "./EvaluationComparison";
+import { EvaluationGateDetails } from "./EvaluationGateDetails";
 import { EvaluationExportButton } from "./EvaluationExportButton";
 import { EvaluationConfigurationDiff } from "./EvaluationConfigurationDiff";
 import { EvaluationRunDiffDetails } from "./EvaluationRunDiff";
@@ -32,7 +33,8 @@ export function EvaluationReportView({ report, onRetest, onOpenReport, onOpenSet
   const [sampleIndex, setSampleIndex] = useState(sourceCase?.sampleIndex ?? 0);
   const [showConfiguration, setShowConfiguration] = useState(false);
   const [catalog, setCatalog] = useState<ModelConnectionCatalog>();
-  const gate = evaluationGate(report);
+  const decision = evaluationGateDecision(report);
+  const { gate, policy } = decision;
   const sourceId = report.sourceEvaluationId;
   const regressionVersion = report.regressionVersion;
   const samplesPerCase = report.samplesPerCase ?? 1;
@@ -52,7 +54,9 @@ export function EvaluationReportView({ report, onRetest, onOpenReport, onOpenSet
     return () => { current = false; };
   }, [hasModelReference]);
   const displayArm = (key: EvaluationResult["arm"]) => single ? "验收版本" : armNames[key];
-  const gateLabel = single && gate === "passed" ? "验收通过" : single && gate === "blocked" ? "验收未通过" : gates[gate];
+  const customizedComparison = !single && (policy.minCandidatePassPercent !== undefined || policy.maxCaseDropPoints !== 0);
+  const gateLabel = single && gate === "passed" ? "验收通过" : single && gate === "blocked" ? "验收未通过"
+    : customizedComparison && gate === "passed" ? "门禁通过" : customizedComparison && gate === "blocked" ? "门禁未通过" : gates[gate];
   const rows: CaseRow[] = report.dataset.cases.map((item, index) => {
     const results = report.results.filter(result => result.caseIndex === index);
     const change = evaluationCaseChange(results, samplesPerCase);
@@ -124,6 +128,7 @@ export function EvaluationReportView({ report, onRetest, onOpenReport, onOpenSet
         })}
       </CardContent>
       <CardFooter className="grid gap-3">
+        <EvaluationGateDetails decision={decision} cases={report.dataset.cases} />
         <div className="flex flex-wrap items-start gap-2">
           {report.completed === report.total && <Button size="sm" variant="outline" onClick={onRetest}>
             <Repeat2 size={15} aria-hidden="true" />发起复测

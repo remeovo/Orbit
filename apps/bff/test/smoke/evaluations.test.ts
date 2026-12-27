@@ -168,11 +168,25 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
       revision: regression.revision, item: { ...dataset.cases[0], name: "未知负责人" },
     });
     await request(`evaluations/regression-sets/${regression.id}/versions`, "POST", { revision: regression.revision }, 409);
+    const policy = { minCandidatePassPercent: 80, maxCaseDropPoints: 100 };
+    const comparison = { name: "固定回归集门禁", target: agentReport.target, regressionVersionId: publishedSet.id };
+    await request("evaluations", "POST", { ...comparison, gatePolicy: { minCandidatePassPercent: 101 } }, 400);
+    const { data: gated } = await request("evaluations", "POST", { ...comparison, gatePolicy: policy }, 202);
+    await finish(gated.id, 2);
     await closeBff();
     await startBff();
     const { data: frozen } = await request(`evaluations/regression-sets/versions/${publishedSet.id}`);
     expect(frozen.entries[0].item).toEqual(dataset.cases[0]);
     await request("evaluations", "POST", { name: "混用数据集", target: agentReport.target, regressionVersionId: publishedSet.id, dataset }, 400);
+    const { data: savedGate } = await request(`evaluations/${gated.id}/gate`);
+    expect(savedGate).toMatchObject({ gate: "blocked", gateDecision: { policy: { ...policy, version: 1 }, violations: [
+      { rule: "candidate_pass_rate", minimumPercent: 80, bestPossiblePercent: 0, scored: 1, total: 1 },
+    ] } });
+    const { data: gatedEvidence } = await request(`evaluations/${gated.id}/evidence`);
+    expect(gatedEvidence.gateDecision).toEqual(savedGate.gateDecision);
+    await request(`evaluations/${gated.id}/retest`, "POST", { name: "改变门禁", gatePolicy: {} }, 400);
+    const { data: repeatedGate } = await request(`evaluations/${gated.id}/retest`, "POST", { name: "沿用门禁复测" }, 202);
+    expect(await finish(repeatedGate.id, 2)).toMatchObject({ gatePolicy: { ...policy, version: 1 }, regressionVersion: { id: publishedSet.id } });
     const workflow = createTestDraft("agent-test-evaluation-workflow");
     await request("workflows", "POST", { draft: workflow });
     const publish = (expectedRevision: number) => request(`workflows/${workflow.id}/publish`, "POST", { expectedRevision });
@@ -444,15 +458,25 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           await page.getByLabel("实验名称", { exact: true }).fill("运行固定回归集");
           await page.getByLabel("验收版本", { exact: true }).click();
           await page.getByRole("option", { name: "v3", exact: true }).click();
+          await form.getByRole("button", { name: "质量门禁", exact: true }).click();
+          await form.getByLabel("候选最低通过率（%）", { exact: true }).fill("105");
           await page.getByRole("button", { name: "从回归集选择", exact: true }).click();
           await page.getByLabel("回归集版本", { exact: true }).click();
           await page.getByRole("option", { name: "浏览器回归集 · v1", exact: true }).click();
           await page.getByText("1 条用例 · 计划运行 1 次", { exact: true }).waitFor();
           await page.getByRole("button", { name: "运行评测", exact: true }).click();
+          await form.getByText("门禁的候选最低通过率须为 1 至 100 的整数。", { exact: true }).waitFor();
+          await form.getByLabel("候选最低通过率（%）", { exact: true }).fill("80");
+          await form.getByRole("button", { name: "运行评测", exact: true }).click();
           await report.getByRole("heading", { name: "运行固定回归集", exact: true }).waitFor();
           await report.getByText("验收通过", { exact: true }).waitFor();
+          await report.getByRole("region", { name: "质量门禁" }).getByText("候选通过率 ≥ 80%", { exact: true }).waitFor();
           await report.getByRole("button", { name: "浏览器回归集 · v1", exact: true }).click();
           await library.getByRole("heading", { name: "浏览器回归集 · v1", exact: true }).waitFor();
+          await back.click();
+          await history.getByRole("button", { name: "固定回归集门禁", exact: true }).click();
+          await report.getByText("门禁未通过", { exact: true }).waitFor();
+          await report.getByRole("region", { name: "质量门禁" }).getByText(/候选通过率为 0%，低于 80%/).waitFor();
 
         } finally { await browser.close(); }
       } finally {

@@ -44,20 +44,21 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
     if (source.completed !== source.total) throw new WorkflowRunControlError(409, "EVALUATION_BUSY", "请等来源评测结束后再复测。");
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new WorkflowRunControlError(400, "EVALUATION_INPUT_INVALID", "复测配置需要 JSON 对象。");
     const options = body as Record<string, unknown>;
+    if (Object.hasOwn(options, "gatePolicy")) throw new WorkflowRunControlError(400, "EVALUATION_INPUT_INVALID", "复测沿用来源门禁规则，调整门禁请新建评测。");
     const { name, candidate = source.target.candidate, samplesPerCase = source.samplesPerCase } = options;
-    return this.create({ name, target: { ...source.target, candidate }, samplesPerCase, dataset: source.dataset }, source);
+    return this.create({ name, target: { ...source.target, candidate }, samplesPerCase, dataset: source.dataset, ...(source.gatePolicy ? { gatePolicy: source.gatePolicy } : {}) }, source);
   }
 
   async create(body: unknown, source?: EvaluationReport) {
     let regressionVersionId = source?.regressionVersion?.id;
     if (!source && body && typeof body === "object" && Object.hasOwn(body, "regressionVersionId")) {
-      const { regressionVersionId: versionId, dataset, name, target, samplesPerCase } = body as Record<string, unknown>;
+      const { regressionVersionId: versionId, dataset, name, target, samplesPerCase, gatePolicy } = body as Record<string, unknown>;
       if (typeof versionId !== "string" || !versionId || dataset !== undefined) {
         throw new WorkflowRunControlError(400, "EVALUATION_INPUT_INVALID", "请选择一个回归集发布版本或上传数据集。");
       }
       const version = this.regressionSets.version(versionId);
       regressionVersionId = version.id;
-      body = { name, target, samplesPerCase, dataset: { name: version.name, cases: version.entries.map(entry => entry.item) } };
+      body = { name, target, samplesPerCase, ...(gatePolicy === undefined ? {} : { gatePolicy }), dataset: { name: version.name, cases: version.entries.map(entry => entry.item) } };
     }
     let input;
     try { input = parseEvaluationInput(body); }

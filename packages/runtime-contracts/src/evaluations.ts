@@ -1,5 +1,8 @@
+import { parseEvaluationGatePolicy, type EvaluationGateDecision, type EvaluationGatePolicy, type EvaluationGateStatus } from "./evaluation-gate.js";
 import type { RegressionSetVersionRef } from "./evaluation-regression-sets.js";
 import { assertWorkflowInputBudget, assertWorkflowJsonBudget, stableSerialize, type AgentOutputMode, type AgentVersion, type WorkflowRunStatus, type WorkflowVersion } from "@orbit/workflow-core";
+
+export * from "./evaluation-gate.js";
 
 export const EVALUATION_SCORER = "json-assertions/v1";
 export const EVALUATION_CASE_LIMIT = 30;
@@ -22,7 +25,7 @@ export type EvaluationTarget = { id: string; candidate: string } & (
     | { kind: "agent" | "workflow" } | { kind: "skill"; skillId: string }
   ))
 );
-export type EvaluationInput = { name: string; target: EvaluationTarget; dataset: EvaluationDataset; samplesPerCase?: number };
+export type EvaluationInput = { name: string; target: EvaluationTarget; dataset: EvaluationDataset; samplesPerCase?: number; gatePolicy?: EvaluationGatePolicy };
 /** Use a published regression set in place of uploading a dataset. */
 export type RegressionEvaluationInput = Omit<EvaluationInput, "dataset"> & { regressionVersionId: string };
 /** 复用来源记录的目标、基线和数据集，可更换候选版本与采样次数。 */
@@ -46,6 +49,7 @@ export type EvaluationHistoryPage = { items: EvaluationSummary[]; nextCursor?: s
 export type EvaluationReport = EvaluationSummary & {
   sourceEvaluationId?: string;
   regressionVersion?: RegressionSetVersionRef;
+  gatePolicy?: EvaluationGatePolicy;
   dataset: EvaluationDataset; datasetHash: string; scorer: typeof EVALUATION_SCORER;
   arms: EvaluationArm[]; results: EvaluationResult[];
 };
@@ -55,7 +59,8 @@ export type EvaluationEvidence = {
   schemaVersion: 1;
   exportedAt: number;
   report: EvaluationReport;
-  gate: ReturnType<typeof evaluationGate>;
+  gate: EvaluationGateStatus;
+  gateDecision: EvaluationGateDecision;
   metrics: ReturnType<typeof evaluationMetrics>;
   versions: ({ arm: EvaluationArm["key"] } & (EvaluationEvidenceMissing | { status: "available"; snapshot: AgentVersion | WorkflowVersion }))[];
   runs: ({ runId: string } & (EvaluationEvidenceMissing | { status: "available"; output: unknown }))[];
@@ -112,7 +117,7 @@ export function parseEvaluationInput(value: unknown): EvaluationInput {
   }
   const groups = parsedTarget.mode === "single" ? 1 : parsedTarget.kind === "skill" ? 3 : 2;
   if (groups * samples * dataset.cases.length > EVALUATION_RUN_LIMIT) throw new TypeError(`每批评测最多 ${EVALUATION_RUN_LIMIT} 次运行。`);
-  return { name: text(body.name, "实验名称", 80), target: parsedTarget, dataset, samplesPerCase: samples };
+  return { name: text(body.name, "实验名称", 80), target: parsedTarget, dataset, samplesPerCase: samples, gatePolicy: parseEvaluationGatePolicy(body.gatePolicy, parsedTarget) };
 }
 
 /** 校验用户导入的用例，供表单预览和 BFF 创建实验复用。 */
@@ -181,31 +186,4 @@ export function summarizeEvaluationSamples(results: readonly EvaluationResult[])
     passRate: passed + failed > 0 ? passed / (passed + failed) : null,
     duration: elapsed.length ? { samples: elapsed.length, min: elapsed[0], p50: elapsed[Math.ceil(elapsed.length * 0.5) - 1],
       p95: elapsed[Math.ceil(elapsed.length * 0.95) - 1], max: elapsed[elapsed.length - 1] } : null };
-}
-
-/** 只比较同一用例中已完整评分且样本数相同的基线、候选组。 */
-export function evaluationCaseChange(results: readonly EvaluationResult[], samplesPerCase = 1) {
-  const baseline = results.filter(result => result.arm === "baseline" && (result.status === "passed" || result.status === "failed"));
-  const candidate = results.filter(result => result.arm === "candidate" && (result.status === "passed" || result.status === "failed"));
-  if (baseline.length !== samplesPerCase || candidate.length !== samplesPerCase) return "unconfirmed";
-  const difference = candidate.filter(result => result.status === "passed").length - baseline.filter(result => result.status === "passed").length;
-  return difference < 0 ? "regressed" : difference > 0 ? "improved" : "unchanged";
-}
-
-/** 单版验收要求所有样本通过，版本对比按每条用例的通过率下降判定。 */
-export function evaluationGate(report: Pick<EvaluationReport, "target" | "results" | "total" | "completed" | "samplesPerCase">): "pending" | "blocked" | "inconclusive" | "passed" {
-  if (report.target.mode === "single") {
-    if (report.results.some(result => result.status === "failed")) return "blocked";
-  } else {
-    const groups = new Map<number, EvaluationResult[]>();
-    for (const result of report.results) {
-      const group = groups.get(result.caseIndex);
-      if (group) group.push(result);
-      else groups.set(result.caseIndex, [result]);
-    }
-    if ([...groups.values()].some(results => evaluationCaseChange(results, report.samplesPerCase) === "regressed")) return "blocked";
-  }
-  if (report.completed !== report.total) return "pending";
-  if (report.results.some(result => result.arm !== "control" && (result.status === "execution_error" || result.status === "scoring_error" || result.status === "cancelled"))) return "inconclusive";
-  return "passed";
 }

@@ -47,7 +47,10 @@ test("publishes against the requested revision and surfaces BFF errors separatel
 });
 
 test("evaluation gate keeps the JSON report when a regression blocks delivery", async (t) => {
-  const body = { ok: true, data: { id: "eval-1", gate: "blocked", completed: 3, total: 3 } };
+  const body = { ok: true, data: { id: "eval-1", gate: "blocked", completed: 3, total: 3, gateDecision: {
+    gate: "blocked", policy: { version: 1, minCandidatePassPercent: 80 },
+    violations: [{ rule: "candidate_pass_rate", minimumPercent: 80, bestPossiblePercent: 200 / 3, scored: 3, total: 3 }],
+  } } };
   const server = createServer((req, res) => {
     assert.equal(req.url, "/api/evaluations/eval-1/gate");
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body));

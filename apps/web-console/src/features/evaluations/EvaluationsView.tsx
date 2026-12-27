@@ -99,9 +99,9 @@ export function EvaluationsView({ seed }: { seed?: EvaluationSeed }) {
       onOpenSource={detail => openReport(detail.evaluationId, detail)} onEvaluate={startWithVersion} />
       : creating ? <EvaluationForm seed={seed} source={source} initialVersion={initialVersion} onClose={source ? () => setCreating(false) : showHistory}
         onCreate={async (input, regressionVersionId) => {
-          const { name, target, samplesPerCase } = input;
+          const { name, target, samplesPerCase, gatePolicy } = input;
           const next = source ? await evaluationsApi.retest(source.id, { name, candidate: target.candidate, samplesPerCase })
-            : regressionVersionId ? await evaluationsApi.create({ name, target, samplesPerCase, regressionVersionId })
+            : regressionVersionId ? await evaluationsApi.create({ name, target, samplesPerCase, gatePolicy, regressionVersionId })
             : await evaluationsApi.create(input);
           setCursors([]); setHistory(undefined); setId(next.id); setReport(next); setSourceCase(undefined); setInitialVersion(undefined); setCreating(false);
         }} /> : <div className="evaluation-workspace">

@@ -109,6 +109,11 @@ try {
   const evaluationForm = page.getByRole("form", { name: "新建评测" });
   assert.equal(await evaluationForm.getByLabel("评测模式", { exact: true }).innerText(), "单版验收");
   await evaluationForm.getByLabel("验收版本", { exact: true }).waitFor();
+  await evaluationForm.getByRole("button", { name: "质量门禁", exact: true }).click();
+  const passRate = evaluationForm.getByLabel("候选最低通过率（%）", { exact: true });
+  assert.equal(await passRate.inputValue(), "100");
+  await passRate.fill("80");
+  assert.equal(await passRate.inputValue(), "80");
   await page.getByRole("button", { name: "主页", exact: true }).click();
   await input.waitFor();
   const clipboardRead = await page.evaluate(async () => (await navigator.permissions.query({ name: "clipboard-read" })).state);

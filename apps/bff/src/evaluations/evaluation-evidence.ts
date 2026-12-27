@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { evaluationGate, evaluationMetrics, type EvaluationEvidence } from "@orbit/runtime-contracts";
+import { evaluationGateDecision, evaluationMetrics, type EvaluationEvidence } from "@orbit/runtime-contracts";
 import { WORKFLOW_RUNS_REPOSITORY, type WorkflowRunsRepository } from "../workflow-runs/workflow-runs.types.js";
 import { EvaluationRepository } from "./evaluation-repository.js";
 import { EvaluationTargets } from "./evaluation-targets.js";
@@ -41,6 +41,7 @@ export class EvaluationEvidenceService {
       if (output === undefined) return { runId, status: "no_output" };
       return reserve(output) ? { runId, status: "available", output } : { runId, status: "omitted_size_limit" };
     });
-    return { schemaVersion: 1, exportedAt: Date.now(), report, gate: evaluationGate(report), metrics: evaluationMetrics(report), versions, runs };
+    const gateDecision = evaluationGateDecision(report);
+    return { schemaVersion: 1, exportedAt: Date.now(), report, gate: gateDecision.gate, gateDecision, metrics: evaluationMetrics(report), versions, runs };
   }
 }

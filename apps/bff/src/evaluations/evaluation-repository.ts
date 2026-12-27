@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
-import { EVALUATION_SCORER, type EvaluationArm, type EvaluationCase, type EvaluationDataset, type EvaluationHistoryPage, type EvaluationInput, type EvaluationReport, type EvaluationResult, type EvaluationStatus, type EvaluationSummary, type EvaluationTarget, type RegressionSetVersionRef } from "@orbit/runtime-contracts";
+import { EVALUATION_SCORER, type EvaluationArm, type EvaluationCase, type EvaluationDataset, type EvaluationGatePolicy, type EvaluationHistoryPage, type EvaluationInput, type EvaluationReport, type EvaluationResult, type EvaluationStatus, type EvaluationSummary, type EvaluationTarget, type RegressionSetVersionRef } from "@orbit/runtime-contracts";
 import { stableSerialize } from "@orbit/workflow-core";
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
 
-type ExperimentRow = { id: string; name: string; target_json: string; arms_json: string; dataset_hash: string; dataset_name: string; created_at: number; samples_per_case: number; source_evaluation_id: string | null; regression_version_id: string | null; scorer: typeof EVALUATION_SCORER; total: number; completed: number };
+type ExperimentRow = { id: string; name: string; target_json: string; arms_json: string; dataset_hash: string; dataset_name: string; created_at: number; samples_per_case: number; source_evaluation_id: string | null; regression_version_id: string | null; gate_policy_json: string | null; scorer: typeof EVALUATION_SCORER; total: number; completed: number };
 /** Persisted task identity used by the local runner. */
 export type EvaluationTaskRow = { experiment_id: string; case_index: number; sample_index: number; arm: EvaluationArm["key"]; run_id: string; status: EvaluationStatus; started_at: number | null; cancel_requested: number; result_json: string | null };
 const summarize = (row: ExperimentRow): EvaluationSummary => ({ id: row.id, name: row.name, target: JSON.parse(row.target_json) as EvaluationTarget,
@@ -30,8 +30,8 @@ export class EvaluationRepository {
         throw new WorkflowRunControlError(409, "EVALUATION_BUSY", "已有评测在运行，请等待完成。");
       }
       db.prepare("insert or ignore into evaluation_datasets values (?,?)").run(datasetHash, datasetJson);
-      db.prepare("insert into evaluation_experiments(id,name,dataset_hash,target_json,arms_json,scorer,created_at,samples_per_case,source_evaluation_id,regression_version_id) values (?,?,?,?,?,?,?,?,?,?)")
-        .run(id, input.name, datasetHash, JSON.stringify(input.target), JSON.stringify(arms), EVALUATION_SCORER, Date.now(), samplesPerCase, sourceId ?? null, regressionVersionId ?? null);
+      db.prepare("insert into evaluation_experiments(id,name,dataset_hash,target_json,arms_json,scorer,created_at,samples_per_case,source_evaluation_id,regression_version_id,gate_policy_json) values (?,?,?,?,?,?,?,?,?,?,?)")
+        .run(id, input.name, datasetHash, JSON.stringify(input.target), JSON.stringify(arms), EVALUATION_SCORER, Date.now(), samplesPerCase, sourceId ?? null, regressionVersionId ?? null, input.gatePolicy ? JSON.stringify(input.gatePolicy) : null);
       const insert = db.prepare("insert into evaluation_tasks(experiment_id, case_index, sample_index, arm, run_id, status) values (?,?,?,?,?,'queued')");
       input.dataset.cases.forEach((_, index) => {
         for (let sample = 0; sample < samplesPerCase; sample++) {
@@ -64,7 +64,8 @@ export class EvaluationRepository {
     const tasks = db.prepare("select * from evaluation_tasks where experiment_id=? order by case_index, sample_index, rowid").all(id) as EvaluationTaskRow[];
     const regressionVersion = row.regression_version_id ? db.prepare(`select v.id, v.set_id as setId, s.name, v.version
       from evaluation_regression_versions v join evaluation_regression_sets s on s.id=v.set_id where v.id=?`).get(row.regression_version_id) as RegressionSetVersionRef : undefined;
-    return { ...summarize(row), ...(regressionVersion ? { regressionVersion } : {}), ...(row.source_evaluation_id ? { sourceEvaluationId: row.source_evaluation_id } : {}), dataset: JSON.parse(dataset) as EvaluationDataset, datasetHash: row.dataset_hash, scorer: row.scorer,
+    const gatePolicy = row.gate_policy_json ? JSON.parse(row.gate_policy_json) as EvaluationGatePolicy : undefined;
+    return { ...summarize(row), ...(gatePolicy ? { gatePolicy } : {}), ...(regressionVersion ? { regressionVersion } : {}), ...(row.source_evaluation_id ? { sourceEvaluationId: row.source_evaluation_id } : {}), dataset: JSON.parse(dataset) as EvaluationDataset, datasetHash: row.dataset_hash, scorer: row.scorer,
       arms: JSON.parse(row.arms_json) as EvaluationArm[], results: tasks.map(task => ({ caseIndex: task.case_index, sampleIndex: task.sample_index,
         arm: task.arm, runId: task.run_id, status: task.status, ...(task.result_json ? JSON.parse(task.result_json) as Pick<EvaluationResult, "runStatus" | "durationMs" | "checks" | "error"> : {}) })) };
   }

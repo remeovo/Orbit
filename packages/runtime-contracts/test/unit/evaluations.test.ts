@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluationGate, parseEvaluationInput, scoreEvaluationCase, type EvaluationResult } from "../../src/evaluations.js";
+import { evaluationGate, evaluationGateDecision, parseEvaluationInput, scoreEvaluationCase, type EvaluationResult } from "../../src/evaluations.js";
 
 const input = {
   name: "行动项版本对比", target: { kind: "agent", id: "agent-1", baseline: "v1", candidate: "v2" },
@@ -70,4 +70,45 @@ it("validates repetition count and the total number of planned runs", () => {
   expect(() => parseEvaluationInput({ ...input, samplesPerCase: 6 })).toThrow(/采样次数/);
   const cases = Array.from({ length: 30 }, (_, i) => ({ ...input.dataset.cases[0], name: String(i) }));
   expect(() => parseEvaluationInput({ ...input, samplesPerCase: 2, dataset: { ...input.dataset, cases } })).toThrow(/90/);
+});
+
+it("validates gate rules and rejects comparison thresholds in single-version mode", () => {
+  expect(parseEvaluationInput({ ...input, gatePolicy: { minCandidatePassPercent: 75, maxCaseDropPoints: 25 } }).gatePolicy)
+    .toEqual({ version: 1, minCandidatePassPercent: 75, maxCaseDropPoints: 25 });
+  for (const gatePolicy of [null, { minCandidatePassPercent: 0 }, { minCandidatePassPercent: 90.5 },
+    { minCandidatePassPercent: "95" }, { maxCaseDropPoints: 101 }, { version: 2 }, { maxDrop: 10 }]) {
+    expect(() => parseEvaluationInput({ ...input, gatePolicy })).toThrow(/门禁/);
+  }
+  expect(() => parseEvaluationInput({ ...input, target: singleTarget, gatePolicy: { maxCaseDropPoints: 0 } })).toThrow(/门禁/);
+});
+
+it("applies a minimum pass rate at the boundary without treating unscored runs as successes", () => {
+  const statuses = ["passed", "failed", "passed", "passed"] as const;
+  const results = statuses.map((status, caseIndex): EvaluationResult => ({ caseIndex, arm: "candidate", status, runId: `${caseIndex}` }));
+  const report = { target: singleTarget, results, total: 4, completed: 4, gatePolicy: { version: 1, minCandidatePassPercent: 75 } as const };
+  expect(evaluationGate(report)).toBe("passed");
+  const unavailable = { ...results[3]!, status: "execution_error" } as const;
+  expect(evaluationGate({ ...report, results: [...results.slice(0, 3), unavailable] })).toBe("inconclusive");
+  expect(evaluationGate({ ...report, completed: 3, results: [...results.slice(0, 3), { ...unavailable, status: "running" }] })).toBe("pending");
+  expect(evaluationGate({ ...report, results: [...results.slice(0, 3), unavailable], gatePolicy: { ...report.gatePolicy, minCandidatePassPercent: 76 } })).toBe("blocked");
+});
+
+it("combines overall quality and per-case drop using percentage points", () => {
+  const results: EvaluationResult[] = [
+    { caseIndex: 0, arm: "baseline", runId: "b1", status: "passed" },
+    { caseIndex: 0, arm: "candidate", runId: "c1", status: "passed" },
+    { caseIndex: 0, arm: "control", runId: "n1", status: "execution_error" },
+    { caseIndex: 0, arm: "baseline", runId: "b2", status: "passed" },
+    { caseIndex: 0, arm: "candidate", runId: "c2", status: "failed" },
+    { caseIndex: 0, arm: "control", runId: "n2", status: "passed" },
+  ];
+  const target = parseEvaluationInput({ ...input, target: { ...input.target, kind: "skill", skillId: "sample" } }).target;
+  const report = { target, results, total: 6, completed: 6, samplesPerCase: 2 };
+  expect(evaluationGate({ ...report, gatePolicy: { version: 1, maxCaseDropPoints: 50 } })).toBe("passed");
+  expect(evaluationGateDecision({ ...report, gatePolicy: { version: 1, minCandidatePassPercent: 51, maxCaseDropPoints: 49 } })).toMatchObject({
+    gate: "blocked", violations: [
+      { rule: "candidate_pass_rate", minimumPercent: 51, bestPossiblePercent: 50, scored: 2, total: 2 },
+      { rule: "case_pass_rate_drop", caseIndex: 0, maxDropPoints: 49, baselinePercent: 100, candidatePercent: 50 },
+    ],
+  });
 });

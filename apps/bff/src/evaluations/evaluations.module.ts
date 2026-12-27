@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Inject, Module, Param, Post, Query, Res, type DynamicModule } from "@nestjs/common";
-import { evaluationGate, evaluationMetrics } from "@orbit/runtime-contracts";
+import { evaluationGateDecision, evaluationMetrics } from "@orbit/runtime-contracts";
 import type { ServerResponse } from "node:http";
 import { respondWorkflowRun } from "../workflow-runs/workflow-runs.controller.js";
 import { EvaluationEvidenceService } from "./evaluation-evidence.js";
@@ -36,7 +36,8 @@ class EvaluationsController {
   @Get(":id/gate") gate(@Param("id") id: string, @Res() response: ServerResponse) {
     return respondWorkflowRun(response, 200, async () => {
       const report = this.evaluations.get(id);
-      return { id, gate: evaluationGate(report), completed: report.completed, total: report.total, samplesPerCase: report.samplesPerCase, metrics: evaluationMetrics(report) };
+      const gateDecision = evaluationGateDecision(report);
+      return { id, gate: gateDecision.gate, gateDecision, completed: report.completed, total: report.total, samplesPerCase: report.samplesPerCase, metrics: evaluationMetrics(report) };
     });
   }
 

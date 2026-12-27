@@ -32,7 +32,7 @@ export type WorkflowDatabaseOptions = {
   requireTenantContext?: boolean;
 };
 
-const latestMigrationVersion = 34;
+const latestMigrationVersion = 35;
 
 function readPragmaValue(row: unknown, key: string): string {
   if (!row || typeof row !== "object") return "";
@@ -128,7 +128,7 @@ export class WorkflowDatabase implements OnModuleDestroy {
         "select run_id,schedule_id,scheduled_at,status,message from workflow_schedule_dispatches limit 0",
         "select session_id,id,turn_id,content_json from workbench_files limit 0",
         "select hash,body_json from evaluation_datasets limit 0",
-        "select id,name,dataset_hash,target_json,arms_json,scorer,created_at,cancel_requested,samples_per_case,source_evaluation_id,regression_version_id from evaluation_experiments limit 0",
+        "select id,name,dataset_hash,target_json,arms_json,scorer,created_at,cancel_requested,samples_per_case,source_evaluation_id,regression_version_id,gate_policy_json from evaluation_experiments limit 0",
         "select experiment_id,case_index,sample_index,arm,run_id,status,started_at,result_json from evaluation_tasks limit 0",
         "select id,name,revision,entries_json from evaluation_regression_sets limit 0",
         "select id,set_id,version,revision,entries_json,published_at from evaluation_regression_versions limit 0",
@@ -590,6 +590,10 @@ export class WorkflowDatabase implements OnModuleDestroy {
       database.prepare("insert into schema_migrations values (?,?)").run(33, Date.now());
     }).immediate();
     if (current.version < 34) migrateEvaluationRegressionSets(database);
+    if (current.version < 35) database.transaction(() => {
+      database.exec("alter table evaluation_experiments add column gate_policy_json text");
+      database.prepare("insert into schema_migrations values (?,?)").run(35, Date.now());
+    }).immediate();
     const after = database.prepare("select coalesce(max(version), 0) as version from schema_migrations").get() as { version: number };
     if (after.version !== latestMigrationVersion) throw new WorkflowStorageError(`不支持的 Workflow 数据库迁移版本：${after.version}。`);
   }
