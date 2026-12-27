@@ -10,6 +10,7 @@ import {
 export function createAgentTestWorkflow(
   version: AgentVersion,
   inputs: Record<string, unknown>,
+  turns = 1,
 ): WorkflowDraft {
   const start = builtinNodeRegistry.get("start")!;
   const agent = builtinNodeRegistry.get("agent")!;
@@ -69,6 +70,8 @@ export function createAgentTestWorkflow(
         position: { x: 0, y: 160 },
         config,
         ports: agent.createPorts(config),
+        // A retry would repeat earlier model turns in a sampled dialogue.
+        ...(turns > 1 ? { execution: { maxAttempts: 1, timeoutMs: Math.min(turns * 30_000, 110_000) } } : {}),
       },
       {
         kind: "builtin",

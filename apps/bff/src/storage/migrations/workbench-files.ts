@@ -10,6 +10,6 @@ export function migrateWorkbenchFiles(db: Database.Database) {
       foreign key(session_id,turn_id) references workbench_turns(session_id,id)
     );
     create index if not exists workbench_files_staged on workbench_files(created_at) where turn_id is null;`);
-    db.prepare("insert into schema_migrations(version,applied_at) values (?,?)").run(30, Date.now());
+    db.prepare("insert or ignore into schema_migrations(version,applied_at) values (?,?)").run(30, Date.now());
   }).immediate();
 }

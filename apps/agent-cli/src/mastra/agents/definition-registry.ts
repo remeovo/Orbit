@@ -19,6 +19,8 @@ export type OrbitMastraAgentDefinition = {
   tools: ToolsInput;
   agents?: Record<string, SubAgent>;
   toolIds: string[];
+  /** Fixture handlers are cached separately from live tools with equivalent descriptions. */
+  evaluationTools?: boolean;
   skillIds: string[];
   memory?: MastraMemory;
 };
@@ -58,6 +60,7 @@ function definitionCacheKey(definition: OrbitMastraAgentDefinition): string {
       instructions: definition.instructions,
       model: definition.modelConfigKey ?? definition.model,
       toolIds: [...definition.toolIds].sort(),
+      ...(definition.evaluationTools ? { evaluationTools: true } : {}),
       toolDefinitions: Object.entries(definition.tools)
         .map(([key, tool]) => {
           const candidate = tool as {

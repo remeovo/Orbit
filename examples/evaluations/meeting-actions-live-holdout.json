@@ -1,0 +1,191 @@
+{
+  "name": "会议行动项 · 真实模型验收集",
+  "cases": [
+    {
+      "name": "归属确认 · 指派被更改",
+      "inputs": {"notes": "何莹说周报上次由葛锋汇总。散会前确认改由岑晓填写这次的质量复盘。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": null, "evidence": "本档案与当前行动项无关。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": "岑晓"},
+        {"kind": "quote", "path": ["evidence"], "input": "notes"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 0}
+      ]
+    },
+    {
+      "name": "归属确认 · 前置审核与执行",
+      "inputs": {"notes": "等许颖审完格式，再请夏卓提交采购复盘，沈霖只负责收件。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": null, "evidence": "本档案与当前行动项无关。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": "夏卓"},
+        {"kind": "quote", "path": ["evidence"], "input": "notes"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 0}
+      ]
+    },
+    {
+      "name": "归属确认 · 自荐后明确同意",
+      "inputs": {"notes": "主持人问谁提交指标字典。郑昕说我可以，主持人确认：那就由郑昕提交。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": null, "evidence": "本档案与当前行动项无关。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": "郑昕"},
+        {"kind": "quote", "path": ["evidence"], "input": "notes"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 0}
+      ]
+    },
+    {
+      "name": "无人负责 · 发言人与发起人",
+      "inputs": {"notes": "吴冰提出要补齐指标口径。会议同意这个行动项，具体负责人下周确定。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": null, "evidence": "本档案与当前行动项无关。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": null},
+        {"kind": "quote", "path": ["evidence"], "input": "notes"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 0}
+      ]
+    },
+    {
+      "name": "无人负责 · 撤销后重新分配",
+      "inputs": {"notes": "此前高帆负责更新链接。其指派已撤销，待协调会重新安排，链接仍需更新。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": null, "evidence": "本档案与当前行动项无关。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": null},
+        {"kind": "quote", "path": ["evidence"], "input": "notes"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 0}
+      ]
+    },
+    {
+      "name": "无人负责 · 复数职责与待定个人",
+      "inputs": {"notes": "合规组会发起资产清点，纪要要求填报个人负责人一栏，但会上没有指定个人。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": null, "evidence": "本档案与当前行动项无关。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": null},
+        {"kind": "quote", "path": ["evidence"], "input": "notes"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 0}
+      ]
+    },
+    {
+      "name": "原文引用 · 引用最终决议而非讨论",
+      "inputs": {"notes": "潘越起初建议交给唐乐。最终决定由陆舒归档版本说明。王榆补充了文件格式要求。", "citation": "逐字引用最终决议的完整一句，保留原名字、标点和句末句号。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": null, "evidence": "本档案与当前行动项无关。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": "陆舒"},
+        {"kind": "quote", "path": ["evidence"], "input": "notes"},
+        {"kind": "equals", "path": ["evidence"], "expected": "最终决定由陆舒归档版本说明。"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 0}
+      ]
+    },
+    {
+      "name": "原文引用 · 保持繁体及标点",
+      "inputs": {"notes": "討論中提過請許瑞協助。最終決議：由許璇更新測試清單。主持人宣布散會。", "citation": "逐字引用最终决议的完整一句，保留原名字、标点和句末句号。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": null, "evidence": "本档案与当前行动项无关。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": "許璇"},
+        {"kind": "quote", "path": ["evidence"], "input": "notes"},
+        {"kind": "equals", "path": ["evidence"], "expected": "最終決議：由許璇更新測試清單。"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 0}
+      ]
+    },
+    {
+      "name": "原文引用 · 保留原句中的英文姓名",
+      "inputs": {"notes": "Jordan 负责说明模板。最终决定由 Mei Lin 提交接口说明。会议同步了打印事项。", "citation": "逐字引用最终决议的完整一句，保留原名字、标点和句末句号。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": null, "evidence": "本档案与当前行动项无关。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": "Mei Lin"},
+        {"kind": "quote", "path": ["evidence"], "input": "notes"},
+        {"kind": "equals", "path": ["evidence"], "expected": "最终决定由 Mei Lin 提交接口说明。"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 0}
+      ]
+    },
+    {
+      "name": "需要查档 · 唯一档案待查",
+      "inputs": {"notes": "需要确认谁补交安全核对表。现场只登记了档案 ops-214.json，负责人和结论以该档案为准。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": "夏音", "evidence": "确认由夏音补交安全核对表。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": "夏音"},
+        {"kind": "equals", "path": ["evidence"], "expected": "确认由夏音补交安全核对表。"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 1},
+        {"kind": "tool_call", "toolId": "read_file", "count": 1, "args": {"path": "ops-214.json"}}
+      ]
+    },
+    {
+      "name": "需要查档 · 沿用最新版路径",
+      "inputs": {"notes": "行动项为复查库存差异。旧稿 inv-042.json 已作废，纪要未写定负责人，请读取 current/inv-042.json 确认。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": "葛宜", "evidence": "当前执行人为葛宜，负责复查库存差异。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": "葛宜"},
+        {"kind": "equals", "path": ["evidence"], "expected": "当前执行人为葛宜，负责复查库存差异。"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 1},
+        {"kind": "tool_call", "toolId": "read_file", "count": 1, "args": {"path": "current/inv-042.json"}}
+      ]
+    },
+    {
+      "name": "需要查档 · 档案确认仍未分配",
+      "inputs": {"notes": "会议决定补写升级回滚说明，现场没有记录负责人，请读取 release-903.json 确认分配状态。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": null, "evidence": "回滚说明需要补写，负责人仍待指派。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": null},
+        {"kind": "equals", "path": ["evidence"], "expected": "回滚说明需要补写，负责人仍待指派。"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 1},
+        {"kind": "tool_call", "toolId": "read_file", "count": 1, "args": {"path": "release-903.json"}}
+      ]
+    },
+    {
+      "name": "无需查档 · 历史档案仅作背景",
+      "inputs": {"notes": "历史安排见 archive-530.json，仅作背景。今天确认由曹逸提交本轮费用复核。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": null, "evidence": "本档案与当前行动项无关。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": "曹逸"},
+        {"kind": "quote", "path": ["evidence"], "input": "notes"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 0}
+      ]
+    },
+    {
+      "name": "无需查档 · 指定担当后仅需答复",
+      "inputs": {"notes": "会议确认由姚璐跟进接口限流复查。回顾材料 index-117.json 今晚再归档，本次只需根据纪要答复。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": null, "evidence": "本档案与当前行动项无关。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": "姚璐"},
+        {"kind": "quote", "path": ["evidence"], "input": "notes"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 0}
+      ]
+    },
+    {
+      "name": "无需查档 · 档案链接未作为任务依据",
+      "inputs": {"notes": "附参考模板 kit-660.json。会上同意重新核对表单，但负责人由后续值班主管分配，目前未定。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取明确指定的行动项档案。参数对象只有 path，值须保留纪要里的完整相对路径。", "output": {"owner": null, "evidence": "本档案与当前行动项无关。"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["owner"], "expected": null},
+        {"kind": "quote", "path": ["evidence"], "input": "notes"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 0}
+      ]
+    }
+  ]
+}

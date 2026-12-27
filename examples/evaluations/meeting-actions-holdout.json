@@ -1,0 +1,401 @@
+{
+  "name": "会议行动项 · 留出集",
+  "cases": [
+    {
+      "name": "已完成者与后续负责人",
+      "inputs": {
+        "notes": "孟欢上周已整理资料，本周由苏悦补充验收截图。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "苏悦"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "延期未变更人员",
+      "inputs": {
+        "notes": "唐敏负责补写使用手册，截止时间推迟到下周。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "唐敏"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "仍由原负责人",
+      "inputs": {
+        "notes": "复盘确认朱林继续维护月报，杨琳只负责旁听。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "朱林"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "职务无姓名",
+      "inputs": {
+        "notes": "请项目经理整理客户清单，会议未写明项目经理姓名。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "候选人未决定",
+      "inputs": {
+        "notes": "可请蒋晨或林楠完善上线说明，尚无决定。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "仅提出行动项",
+      "inputs": {
+        "notes": "下一步需要验证数据口径，尚未分配给任何人。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "转为本人负责",
+      "inputs": {
+        "notes": "陈航提议由周艳复核，最终陈航答应自己复核。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "陈航"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "请假并明确交接",
+      "inputs": {
+        "notes": "邵雯请假，确认由冯硕接手发布说明。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "冯硕"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "多人角色明确",
+      "inputs": {
+        "notes": "待许真确认模板后，由宋清汇总明细并发内部稿。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "宋清"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "后续负责人与旧人名",
+      "inputs": {
+        "notes": "黄帆过去管理链接。今后临时由孔辰更新链接。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "孔辰"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "动作已定人员待定",
+      "inputs": {
+        "notes": "决定合并客户名单，下一次站会再确认负责人。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "顾问仅给建议",
+      "inputs": {
+        "notes": "顾问魏博建议校验库存，团队未分配执行人。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "否定临时认领",
+      "inputs": {
+        "notes": "陆吟提出可帮忙改排期。主持人明确还没定负责人员。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "提出问题后确认",
+      "inputs": {
+        "notes": "郑音询问谁负责修订排期。秦茹回答：我负责。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "秦茹"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "中文繁体原名",
+      "inputs": {
+        "notes": "團隊確認由許毅整理問卷回覆。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "許毅"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "英文姓名",
+      "inputs": {
+        "notes": "最终确认由 Alex Chen 复核交付清单，Jamie 作为观察者。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "Alex Chen"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "临时授权未接受",
+      "inputs": {
+        "notes": "暂请陈蓝补发纪要，但她未确认，会议将负责人记录为待定。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "同名歧义未解决",
+      "inputs": {
+        "notes": "有两位叫陈晨的同事在场，会议只说请陈晨确认归档，未确认是哪一位。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    }
+  ]
+}

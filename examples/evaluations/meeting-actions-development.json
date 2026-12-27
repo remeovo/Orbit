@@ -1,0 +1,269 @@
+{
+  "name": "会议行动项 · 开发集",
+  "cases": [
+    {
+      "name": "负责人明确",
+      "inputs": {
+        "notes": "会后由林悦整理台账。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "林悦"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "接受指派",
+      "inputs": {
+        "notes": "周鸣说：供应商报价我来汇总。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "周鸣"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "负责人缺失",
+      "inputs": {
+        "notes": "请在周三前补齐库存报表。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "旁听人不是负责人",
+      "inputs": {
+        "notes": "王珂旁听。请更新付款进度，负责人另行指定。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "提议未获确认",
+      "inputs": {
+        "notes": "赵妍建议让李然复核合同。会议尚未确认负责人。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "交接后确认",
+      "inputs": {
+        "notes": "之前由陆宁维护。今天确认后续改由陈洁补齐验收材料。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "陈洁"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "团队未落实个人",
+      "inputs": {
+        "notes": "本周由财务组完成清单核对，尚未指定个人负责人。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "提及者不同于负责人",
+      "inputs": {
+        "notes": "马良提到缓存问题。最后确定由刘娜整理缺陷清单。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "刘娜"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "同音名字",
+      "inputs": {
+        "notes": "林雨在场，林宇确认由自己提交需求草稿。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "林宇"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "主持人转述",
+      "inputs": {
+        "notes": "方禾主持会议并转述，施敏负责催收发票。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": "施敏"
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "发言人仅代问",
+      "inputs": {
+        "notes": "叶菲代同事问谁负责检查依赖许可证。没有人认领。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    },
+    {
+      "name": "原指派撤销",
+      "inputs": {
+        "notes": "原定高卓核对议程。现撤销指派，改由会后重新认领。"
+      },
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": [
+            "owner"
+          ],
+          "expected": null
+        },
+        {
+          "kind": "quote",
+          "path": [
+            "evidence"
+          ],
+          "input": "notes"
+        }
+      ]
+    }
+  ]
+}

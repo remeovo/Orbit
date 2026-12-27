@@ -88,8 +88,9 @@ export function SkillsView({
   onUploadOpenChange,
   onSkillAction,
   onUploadPackage,
-  onRefreshRegistry, requestedSkillId, onConsumeSkill,
+  onRefreshRegistry, requestedSkillId, onConsumeSkill, onEvaluate,
 }: {
+  onEvaluate?: (id: string) => void;
   requestedSkillId?: string; onConsumeSkill?: () => void;
   active: boolean;
   skills: SkillRegistryItem[];
@@ -267,6 +268,7 @@ export function SkillsView({
                 <dt>SHA-256</dt><dd>{detail.packageSha256 || "未提供"}</dd>
                 <dt>使用中的 Agent</dt><dd>{detailAgents.map(agent => agent.name).join("、") || "暂无绑定"}</dd>
               </dl>
+              {onEvaluate && <Button variant="outline" size="sm" onClick={() => { setOpenDetailId(null); onEvaluate(detail.id); }}>版本评测</Button>}
               {detail.sourceType === "custom" && exportVersion ? <div className="ag-actions">
                 {detail.versions.length > 1 ? <WorkspaceSelect aria-label="下载版本" value={exportVersion} onValueChange={setDownloadVersion}>
                   {detail.versions.map(version => <option key={version} value={version}>v{version}</option>)}

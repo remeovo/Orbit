@@ -1,4 +1,4 @@
-import { normalizeAgentConfiguration } from "@orbit/workflow-core";
+import { normalizeAgentConfiguration, type AgentVersion } from "@orbit/workflow-core";
 import { getErrorMessage } from "../lib/errors/error-factory";
 import {
   type AgentSkillBinding,
@@ -317,10 +317,13 @@ export async function fetchAgentVersions(
 export async function fetchAgentVersion(
   agentVersionId: string,
 ): Promise<AgentVersionCatalogItem> {
-  const response = await requestJson<{ version?: unknown }>(
-    `/api/agent-versions/${encodeURIComponent(agentVersionId)}`,
-  );
-  return normalizeAgentVersion(response.version);
+  return normalizeAgentVersion(await fetchAgentVersionSnapshot(agentVersionId));
+}
+
+/** 读取未经目录展示规范化的发布快照，用于精确对比。 */
+export async function fetchAgentVersionSnapshot(agentVersionId: string, signal?: AbortSignal): Promise<AgentVersion> {
+  const response = await requestJson<{ version: AgentVersion }>(`/api/agent-versions/${encodeURIComponent(agentVersionId)}`, { signal });
+  return response.version;
 }
 
 /** Checks whether an Agent profile's version-bound skills can be loaded by the runtime. */

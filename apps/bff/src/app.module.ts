@@ -1,3 +1,4 @@
+import { EvaluationsModule } from "./evaluations/evaluations.module.js";
 import { SearchModule } from "./search/search.module.js";
 import type { OrganizationWorkbenchSession } from "./workbench/personal-workbench.service.js";
 import { PersonalWorkbenchModule } from "./workbench/personal-workbench.module.js";
@@ -76,7 +77,7 @@ export class AppModule {
           ? [PersonalWorkbenchModule.register({ database, spaces, models, runtime, capture: options.organizationWorkbenchSession,
             organizationCsv: Boolean(options.organizationSpaceCsvEnabled),
             ...(organizationSpaces && options.organizationSpaceWorkflowsEnabled ? { workflows: [organizationSpaces, runs] } : {}) })] : []),
-        ...(workbench ? [workbench, SearchModule.register([workbench, sessions, agents, workflows])] : []),
+        ...(workbench ? [workbench, SearchModule.register([workbench, sessions, agents, workflows]), EvaluationsModule.register([database, agents, workflows, runs])] : []),
       ],
     };
   }

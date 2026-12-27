@@ -58,7 +58,13 @@ for (const [protocol, omitUsage] of [...["openai-compatible", "openai", "anthrop
         expect(recovered.contextSnapshot?.summaryCalls).toBe(summaryCalls + 1);
         const [truncated, retry] = provider.requests.slice(requestStart);
         expect(retry?.body.messages.find((message: { role: string }) => message.role === "user")).toEqual(truncated?.body.messages.find((message: { role: string }) => message.role === "user"));
-        expect(JSON.stringify(retry?.body)).toContain("上次摘要生成被截断");
+        const retryInstruction = "直接返回一行 JSON";
+        expect(truncated?.body.messages).not.toEqual(expect.arrayContaining([
+          expect.objectContaining({ role: "system", content: expect.stringContaining(retryInstruction) }),
+        ]));
+        expect(retry?.body.messages).toEqual(expect.arrayContaining([
+          expect.objectContaining({ role: "system", content: expect.stringContaining(retryInstruction) }),
+        ]));
 
         const secondStart = provider.requests.length;
         remainingTruncated = 2;

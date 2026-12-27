@@ -1,3 +1,4 @@
+import { EvaluationsService } from "./evaluations/evaluations.service.js";
 import { WorkflowSchedulesService } from "./workflow-runs/workflow-schedules.service.js";
 import { PersonalWorkbench } from "./workbench/personal-workbench.service.js";
 import { WorkbenchExecution } from "./workbench/workbench-execution.service.js";
@@ -98,6 +99,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
       app.use("/api/workbench", localBuilderBoundary);
       app.use("/api/search", localBuilderBoundary);
       app.use("/api/workflow-schedules", localBuilderBoundary);
+      app.use("/api/evaluations", localBuilderBoundary);
       expressApp.post("/api/workbench/sessions/:id/files", express.raw({ type: "application/octet-stream", limit: WORKBENCH_FILE_LIMITS.maxBytes, inflate: false }));
 
       app.use((_req: unknown, res: { setHeader(name: string, value: string): void }, next: () => void) => {
@@ -120,6 +122,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
       void (async () => {
         // 已接收的主回合和工具副作用先收敛，再让 Nest 关闭共享存储。
         if (!saas) {
+          await app.get(EvaluationsService).onModuleDestroy();
           await app.get(WorkflowSchedulesService).onModuleDestroy();
           await app.get(WorkbenchExecution).onModuleDestroy();
           await app.get(WorkbenchOperations).drain();

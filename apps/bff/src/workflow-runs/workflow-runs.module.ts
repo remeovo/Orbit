@@ -41,7 +41,7 @@ export class WorkflowRunsModule {
         ...(options.reconcileSpaceRuns ? [{ provide: SpaceWorkflowReconciliation, inject: [SpaceWorkflowData, WorkflowRunsService],
           useFactory: (data: SpaceWorkflowData, runs: WorkflowRunsService) => new SpaceWorkflowReconciliation(data, runs) }] : []),
       ],
-      exports: [WorkflowRunsService],
+      exports: [WorkflowRunsService, WORKFLOW_RUNS_REPOSITORY],
     };
   }
 }

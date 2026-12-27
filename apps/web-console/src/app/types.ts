@@ -5,4 +5,4 @@ export type LoadState = "idle" | "loading" | "sending";
 export type StreamState = "connecting" | "connected" | "disconnected";
 
 /** 工作台可切换页面。 */
-export type AppView = "agent" | "skills" | "builder" | "chat" | "settings";
+export type AppView = "agent" | "skills" | "builder" | "chat" | "settings" | "evaluations";

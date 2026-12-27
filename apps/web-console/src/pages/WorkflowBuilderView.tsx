@@ -54,11 +54,12 @@ type WorkflowBuilderProps = {
   onThemeToggle: () => void;
   chatRequest?: string;
   onConsumeChatRequest?: () => void;
+  onEvaluate?: (id: string) => void;
 };
 
 /** Workflow Builder 入口：BFF 保存 Workflow 草稿，localStorage 保存未提交恢复副本。 */
 export const WorkflowBuilderView = forwardRef<WorkflowBuilderHandle, WorkflowBuilderProps>(function WorkflowBuilderView({
-  active, query, theme, onThemeToggle, chatRequest, onConsumeChatRequest, onAgentsChanged, requestedWorkflowId, onConsumeWorkflow,
+  active, query, theme, onThemeToggle, chatRequest, onConsumeChatRequest, onAgentsChanged, requestedWorkflowId, onConsumeWorkflow, onEvaluate,
 }, ref) {
   const tabsId = useId();
   const tabsBar = useRef<HTMLElement>(null);
@@ -504,6 +505,7 @@ export const WorkflowBuilderView = forwardRef<WorkflowBuilderHandle, WorkflowBui
           onRestore={(versionId) => { void handleRestoreVersion(versionId); }}
           onRefresh={() => { void loadVersions(editing.id); }}
           onOpenRun={id => { setRequestedRunId(id); setLifecycleOpen(false); }}
+          onEvaluate={onEvaluate ? () => { setLifecycleOpen(false); onEvaluate(editing.id); } : undefined}
           onClose={() => setLifecycleOpen(false)}
         />
       </section>
