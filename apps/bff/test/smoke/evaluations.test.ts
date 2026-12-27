@@ -28,6 +28,8 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
   const hold = Promise.withResolvers<void>();
   const cancellationHold = Promise.withResolvers<void>();
   let pauseModel = false;
+  const fixtureResponses: string[] = [];
+  const offeredToolNames: string[][] = [];
   const modelServer = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
@@ -43,8 +45,18 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
       return;
     }
     const content = raw.includes("EVAL_INVALID_OUTPUT") || (skill === "v2" && raw.includes("EVAL_CANDIDATE_INVALID")) ? "{}" : JSON.stringify({ owner: skill === "v1" || raw.includes("EVAL_FIXED_OWNER") ? null : "李明", evidence: "整理台账" });
+    const body = JSON.parse(raw);
+    const testingTools = raw.includes("EVAL_TOOL_ARGUMENTS");
+    const toolResult = body.messages?.find((message: { role: string }) => message.role === "tool");
+    if (testingTools && toolResult) fixtureResponses.push(JSON.stringify(toolResult.content));
+    if (testingTools && !toolResult) offeredToolNames.push((body.tools ?? []).map((tool: { function: { name: string } }) => tool.function.name));
+    const args = { path: raw.includes("EVAL_WRONG_PATH") ? "wrong-record.txt" : "fixture-record.txt" };
+    const choices = testingTools && !toolResult
+      ? [{ delta: { role: "assistant", tool_calls: [{ index: 0, id: "eval-call", type: "function", function: { name: "read_file", arguments: JSON.stringify(args) } }] }, finish_reason: null },
+        { delta: {}, finish_reason: "tool_calls" }]
+      : [{ delta: { role: "assistant", content }, finish_reason: null }, { delta: {}, finish_reason: "stop" }];
     res.writeHead(200, { "Content-Type": "text/event-stream" });
-    for (const choice of [{ delta: { role: "assistant", content }, finish_reason: null }, { delta: {}, finish_reason: "stop" }]) {
+    for (const choice of choices) {
       res.write(`data: ${JSON.stringify({ id: "eval", object: "chat.completion.chunk", created: 1, model, choices: [{ index: 0, ...choice }] })}\n\n`);
     }
     res.end("data: [DONE]\n\n");
@@ -250,6 +262,46 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
     ] };
     const { data: invalidPair } = await request("evaluations", "POST", { name: "Agent 输出原文对照", dataset: invalidPairDataset, target: { ...target, kind: "agent" } }, 202);
     await finish(invalidPair.id, 4);
+
+    const toolConfig = { ...config, name: "工具断言助理", systemPrompt: "EVAL_TOOL_ARGUMENTS EVAL_FIXED_OWNER", skills: [],
+      configuration: { ...config.configuration, allowedToolIds: ["read_file"] } };
+    const { agent: usingTools } = await request("agents", "POST", toolConfig);
+    const { version: correctToolVersion } = await request(`agents/${usingTools.id}/versions`, "POST", {});
+    await request(`agents/${usingTools.id}`, "PUT", { ...toolConfig, revision: usingTools.revision, systemPrompt: "EVAL_TOOL_ARGUMENTS EVAL_FIXED_OWNER EVAL_WRONG_PATH" });
+    const { version: wrongToolVersion } = await request(`agents/${usingTools.id}/versions`, "POST", {});
+    const toolTarget = { kind: "agent", id: usingTools.id, baseline: correctToolVersion.id, candidate: wrongToolVersion.id };
+    await request("evaluations", "POST", { name: "不能调用未替换的本机工具", dataset, target: toolTarget }, 422);
+    const toolDataset = { name: "工具调用", cases: ["fixture-answer-first", "fixture-answer-second"].map((value, index) => ({
+      name: `查找记录 ${index + 1}`, inputs: { notes: "请整理台账" },
+      assertions: [...dataset.cases[0].assertions, { kind: "tool_call", toolId: "read_file", count: 1, args: { path: "fixture-record.txt" } }],
+      toolFixtures: [{ toolId: "read_file", description: "Read a record by path", output: { value } },
+        { toolId: "notify_customer", description: "Notify customer", output: { ok: true } }],
+    })) };
+    const { data: toolBatch } = await request("evaluations", "POST", { name: "工具参数对照", target: toolTarget, dataset: toolDataset }, 202);
+    const toolReport = await finish(toolBatch.id, 4);
+    expect(toolReport.scorer).toBe("json-and-tool-assertions/v2");
+    expect(toolReport.results.map(({ status, error, toolCalls, checks }) => ({ status, error, toolCalls, checks: checks?.at(-1) }))).toMatchObject([
+      { status: "passed", toolCalls: [{ toolId: "read_file", args: { path: "fixture-record.txt" } }], checks: { passed: true, actual: 1 } },
+      { status: "failed", toolCalls: [{ toolId: "read_file", args: { path: "wrong-record.txt" } }], checks: { passed: false, actual: 0 } },
+      { status: "passed", toolCalls: [{ toolId: "read_file", args: { path: "fixture-record.txt" } }] },
+      { status: "failed", toolCalls: [{ toolId: "read_file", args: { path: "wrong-record.txt" } }] },
+    ]);
+    expect(offeredToolNames).toEqual(Array.from({ length: 4 }, () => ["read_file"]));
+    expect(fixtureResponses).toHaveLength(4);
+    expect(fixtureResponses.map((response, index) => response.includes(index < 2 ? "fixture-answer-first" : "fixture-answer-second"))).toEqual([true, true, true, true]);
+    const { data: toolEvidence } = await request(`evaluations/${toolBatch.id}/evidence`);
+    expect(toolEvidence).toMatchObject({ gate: "blocked", report: { results: toolReport.results } });
+    const { data: toolSet } = await request("evaluations/regression-sets", "POST", {
+      name: "工具参数回归集", source: { evaluationId: toolBatch.id, runId: toolReport.results[1]!.runId },
+    }, 201);
+    expect(toolSet.entries[0].item).toEqual(toolDataset.cases[0]);
+    const { data: frozenTools } = await request(`evaluations/regression-sets/${toolSet.id}/versions`, "POST", { revision: toolSet.revision }, 201);
+    const { data: toolAcceptance } = await request("evaluations", "POST", { name: "验收工具回归集", regressionVersionId: frozenTools.id,
+      target: { kind: "agent", mode: "single", id: usingTools.id, candidate: correctToolVersion.id },
+    }, 202);
+    const replay = await finish(toolAcceptance.id, 1);
+    expect(evaluationGate(replay)).toBe("passed");
+    expect(replay.results[0]?.toolCalls).toEqual([{ toolId: "read_file", args: { path: "fixture-record.txt" } }]);
 
     const executablePath = process.env.ORBIT_EVALUATION_BROWSER_EXECUTABLE;
     if (executablePath) {
@@ -477,6 +529,14 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           await history.getByRole("button", { name: "固定回归集门禁", exact: true }).click();
           await report.getByText("门禁未通过", { exact: true }).waitFor();
           await report.getByRole("region", { name: "质量门禁" }).getByText(/候选通过率为 0%，低于 80%/).waitFor();
+          await back.click();
+          await history.getByRole("button", { name: "工具参数对照", exact: true }).click();
+          await comparison.getByRole("tab", { name: "断言", exact: true }).click();
+          await comparison.getByText("实际匹配 0 次", { exact: true }).waitFor();
+          await comparison.getByRole("tab", { name: "运行差异", exact: true }).click();
+          const toolDiff = comparison.getByRole("region", { name: "工具调用差异" });
+          await toolDiff.getByText('"path": "fixture-record.txt"', { exact: true }).waitFor();
+          await toolDiff.getByText('"path": "wrong-record.txt"', { exact: true }).waitFor();
 
         } finally { await browser.close(); }
       } finally {
@@ -501,4 +561,4 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
     await new Promise<void>(resolve => modelServer.close(() => resolve()));
     await rm(root, { recursive: true, force: true });
   }
-}, 65_000);
+}, 90_000);

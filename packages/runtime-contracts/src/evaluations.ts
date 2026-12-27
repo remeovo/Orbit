@@ -1,21 +1,26 @@
+import { EVALUATION_TOOL_TRACE_LIMIT, isEvaluationToolId, parseEvaluationToolFixtures,
+  type EvaluationToolAssertion, type EvaluationToolCall, type EvaluationToolFixture } from "./evaluation-tools.js";
 import { parseEvaluationGatePolicy, type EvaluationGateDecision, type EvaluationGatePolicy, type EvaluationGateStatus } from "./evaluation-gate.js";
 import type { RegressionSetVersionRef } from "./evaluation-regression-sets.js";
 import { assertWorkflowInputBudget, assertWorkflowJsonBudget, stableSerialize, type AgentOutputMode, type AgentVersion, type WorkflowRunStatus, type WorkflowVersion } from "@orbit/workflow-core";
 
 export * from "./evaluation-gate.js";
+export * from "./evaluation-tools.js";
 
 export const EVALUATION_SCORER = "json-assertions/v1";
+export const EVALUATION_TOOL_SCORER = "json-and-tool-assertions/v2";
+export type EvaluationScorer = typeof EVALUATION_SCORER | typeof EVALUATION_TOOL_SCORER;
 export const EVALUATION_CASE_LIMIT = 30;
 export const EVALUATION_SAMPLE_LIMIT = 5;
 export const EVALUATION_RUN_LIMIT = 90;
 
-type EvaluationAssertion = { path: string[] } & (
+export type EvaluationAssertion = EvaluationToolAssertion | ({ path: string[] } & (
   | { kind: "equals"; expected: unknown }
   | { kind: "quote"; input: string }
-);
+));
 
 /** 固定业务输入及判定规则。路径为空时比较整个输出。 */
-export type EvaluationCase = { name: string; inputs: Record<string, unknown>; assertions: EvaluationAssertion[] };
+export type EvaluationCase = { name: string; inputs: Record<string, unknown>; assertions: EvaluationAssertion[]; toolFixtures?: EvaluationToolFixture[] };
 export type EvaluationDataset = { name: string; cases: EvaluationCase[] };
 
 /** Agent 单版验收或发布版本对比。Skill 通过宿主 Agent 的固定绑定选择版本。 */
@@ -35,10 +40,10 @@ export type EvaluationArm = {
   skillVersion?: string; modelId?: string; outputMode?: AgentOutputMode;
 };
 export type EvaluationStatus = "queued" | "running" | "passed" | "failed" | "execution_error" | "scoring_error" | "cancelled";
-export type EvaluationCheck = { path: string[]; passed: boolean; actual?: unknown; reason?: "missing" | "different" | "not_in_source" };
+export type EvaluationCheck = { path: string[]; passed: boolean; actual?: unknown; reason?: "missing" | "different" | "not_in_source" | "tool_count" };
 export type EvaluationResult = {
   caseIndex: number; sampleIndex?: number; arm: EvaluationArm["key"]; runId: string; status: EvaluationStatus;
-  runStatus?: WorkflowRunStatus; durationMs?: number; checks?: EvaluationCheck[]; error?: string;
+  runStatus?: WorkflowRunStatus; durationMs?: number; checks?: EvaluationCheck[]; toolCalls?: EvaluationToolCall[]; error?: string;
 };
 export type EvaluationSummary = {
   id: string; name: string; target: EvaluationTarget; datasetName: string; createdAt: number;
@@ -50,7 +55,7 @@ export type EvaluationReport = EvaluationSummary & {
   sourceEvaluationId?: string;
   regressionVersion?: RegressionSetVersionRef;
   gatePolicy?: EvaluationGatePolicy;
-  dataset: EvaluationDataset; datasetHash: string; scorer: typeof EVALUATION_SCORER;
+  dataset: EvaluationDataset; datasetHash: string; scorer: EvaluationScorer;
   arms: EvaluationArm[]; results: EvaluationResult[];
 };
 
@@ -83,9 +88,9 @@ function text(value: unknown, label: string, max = 128) {
 }
 
 /** 返回 Agent 发布版本不满足隔离评测要求的原因。 */
-export function agentEvaluationVersionIssue(version: Pick<AgentVersion, "modelId" | "toolPolicy" | "skillPolicy">) {
+export function agentEvaluationVersionIssue(version: Pick<AgentVersion, "modelId" | "toolPolicy" | "skillPolicy">, fixtureTools = false) {
   if (!version.modelId?.trim()) return "需要显式指定模型";
-  if (version.toolPolicy.allowedToolIds.length) return "评测暂不支持已授权工具的版本";
+  if (!fixtureTools && version.toolPolicy.allowedToolIds.length) return "此版本需要为每条评测用例提供工具夹具";
   if (version.skillPolicy.bindings.some(binding => !binding.version.trim() || binding.version === "latest")) return "所有 Skill 绑定都需要固定版本";
   return undefined;
 }
@@ -111,6 +116,7 @@ export function parseEvaluationInput(value: unknown): EvaluationInput {
     parsedTarget = kind === "skill" ? { kind, id, baseline, candidate, skillId: text(target.skillId, "Skill ID") } : { kind, id, baseline, candidate };
   }
   const dataset = parseEvaluationDataset(body.dataset);
+  if (kind === "workflow" && dataset.cases.some(item => item.toolFixtures !== undefined)) throw new TypeError("工具夹具与调用断言仅支持 Agent 和 Skill 评测。");
   const samples = body.samplesPerCase === undefined ? 1 : body.samplesPerCase;
   if (typeof samples !== "number" || !Number.isInteger(samples) || samples < 1 || samples > EVALUATION_SAMPLE_LIMIT) {
     throw new TypeError(`采样次数须为 1 至 ${EVALUATION_SAMPLE_LIMIT} 的整数。`);
@@ -136,8 +142,17 @@ export function parseEvaluationDataset(value: unknown): EvaluationDataset {
     const inputs = record(item.inputs);
     assertWorkflowInputBudget(inputs);
     if (!Array.isArray(item.assertions) || !item.assertions.length || item.assertions.length > 12) throw new TypeError(`${name} 需要 1 至 12 条断言。`);
+    const toolFixtures = item.toolFixtures === undefined ? undefined : parseEvaluationToolFixtures(item.toolFixtures);
     const assertions = item.assertions.map((entry): EvaluationAssertion => {
       const assertion = record(entry);
+      if (assertion.kind === "tool_call") {
+        const { toolId, count, args } = assertion;
+        if (!isEvaluationToolId(toolId) || !toolFixtures?.some(fixture => fixture.toolId === toolId)) throw new TypeError(`${name} 的工具调用断言需要同名工具夹具。`);
+        if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > EVALUATION_TOOL_TRACE_LIMIT || Object.hasOwn(assertion, "path")) {
+          throw new TypeError(`${name} 的工具调用次数须为 0 至 ${EVALUATION_TOOL_TRACE_LIMIT} 的整数，且无需输出路径。`);
+        }
+        return { kind: "tool_call", toolId, count, ...(args === undefined ? {} : { args: record(args) }) };
+      }
       if (!Array.isArray(assertion.path) || assertion.path.length > 10 || assertion.path.some(key => typeof key !== "string" || !key || key.length > 128)) {
         throw new TypeError(`${name} 的断言路径无效。`);
       }
@@ -152,14 +167,21 @@ export function parseEvaluationDataset(value: unknown): EvaluationDataset {
       }
       throw new TypeError(`${name} 包含无效断言。`);
     });
-    return { name, inputs, assertions };
+    return { name, inputs, assertions, ...(toolFixtures === undefined ? {} : { toolFixtures }) };
   });
   return { name: text(dataset.name, "数据集名称", 80), cases };
 }
 
 /** 只读自有字段，确定性判分，并限制报告里的实际值大小。 */
-export function scoreEvaluationCase(item: EvaluationCase, output: unknown): EvaluationCheck[] {
+export function scoreEvaluationCase(item: EvaluationCase, output: unknown, toolCalls?: readonly EvaluationToolCall[]): EvaluationCheck[] {
   return item.assertions.map(assertion => {
+    if (assertion.kind === "tool_call") {
+      if (toolCalls === undefined) throw new TypeError("缺少完整的工具调用记录。");
+      const expectedArgs = assertion.args === undefined ? undefined : stableSerialize(assertion.args);
+      const actual = toolCalls.filter(call => call.toolId === assertion.toolId && (expectedArgs === undefined || stableSerialize(call.args) === expectedArgs)).length;
+      return { path: [assertion.toolId], passed: actual === assertion.count, actual,
+        ...(actual === assertion.count ? {} : { reason: "tool_count" as const }) };
+    }
     const { path } = assertion;
     let value: unknown = output;
     for (const key of path) {

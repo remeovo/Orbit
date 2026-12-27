@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { agentEvaluationVersionIssue, type EvaluationArm, type EvaluationTarget } from "@orbit/runtime-contracts";
+import { agentEvaluationVersionIssue, missingEvaluationToolFixture, type EvaluationArm, type EvaluationCase, type EvaluationTarget } from "@orbit/runtime-contracts";
 import { collectVariableRefs, createContentHash, stableSerialize, type AgentVersion, type WorkflowVersion } from "@orbit/workflow-core";
 import { createAgentTestWorkflow } from "../agents/agent-test-workflow.js";
 import { AgentVersionNotFoundError, AgentVersionService } from "../agents/agent-version.service.js";
@@ -28,15 +28,15 @@ export class EvaluationTargets {
     @Inject(WorkflowRunsService) private readonly runs: Pick<WorkflowRunsService, "start" | "startAgentTest">,
   ) {}
 
-  async resolve(target: EvaluationTarget): Promise<EvaluationArm[]> {
+  async resolve(target: EvaluationTarget, cases: EvaluationCase[]): Promise<EvaluationArm[]> {
     if (target.kind === "workflow") {
       const baseline = this.workflow(target.id, target.baseline);
       const candidate = this.workflow(target.id, target.candidate);
       return [this.arm("baseline", baseline), this.arm("candidate", candidate)];
     }
-    const candidate = this.agent(target.id, target.candidate);
+    const candidate = this.agent(target.id, target.candidate, cases);
     if (target.mode === "single") return [this.arm("candidate", candidate)];
-    const baseline = this.agent(target.id, target.baseline);
+    const baseline = this.agent(target.id, target.baseline, cases);
     if (target.kind !== "skill") return [this.arm("baseline", baseline), this.arm("candidate", candidate)];
 
     const before = baseline.skillPolicy.bindings.find(binding => binding.skillId === target.skillId);
@@ -52,17 +52,19 @@ export class EvaluationTargets {
     return [this.arm("control", control), this.arm("baseline", baseline, before.version), this.arm("candidate", candidate, after.version)];
   }
 
-  async start(target: EvaluationTarget, arm: EvaluationArm, inputs: Record<string, unknown>, runId: string) {
+  async start(target: EvaluationTarget, arm: EvaluationArm, item: EvaluationCase, runId: string) {
+    const { inputs, toolFixtures } = item;
     if (target.kind === "workflow") {
       const version = this.workflow(target.id, arm.versionId);
       if (version.contentHash !== arm.contentHash) invalid("Workflow 执行版本已经变更。");
       return this.runs.start({ workflowId: target.id, versionId: arm.versionId, mode: "production", inputs }, runId);
     }
     const version = arm.key === "control" && target.kind === "skill"
-      ? await this.control(this.agent(target.id, target.baseline), target.skillId)
-      : this.agent(target.id, arm.versionId);
+      ? await this.control(this.agent(target.id, target.baseline, [item]), target.skillId)
+      : this.agent(target.id, arm.versionId, [item]);
     if (version.contentHash !== arm.contentHash) invalid("Agent 执行版本已经变更。");
-    return this.runs.startAgentTest(createAgentTestWorkflow(version, inputs), version, { testInputs: inputs }, runId);
+    const fixtures = toolFixtures?.filter(fixture => version.toolPolicy.allowedToolIds.includes(fixture.toolId));
+    return this.runs.startAgentTest(createAgentTestWorkflow(version, inputs), version, { testInputs: inputs }, runId, fixtures);
   }
 
   /** 读取固定版本证据。历史记录可用性不受当前执行准入规则影响。 */
@@ -96,13 +98,17 @@ export class EvaluationTargets {
     return { ...version, id: `evaluation-${contentHash}`, contentHash, skillPolicy };
   }
 
-  private agent(id: string, versionId: string) {
+  private agent(id: string, versionId: string, cases?: EvaluationCase[]) {
     let version: AgentVersion;
     try { version = this.agents.get(versionId); }
     catch (error) { if (error instanceof AgentVersionNotFoundError) invalid("Agent 发布版本不存在。"); throw error; }
     if (version.agentProfileId !== id) invalid("Agent 版本与评测对象不匹配。");
-    const issue = agentEvaluationVersionIssue(version);
+    const issue = agentEvaluationVersionIssue(version, Boolean(cases));
     if (issue) invalid(`${issue}。`);
+    for (const item of cases ?? []) {
+      const missing = missingEvaluationToolFixture(version.toolPolicy.allowedToolIds, item.toolFixtures);
+      if (missing) invalid(`用例「${item.name}」缺少 v${version.version} 授权工具 ${missing} 的夹具。`);
+    }
     return version;
   }
 

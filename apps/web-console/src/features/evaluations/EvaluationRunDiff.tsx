@@ -39,6 +39,10 @@ export function EvaluationRunDiff({ arms, results, before, after }: PairProps & 
       </Card>)}
     </div>
     {delta !== undefined && <p className="text-xs text-muted-foreground tabular-nums">单次运行耗时差 {delta > 0 ? "+" : ""}{delta} ms（候选 − 基线）</p>}
+    {baseline?.toolCalls !== undefined && candidate?.toolCalls !== undefined && <EvaluationTextDiff label="工具调用差异" beforeTitle={beforeTitle} afterTitle={afterTitle}
+      before={formatEvaluationJson(baseline.toolCalls)} after={formatEvaluationJson(candidate.toolCalls)} />}
+    {pair.map(({ title, result }) => result?.toolCalls !== undefined && (baseline?.toolCalls === undefined || candidate?.toolCalls === undefined) &&
+      <WorkspaceDisclosure key={title} label={`${title} 工具调用记录`}><pre className="evaluation-diff-source">{formatEvaluationJson(result.toolCalls)}</pre></WorkspaceDisclosure>)}
     {pair.map(({ title, output }) => output.error && <ErrorNotice key={title} message={`${title} · ${output.error}`} onRetry={output.onRetry} />)}
     {before.loading || after.loading ? <p role="status" className="text-sm text-muted-foreground">正在读取两次运行的输出…</p>
       : before.json && after.json ? <EvaluationTextDiff label="输出 JSON 差异" beforeTitle={beforeTitle} afterTitle={afterTitle}

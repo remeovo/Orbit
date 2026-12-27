@@ -1,13 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { EVALUATION_SCORER, parseEvaluationInput, scoreEvaluationCase, type EvaluationCase, type EvaluationReport, type EvaluationTarget } from "@orbit/runtime-contracts";
+import { EVALUATION_SCORER, EVALUATION_TOOL_SCORER, parseEvaluationInput, scoreEvaluationCase, type EvaluationCase, type EvaluationReport, type EvaluationTarget } from "@orbit/runtime-contracts";
 import { createContentHash, isTerminalWorkflowRunStatus, type WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
 import { WorkflowRunsService } from "../workflow-runs/workflow-runs.service.js";
 import { EvaluationRegressionSets } from "./evaluation-regression-sets.service.js";
 import { EvaluationRepository, type EvaluationTaskRow } from "./evaluation-repository.js";
-import { evaluationOutput } from "./evaluation-output.js";
+import { evaluationOutput, evaluationToolCalls } from "./evaluation-output.js";
 import { EvaluationTargets } from "./evaluation-targets.js";
 
 const runTimeoutMs = 120_000;
@@ -63,7 +63,7 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
     let input;
     try { input = parseEvaluationInput(body); }
     catch (error) { throw new WorkflowRunControlError(400, "EVALUATION_INPUT_INVALID", error instanceof Error ? error.message : "评测配置无效。"); }
-    const arms = await this.targets.resolve(input.target);
+    const arms = await this.targets.resolve(input.target, input.dataset.cases);
     const hash = await createContentHash(input.dataset);
     if (source && (source.datasetHash !== hash || source.arms.some(original => original.key !== "candidate"
       && !arms.some(arm => arm.key === original.key && arm.versionId === original.versionId && arm.contentHash === original.contentHash)))) {
@@ -110,7 +110,7 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
       if (!this.repository.claim(id, Date.now())) return;
       const { target, arms, item, scorer } = this.repository.specification(task.experiment_id, task.case_index);
       let run: WorkflowRunSnapshot;
-      try { run = await this.targets.start(target, arms.find(arm => arm.key === task.arm)!, item.inputs, id); }
+      try { run = await this.targets.start(target, arms.find(arm => arm.key === task.arm)!, item, id); }
       catch (error) {
         if (error instanceof WorkflowRunControlError && error.code === "WORKFLOW_START_UNCONFIRMED") return;
         this.repository.finish(id, "execution_error", { error: error instanceof WorkflowRunControlError ? error.code : "EVALUATION_START_FAILED" });
@@ -163,10 +163,15 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     try {
-      if (scorer !== EVALUATION_SCORER) throw new Error("Unknown scorer version");
+      if (scorer !== EVALUATION_SCORER && scorer !== EVALUATION_TOOL_SCORER) throw new Error("Unknown scorer version");
+      const toolCalls = item.toolFixtures === undefined ? undefined : evaluationToolCalls(run);
+      if (item.toolFixtures !== undefined && toolCalls === undefined) {
+        this.repository.finish(run.id, "scoring_error", { error: "EVALUATION_TOOL_TRACE_UNAVAILABLE", ...execution });
+        return;
+      }
       const output = evaluationOutput(kind, run);
-      const checks = scoreEvaluationCase(item, output);
-      this.repository.finish(run.id, checks.every(check => check.passed) ? "passed" : "failed", { checks, ...execution });
+      const checks = scoreEvaluationCase(item, output, toolCalls);
+      this.repository.finish(run.id, checks.every(check => check.passed) ? "passed" : "failed", { checks, toolCalls, ...execution });
     } catch {
       this.repository.finish(run.id, "scoring_error", { error: "EVALUATION_SCORING_FAILED", ...execution });
     }

@@ -11,6 +11,7 @@ import { WorkspaceSelect } from "../../components/controls/WorkspaceSelect";
 import { WorkflowRunCenterDetail } from "../workflow/runs/components/WorkflowRunCenterDetail";
 
 import { fetchModelConnections } from "../../api/model-connections";
+import { EvaluationAssertionEvidence } from "./EvaluationAssertionEvidence";
 import { EvaluationCaptureCase } from "./EvaluationCaptureCase";
 import { EvaluationComparison } from "./EvaluationComparison";
 import { EvaluationGateDetails } from "./EvaluationGateDetails";
@@ -187,15 +188,18 @@ export function EvaluationReportView({ report, onRetest, onOpenReport, onOpenSet
           </CardHeader>
           {(result.error || result.checks?.length) && <CardContent className="grid gap-2">
             {result.error === "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID" && <p>模型返回的内容不符合发布版本的输出格式。打开「查看运行」可定位缺失或类型不匹配的字段。</p>}
+            {result.error === "EVALUATION_TOOL_TRACE_UNAVAILABLE" && <p>工具调用记录缺失或超出上限，本次未评分。</p>}
             {result.error && <code className="break-all">{result.error}</code>}
             {Boolean(result.checks?.length) && <p className="text-sm text-muted-foreground">{result.checks?.filter(check => check.passed).length} / {result.checks?.length} 条断言通过</p>}
-            {result.checks?.flatMap((check, index) => check.passed ? [] : [<div key={index}>
+            {result.checks?.flatMap((check, index) => check.passed && selected.item.assertions[index]?.kind !== "tool_call" ? [] : [<div key={index}>
               <code>{check.path.join(".") || "完整输出"}</code>
-              {selected.item.assertions[index]?.kind === "equals" && <p>预期 {JSON.stringify(selected.item.assertions[index].expected)}</p>}
+              <EvaluationAssertionEvidence assertion={selected.item.assertions[index]} check={check} />
               {check.reason === "not_in_source" && <p>引文未在原文中出现</p>}
-              <p>{check.actual === undefined ? "缺少字段" : `实际 ${JSON.stringify(check.actual)}`}</p>
             </div>])}
           </CardContent>}
+          {result.toolCalls !== undefined && <CardContent><WorkspaceDisclosure label="工具调用记录">
+            <pre className="evaluation-diff-source">{JSON.stringify(result.toolCalls, null, 2)}</pre>
+          </WorkspaceDisclosure></CardContent>}
           {(result.runStatus || result.status === "passed" || result.status === "failed" || result.status === "scoring_error") && <CardFooter>
             <Button size="sm" variant="outline" onClick={() => open(result, selected.item.name)}>查看运行 <ArrowUpRight size={13} aria-hidden="true" /></Button>
           </CardFooter>}

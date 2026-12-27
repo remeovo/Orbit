@@ -22,7 +22,8 @@ function object(value: unknown) {
 }
 
 function signature(entry: RegressionSetEntry["item"]) {
-  return stableSerialize({ inputs: entry.inputs, assertions: entry.assertions.map(stableSerialize).sort() });
+  return stableSerialize({ inputs: entry.inputs, assertions: entry.assertions.map(stableSerialize).sort(),
+    toolFixtures: entry.toolFixtures?.map(stableSerialize).sort() });
 }
 
 /** Manages reviewable drafts and fixed snapshots of locally evaluated cases. */

@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
 import {
   DEFAULT_AGENT_CONFIGURATION,
+  assertWorkflowJsonBudget,
   stableSerialize,
   validateWorkflowJsonSchema,
   type AgentVersion,
   type AgentNodeConfig,
 } from "@orbit/workflow-core";
+import { EVALUATION_TOOL_TRACE_BYTES, EVALUATION_TOOL_TRACE_LIMIT, EVALUATION_TOOL_TRACE_OUTPUT,
+  type EvaluationToolCall, type EvaluationToolFixture,
+} from "@orbit/runtime-contracts";
 import type {
   AgentRunResult,
   AgentRunSnapshot,
@@ -122,7 +126,9 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
       id: version.id, agentProfileId: version.agentProfileId, version: version.version,
       contentHash: version.contentHash, modelId: version.modelId,
     });
+    const fixtures = context.requestContext?.__evaluationToolFixtures as EvaluationToolFixture[] | undefined;
     const command: StreamAgentCommand = {
+      ...(fixtures === undefined ? {} : { evaluationToolFixtures: fixtures, memory: false }),
       runId: childRunId,
       agentId: version.agentProfileId,
       agentVersion: version.id,
@@ -152,6 +158,9 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
         allowedSkillIds: version.skillPolicy.bindings.map((binding) => binding.skillId),
       },
     };
+    const toolCalls = new Map<string, EvaluationToolCall>();
+    let toolTraceBytes = 0;
+    let incompleteTrace = false;
     let final: AgentRunResult | undefined;
     let streamFailure: unknown;
     let cancellation: Promise<AgentRunSnapshot> | undefined;
@@ -187,7 +196,18 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
     try {
       for await (const event of this.options.runtime.stream(command)) {
         if (event.type === "text.delta") context.emitDelta(event.delta, childIdentity);
-        if (event.type === "tool.call") context.emitLog("info", `Agent Tool ${event.toolId} started (${event.callId})`, childIdentity);
+        if (event.type === "tool.call") {
+          context.emitLog("info", `Agent Tool ${event.toolId} started (${event.callId})`, childIdentity);
+          if (fixtures !== undefined && !incompleteTrace && !toolCalls.has(event.callId)) {
+            const call = { toolId: event.toolId, args: event.input };
+            try {
+              toolTraceBytes += assertWorkflowJsonBudget(call, EVALUATION_TOOL_TRACE_BYTES);
+              if (event.input === undefined || toolTraceBytes > EVALUATION_TOOL_TRACE_BYTES || toolCalls.size >= EVALUATION_TOOL_TRACE_LIMIT) {
+                incompleteTrace = true;
+              } else toolCalls.set(event.callId, call);
+            } catch { incompleteTrace = true; }
+          }
+        }
         if (event.type === "tool.result") {
           context.emitLog(
             event.result.status === "failed" ? "error" : "info",
@@ -247,7 +267,9 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
       );
     }
     return {
-      outputs: { result: output },
+      outputs: { result: output, ...(fixtures === undefined ? {} : {
+        [EVALUATION_TOOL_TRACE_OUTPUT]: incompleteTrace || final.toolExecutions.some(call => !toolCalls.has(call.callId)) ? null : [...toolCalls.values()],
+      }) },
       eventIdentity: childIdentity,
     };
   }

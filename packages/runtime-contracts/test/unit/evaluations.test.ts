@@ -112,3 +112,19 @@ it("combines overall quality and per-case drop using percentage points", () => {
     ],
   });
 });
+
+it("scores exact tool arguments and zero-call requirements independently of the final answer", () => {
+  const [item] = parseEvaluationInput({ ...input, dataset: { ...input.dataset, cases: [{ ...input.dataset.cases[0],
+    toolFixtures: [{ toolId: "lookup_record", description: "Look up a record", output: { owner: null } }],
+    assertions: [{ kind: "tool_call", toolId: "lookup_record", count: 1, args: { id: "A", limit: 1 } },
+      { kind: "tool_call", toolId: "lookup_record", count: 0, args: { id: "B" } }],
+  }] } }).dataset.cases;
+  expect(scoreEvaluationCase(item!, {}, [{ toolId: "lookup_record", args: { limit: 1, id: "A" } }]))
+    .toMatchObject([{ passed: true, actual: 1 }, { passed: true, actual: 0 }]);
+  expect(scoreEvaluationCase(item!, {}, [{ toolId: "lookup_record", args: { id: "B" } }]))
+    .toMatchObject([{ passed: false, actual: 0 }, { passed: false, actual: 1 }]);
+  expect(() => scoreEvaluationCase(item!, {})).toThrow();
+  expect(() => parseEvaluationInput({ ...input, target: { ...input.target, kind: "workflow" }, dataset: { ...input.dataset, cases: [item] } }))
+    .toThrow(/Agent/);
+  expect(() => parseEvaluationInput({ ...input, dataset: { ...input.dataset, cases: [{ ...item, toolFixtures: [] }] } })).toThrow(/夹具/);
+});

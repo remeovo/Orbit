@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { EVALUATION_RUN_LIMIT, EVALUATION_SAMPLE_LIMIT, agentEvaluationVersionIssue, defaultEvaluationGatePolicy, parseEvaluationDataset, parseEvaluationGatePolicy, parseEvaluationInput, type EvaluationInput, type EvaluationReport, type EvaluationTarget, type RegressionSetVersion } from "@orbit/runtime-contracts";
+import { EVALUATION_RUN_LIMIT, EVALUATION_SAMPLE_LIMIT, agentEvaluationVersionIssue, defaultEvaluationGatePolicy, missingEvaluationToolFixture, parseEvaluationDataset, parseEvaluationGatePolicy, parseEvaluationInput, type EvaluationInput, type EvaluationReport, type EvaluationTarget, type RegressionSetVersion } from "@orbit/runtime-contracts";
 import { WorkflowResourceLimitError, type AgentVersion } from "@orbit/workflow-core";
 import { fetchAgentVersions } from "../../api/agents";
 import { fetchWorkflowDrafts, fetchWorkflowVersions } from "../../api/workflows";
@@ -18,7 +18,7 @@ import { RegressionVersionPicker } from "./RegressionVersionPicker";
 export type EvaluationSeed = { kind: "agent" | "workflow"; id: string } | { kind: "skill"; skillId: string };
 
 type Option = { id: string; name: string };
-type VersionOption = Option & Pick<AgentVersion, "modelId" | "outputMode"> & { issue?: string };
+type VersionOption = Option & Pick<AgentVersion, "modelId" | "outputMode"> & { issue?: string; tools?: string[] };
 const sample = JSON.stringify({ name: "行动项标注", cases: [{ name: "未指定负责人", inputs: { notes: "请整理台账，负责人尚未指定。" }, assertions: [
   { kind: "equals", path: ["owner"], expected: null },
   { kind: "quote", path: ["evidence"], input: "notes" },
@@ -77,7 +77,7 @@ export function EvaluationForm({ onCreate, onClose, seed, source, initialVersion
     const load: Promise<VersionOption[]> = kind === "workflow"
       ? fetchWorkflowVersions(id).then(items => items.map(item => ({ id: item.id, name: `v${item.version}` })))
       : fetchAgentVersions(id).then(items => items.map(item => ({
-        id: item.id, name: `v${item.version}`, modelId: item.modelId, outputMode: item.outputMode ?? "prompt", issue: agentEvaluationVersionIssue(item),
+        id: item.id, name: `v${item.version}`, modelId: item.modelId, outputMode: item.outputMode ?? "prompt", issue: agentEvaluationVersionIssue(item, true), tools: item.toolPolicy.allowedToolIds,
       })));
     void load.then(items => {
       if (!current) return;
@@ -108,6 +108,11 @@ export function EvaluationForm({ onCreate, onClose, seed, source, initialVersion
           ...(comparisonMinimum.trim() ? { minCandidatePassPercent: Number(comparisonMinimum) } : {}) };
       const gatePolicy = source ? source.gatePolicy : parseEvaluationGatePolicy(rules, { mode: single ? "single" : undefined });
       input = parseEvaluationInput({ name, target, samplesPerCase: samples, dataset: datasetPreview.dataset, gatePolicy });
+      const toolIds = [...new Set([...(chosenVersion?.tools ?? []), ...(!single ? baselineVersion?.tools ?? [] : [])])];
+      for (const item of input.dataset.cases) {
+        const missing = missingEvaluationToolFixture(toolIds, item.toolFixtures);
+        if (missing) throw new TypeError(`用例「${item.name}」缺少授权工具 ${missing} 的夹具。`);
+      }
     } catch (error) {
       setError(error instanceof TypeError || error instanceof WorkflowResourceLimitError ? error.message : getErrorMessage(error));
       return;
@@ -158,6 +163,8 @@ export function EvaluationForm({ onCreate, onClose, seed, source, initialVersion
           {versions?.length === 0 && <p className="evaluation-hint">请先发布版本。</p>}
           {Boolean(versions?.length) && eligibleVersions?.length === 0 && <p className="evaluation-hint">没有可评测的版本。展开版本列表查看原因。</p>}
           {kind === "agent" && !single && eligibleVersions?.length === 1 && <p className="evaluation-hint">版本对比需要两个可评测版本。当前版本可用于单版验收。</p>}
+          {(Boolean(chosenVersion?.tools?.length) || (!single && Boolean(baselineVersion?.tools?.length))) &&
+            <p className="evaluation-hint">此版本授权了工具。请在每条用例的 toolFixtures 中提供对应的固定返回值。</p>}
           {single && chosenVersion?.modelId && <Card size="compact" variant="muted"><CardContent className="grid gap-1 text-xs text-muted-foreground">
             <p className="break-all">模型 <strong className="font-medium text-foreground">{chosenVersion.modelId}</strong></p>
             <p>输出模式 <strong className="font-medium text-foreground">{chosenVersion.outputMode === "native" ? "Mastra 结构化" : "提示词与结果校验"}</strong></p>

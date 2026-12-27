@@ -3,6 +3,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { associateWorkflowRun, currentServiceTenant, logWorkflowRunResult, matchesServiceTenant, recordWorkflowCompletion, serviceTenantOwner } from "@orbit/service-auth";
 import {
   RuntimePortError,
+  EVALUATION_AGENT_NODE,
+  missingEvaluationToolFixture,
+  parseEvaluationToolFixtures,
   type CancelWorkflowRunCommand,
   type ResumeWorkflowRunCommand,
   type StartWorkflowRunCommand,
@@ -239,6 +242,18 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
       } };
     }
     this.assertMode(command);
+    const fixtures = command.evaluationToolFixtures === undefined ? undefined : parseEvaluationToolFixtures(command.evaluationToolFixtures);
+    if (fixtures !== undefined) {
+      const [version] = command.agentDependencies ?? [];
+      const agents = command.workflow.nodes.filter(node => node.type === "agent");
+      if (tenant || command.mode !== "draft" || isWorkflowVersion(command.workflow) || command.workflowDependencies?.length
+          || !version || command.agentDependencies?.length !== 1 || command.workflow.id !== `agent-test-${version.agentProfileId}`
+          || agents.length !== 1 || agents[0].id !== EVALUATION_AGENT_NODE
+          || command.workflow.nodes.some(node => node.kind !== "builtin" || !["start", "agent", "end"].includes(node.type))
+          || missingEvaluationToolFixture(version.toolPolicy.allowedToolIds, fixtures)) {
+        throw new RuntimePortError("RUNTIME_INPUT_INVALID", "工具夹具仅可用于授权已完整覆盖的本地 Agent 评测。");
+      }
+    }
     this.assertStageECapabilities(command);
     const ir = this.compileCommand(command);
     if (tenant) assertTenantWorkflowIsolated(ir, this.tenantModelsEnabled);
@@ -277,6 +292,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     }
     const completion = this.executeStart(record, native, {
       ...safeWorkflowRequestContext(command.requestContext),
+      ...(fixtures === undefined ? {} : { __evaluationToolFixtures: fixtures }),
       ...(record.agentDependencies?.length ? { __workflowAgentVersions: record.agentDependencies } : {}),
     });
     associateWorkflowRun(productRunId);

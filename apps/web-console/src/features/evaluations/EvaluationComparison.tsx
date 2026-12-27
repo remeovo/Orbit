@@ -11,6 +11,7 @@ import { WorkspaceDisclosure } from "../../components/controls/WorkspaceDisclosu
 import { ErrorNotice } from "../../components/feedback/ErrorNotice";
 import { armNames, evaluationModelLabel, resultLabel, resultTones } from "./evaluation-labels";
 import { useEvaluationOutput } from "./useEvaluationOutput";
+import { EvaluationAssertionEvidence } from "./EvaluationAssertionEvidence";
 import { EvaluationRunDiff } from "./EvaluationRunDiff";
 
 const views = { answer: "回答对比", diff: "运行差异", json: "原始 JSON", assertions: "断言" };
@@ -63,9 +64,7 @@ export function EvaluationComparison({ item, arms, results, catalog, onOpenRun }
                     {result.checks.map((check, index) => <div key={index} className="evaluation-comparison-field" data-changed={!check.passed || undefined}>
                       <div className="flex flex-wrap items-center justify-between gap-2"><code>{check.path.join(".") || "完整输出"}</code>
                         <AnimatedBadge size="sm" status={check.passed ? "success" : "danger"}>{check.passed ? "通过" : "失败"}</AnimatedBadge></div>
-                      {item.assertions[index]?.kind === "equals" && <p>预期 {JSON.stringify(item.assertions[index].expected)}</p>}
-                      {item.assertions[index]?.kind === "quote" && <p>预期逐字引用 {item.assertions[index].input}</p>}
-                      <p>{check.actual === undefined ? "缺少字段" : `实际 ${JSON.stringify(check.actual)}`}</p>
+                      <EvaluationAssertionEvidence assertion={item.assertions[index]} check={check} />
                     </div>)}
                   </> : <p className="text-sm text-muted-foreground">{result?.error ?? "暂无断言结果。"}</p>;
                 } else if (output.loading) content = <p role="status">正在读取回答…</p>;
