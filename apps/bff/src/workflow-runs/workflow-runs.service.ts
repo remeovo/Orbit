@@ -1,7 +1,8 @@
+import { WorkflowWorkerQueue } from "./workflow-worker-queue.js";
 import { SpaceWorkflowData, type SpaceWorkflowDataSelection } from "../agent-spaces/space-workflow-data.js";
 import { assertOrganizationWorkflowModels } from "../models/workflow-model-references.js";
 import { OrganizationModelConnectionsRepository } from "../models/organization-model-connections.repository.js";
-import type { BrowserWorkflowRun, BrowserWorkflowRunPage, StartWorkflowRunCommand } from "@orbit/runtime-contracts";
+import { isLeasableWorkflow, workflowWorkerCheckpointNodes, type BrowserWorkflowRun, type BrowserWorkflowRunPage, type StartWorkflowRunCommand } from "@orbit/runtime-contracts";
 import { associateWorkflowRun } from "@orbit/service-auth";
 import { parseWorkflowRunPagination, workflowRunActivityCursor } from "./workflow-run-pagination.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -90,7 +91,7 @@ export class WorkflowRunsService {
   private readonly statusRefreshes = new Map<string, Promise<boolean>>();
 
   constructor(
-    @Inject(AgentProxyService) private readonly agent: Pick<AgentProxyService, "startWorkflowRun" | "workflowRun" | "cancelWorkflowRun" | "resumeWorkflowRun" | "workflowEventStream">,
+    @Inject(AgentProxyService) private readonly agent: Pick<AgentProxyService, "startWorkflowRun" | "workflowRun" | "cancelWorkflowRun" | "resumeWorkflowRun" | "recoverWorkflowRun" | "workflowEventStream">,
     @Inject(WORKFLOWS_REPOSITORY) private readonly workflows: Pick<WorkflowsRepository, "getDraft" | "getVersion">,
     @Inject(WORKFLOW_RUNS_REPOSITORY) private readonly runs: WorkflowRunsRepository,
     @Inject(AGENT_VERSION_REPOSITORY) private readonly agentVersions: AgentVersionResolver,
@@ -98,6 +99,7 @@ export class WorkflowRunsService {
     @Inject(OrganizationOperationsService) private readonly operations: OrganizationOperationsService,
     @Inject(OrganizationModelConnectionsRepository) private readonly modelConnections = new OrganizationModelConnectionsRepository(storage),
     @Optional() @Inject(SpaceWorkflowData) private readonly spaceData?: SpaceWorkflowData,
+    @Optional() @Inject(WorkflowWorkerQueue) private readonly workerQueue?: WorkflowWorkerQueue,
   ) {}
 
   /** 按草稿或发布版本启动运行。调用方只能通过服务端参数预留运行 ID。 */
@@ -162,6 +164,17 @@ export class WorkflowRunsService {
         ...(runId ? { run_id: runId } : {}),
       };
       assertWorkflowJsonBudget(command, WORKFLOW_PAYLOAD_LIMITS.commandBytes);
+      if (this.workerQueue?.enabled && !actor && !runId && !spaceData && input.expectedRevision !== undefined && isWorkflowDraft(workflow)) {
+        const workerCommand = { workflow, mode: input.mode, inputs: command.inputs, agentDependencies,
+          targetNodeId: input.targetNodeId, nodeInputs: command.node_inputs, workflowDependencies,
+          approvalPolicyIds: command.approval_policy_ids, requiredRuntimeCapabilities: command.required_runtime_capabilities };
+        if (isLeasableWorkflow(workerCommand) || (this.workerQueue.archiveToolId
+          && workflowWorkerCheckpointNodes(workerCommand, this.workerQueue.archiveToolId).length > 0)) {
+          const queued = this.workerQueue.enqueue(workerCommand);
+          associateWorkflowRun(queued.id);
+          return queued;
+        }
+      }
       if (runId) {
         const reserve = () => {
           this.runs.saveRun({ id: runId, workflowId, mode: input.mode, status: "queued",
@@ -263,6 +276,7 @@ export class WorkflowRunsService {
     const existing = this.statusRefreshes.get(key);
     if (existing) return existing;
     const check = (async () => {
+      if (this.workerQueue?.get(id)) return true;
       const deadline = AbortSignal.timeout(2_000);
       let response = await this.agent.workflowRun(id, AbortSignal.any([deadline, AbortSignal.timeout(800)]));
       // 只重试一次读取。启动、审批和取消等写入继续由调用者确认结果。
@@ -314,6 +328,8 @@ export class WorkflowRunsService {
   async get(runId: string, signal?: AbortSignal): Promise<BrowserWorkflowRun> {
     this.operations.require("workflow.read");
     const projected = this.requireOwnedRun(runId);
+    const leased = this.workerQueue?.get(runId);
+    if (leased) return { ...leased, initiatedBy: null };
     const response = signal ? await this.agent.workflowRun(runId, signal) : await this.agent.workflowRun(runId);
     this.spaceData?.read(runId);
     if (projected?.status === "queued" && response.ok && response.status === 404
@@ -339,10 +355,33 @@ export class WorkflowRunsService {
   async cancel(runId: string): Promise<WorkflowRunSnapshot> {
     return this.operations.perform("workflow.cancel", { type: "run", id: runId }, async () => {
       this.requireOwnedRun(runId);
+      const leased = this.workerQueue?.cancel(runId);
+      if (leased) return leased;
       const run = runFrom(await this.agent.cancelWorkflowRun(runId), { id: runId });
       this.runs.saveRun(run);
       return this.spaceData?.project(run) ?? run;
     });
+  }
+
+  /** 本地工作台按 Runtime 发出的单次令牌请求原运行恢复。 */
+  async recover(runId: string, recoveryId: unknown): Promise<WorkflowRunSnapshot> {
+    if (this.storage.isTenantScoped) {
+      throw new WorkflowRunControlError(403, "SAAS_CAPABILITY_NOT_ISOLATED", "运行故障恢复仅供本地工作台使用。");
+    }
+    if (typeof recoveryId !== "string" || recoveryId.length !== 36) {
+      throw new WorkflowRunControlError(400, "WORKFLOW_RUN_INVALID", "恢复请求 ID 无效。");
+    }
+    this.operations.require("workflow.run");
+    const record = this.runs.getRun(runId);
+    if (!record) throw new WorkflowRunControlError(404, "WORKFLOW_RUN_NOT_FOUND", "原运行已不存在。");
+    if (this.spaceData?.read(runId)) {
+      throw new WorkflowRunControlError(409, "WORKFLOW_RUN_RECOVERY_UNAVAILABLE", "绑定空间文件的运行不支持从检查点继续。");
+    }
+    associateWorkflowRun(runId);
+    const leased = this.workerQueue?.recover(runId, recoveryId);
+    if (leased) return leased;
+    // 执行可能比回执更早完成，查询/SSE 负责收取权威状态，避免旧快照覆盖新状态。
+    return runFrom(await this.agent.recoverWorkflowRun(runId, recoveryId), { id: runId, workflowId: record.workflowId });
   }
 
   /** 验证当前 run waiting identity，并将决定薄代理到同一个 Agent Runtime run。 */
@@ -357,6 +396,7 @@ export class WorkflowRunsService {
     }
     return this.operations.perform("workflow.approve", { type: "run", id: runId }, async (actor) => {
       this.requireOwnedRun(runId);
+      if (this.workerQueue?.get(runId)) throw new WorkflowRunControlError(409, "WORKFLOW_RUN_RESUME_CONFLICT", "Worker 队列运行不接受审批决定。");
       if (actor) {
         const initiator = this.runs.getInitiator(runId);
         if (!initiator) throw new WorkflowRunControlError(403, "WORKFLOW_RUN_INITIATOR_REQUIRED", "运行缺少可信发起人，不能审批。");
@@ -399,6 +439,7 @@ export class WorkflowRunsService {
   async stream(runId: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
     this.operations.require("workflow.read");
     this.requireOwnedRun(runId);
+    if (this.workerQueue?.get(runId)) return this.workerQueue.stream(runId, req, res);
     const scoped = this.spaceData?.read(runId);
     if (scoped) this.spaceData?.assertActive(runId);
     const requestUrl = new URL(req.url ?? "", "http://127.0.0.1");

@@ -1,3 +1,4 @@
+import { closeMcpRegistry } from "../tools/mcp/mcp.js";
 import "reflect-metadata";
 import { EventEmitter } from "node:events";
 import { assertAgentServiceListenAddress, createWorkflowMetricsMiddleware, resolveAgentServiceToken, traceWorkflowRequests, type AgentServiceAuthOptions } from "@orbit/service-auth";
@@ -116,6 +117,7 @@ export async function createNestAgentHttpServer(
     if (options.cleanupMastra) {
       await options.cleanupMastra();
     } else if (sharedRuntime) {
+      await closeMcpRegistry();
       await shutdownMastraRuntime({ root: options.runtimeRoot });
     } else {
       await mastra.shutdown();

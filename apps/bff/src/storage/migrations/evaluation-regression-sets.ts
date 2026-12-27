@@ -14,6 +14,6 @@ export function migrateEvaluationRegressionSets(db: Database.Database) {
       );
       alter table evaluation_experiments add column regression_version_id text references evaluation_regression_versions(id);
     `);
-    db.prepare("insert into schema_migrations values (?,?)").run(34, Date.now());
+    db.prepare("insert or ignore into schema_migrations values (?,?)").run(34, Date.now());
   }).immediate();
 }

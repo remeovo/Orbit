@@ -196,6 +196,34 @@ export class WorkflowController {
     if (!connectionClosed) res.end();
   }
 
+  @Post(":runId/recover")
+  async recover(@Param("runId") runId: string, @Body() input: { recovery_id?: unknown }, @Res() res: ServerResponse): Promise<void> {
+    const recoveryId = input?.recovery_id;
+    if (typeof recoveryId !== "string" || recoveryId.length !== 36) {
+      writeJson(res, 400, { ok: false, error: { code: "WORKFLOW_RUN_INVALID", message: "恢复请求 ID 无效。" } });
+      return;
+    }
+    if (!this.runtime.recover) {
+      writeJson(res, 404, { ok: false, error: { code: "WORKFLOW_RUN_RECOVERY_UNAVAILABLE", message: "此 Runtime 不支持故障恢复。" } });
+      return;
+    }
+    try {
+      const run = await this.runtime.recover({ runId, recoveryId });
+      writeJson(res, 202, { ok: true, run });
+    } catch (error) {
+      if (writeDrainingResponse(res, error)) return;
+      const missing = error instanceof RuntimePortError && error.code === "RUNTIME_NOT_FOUND";
+      const conflict = error instanceof RuntimePortError && error.code === "RUNTIME_TERMINAL_CONFLICT";
+      const checkpointMissing = conflict && error.details.reason === "checkpoint";
+      const retryTooEarly = conflict && error.details.reason === "model-retry-cooldown";
+      writeJson(res, missing ? 404 : conflict ? 409 : 500, { ok: false, error: {
+        code: missing ? "WORKFLOW_RUN_NOT_FOUND" : checkpointMissing ? "WORKFLOW_RUN_CHECKPOINT_UNAVAILABLE"
+          : retryTooEarly ? "WORKFLOW_MODEL_RETRY_TOO_EARLY" : conflict ? "WORKFLOW_RUN_RECOVERY_UNAVAILABLE" : "WORKFLOW_RUN_RECOVERY_FAILED",
+        message: error instanceof Error ? error.message : String(error),
+      } });
+    }
+  }
+
   @Post(":runId/resume")
   async resume(
     @Param("runId") runId: string,

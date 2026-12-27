@@ -35,6 +35,9 @@ export type WorkflowRuntimeError = {
   details?: Record<string, unknown>;
 };
 
+/** 写入工具已派发，Runtime 在确认结果前退出。 */
+export const WORKFLOW_TOOL_RECONCILIATION_REQUIRED = "WORKFLOW_TOOL_RECONCILIATION_REQUIRED";
+
 /** 跨 Agent、BFF 和 Web 共享的节点运行快照。 */
 export type WorkflowNodeRunSnapshot = {
   nodeId: string;
@@ -74,11 +77,28 @@ export type WorkflowAgentVersionIdentity = {
   modelId?: string;
 };
 
-/** 当前 waiting 原因及可选审批元数据。 */
+/** 用户确认恢复当前检查点时使用的单次令牌。 */
+export type WorkflowRunRecovery =
+  | { id: string; kind?: "failed-step" }
+  | { id: string; kind: "tool-reconciliation" }
+  | { id: string; kind: "model-retry"; reason: "rate-limited" | "unavailable"; retryAt?: number }
+  | { id: string; kind: "failed-branches"; branchIds: string[] };
+
+/** 当前运行的写入或检查点状态禁止从头复跑时，返回给用户的原因。 */
+export function workflowRunReplayBlock(run: WorkflowRunSnapshot): string | undefined {
+  if (run.waiting?.recovery?.kind === "tool-reconciliation") return "请从原运行核对外部写入。";
+  if (run.waiting?.recovery) return "请从原运行的检查点继续。";
+  if (run.error?.code === WORKFLOW_TOOL_RECONCILIATION_REQUIRED) return run.error.message;
+  if (run.error?.details?.unconfirmedToolWrite === true) return "工具写入结果待核对。请检查外部记录。";
+  if (run.error?.details?.confirmedToolWrite === true) return "原运行已有成功的工具写入，按原输入复跑已停用。";
+}
+
+/** 当前等待原因及审批或故障恢复信息。 */
 export type WorkflowRunWaitingSnapshot = {
   nodeId: string;
   reason: string;
   waiting?: WorkflowWaitingMetadata;
+  recovery?: WorkflowRunRecovery;
 };
 
 /** 阶段 E 生产能力的稳定标识；它们是功能门禁，不是 Runtime backend selector。 */
@@ -149,6 +169,15 @@ export function requiredWorkflowStageECapabilities(nodes: readonly WorkflowNode[
   return WORKFLOW_STAGE_E_CAPABILITY_KEYS.filter((capability) => required.has(capability));
 }
 
+/** 一次执行或恢复在观测系统中的引用。导出可延迟。 */
+export type WorkflowRunTrace = {
+  traceId: string;
+  kind: "start" | "recovery" | "approval";
+  startedAt: number;
+  recoveryId?: string;
+  url?: string;
+};
+
 /** 跨控制面共享的工作流运行快照。 */
 export type WorkflowRunSnapshot = {
   id: string;
@@ -177,6 +206,7 @@ export type WorkflowRunSnapshot = {
   runtimeVersion?: string;
   selectionReason?: string;
   verifiedCapabilities?: string[];
+  traces?: WorkflowRunTrace[];
 };
 
 /** Agent 与 Workflow 事件可共享的最小运行事件信封。 */
@@ -214,7 +244,7 @@ export type WorkflowRuntimeEvent =
   | (RuntimeEventBase & WorkflowExecutionEventIdentity & { type: "node.output"; nodeId: string; output: Record<string, unknown>; delta?: string })
   | (RuntimeEventBase & WorkflowExecutionEventIdentity & { type: "node.input"; nodeId: string; input: Record<string, unknown>; agentVersion?: WorkflowAgentVersionIdentity })
   | (RuntimeEventBase & { type: "run.output"; output: Record<string, unknown> })
-  | (RuntimeEventBase & { type: "run.waiting"; nodeId: string; reason: string; waiting?: WorkflowWaitingMetadata });
+  | (RuntimeEventBase & { type: "run.waiting"; nodeId: string; reason: string; waiting?: WorkflowWaitingMetadata; recovery?: WorkflowRunRecovery });
 
 /** 判断运行状态是否为不可逆终态。 */
 export function isTerminalWorkflowRunStatus(status: WorkflowRunStatus): boolean {
@@ -245,10 +275,10 @@ export function applyWorkflowRuntimeEventToSnapshot(
     return {
       ...run,
       status: event.status,
-      error: event.error ?? run.error,
+      error: event.error ?? (event.status === "succeeded" ? undefined : run.error),
       startedAt: event.status === "running" ? run.startedAt ?? event.at : run.startedAt,
       finishedAt: isTerminalWorkflowRunStatus(event.status) ? event.at : run.finishedAt,
-      ...((event.status === "running" || isTerminalWorkflowRunStatus(event.status)) ? { waiting: undefined } : {}),
+      ...(event.status !== "waiting" ? { waiting: undefined } : {}),
       ...(event.status === "failed" && isWorkflowOutputLimitError(event.error) ? {
         output: undefined, nodeInstances: undefined, childRuns: undefined,
         nodeRuns: Object.fromEntries(Object.entries(run.nodeRuns).map(([id, node]) => [id, {
@@ -261,10 +291,12 @@ export function applyWorkflowRuntimeEventToSnapshot(
   if (event.type === "run.waiting") {
     return {
       ...run,
+      ...(event.recovery ? { status: "waiting" as const } : {}),
       waiting: {
         nodeId: event.nodeId,
         reason: event.reason,
         ...(event.waiting ? { waiting: event.waiting } : {}),
+        ...(event.recovery ? { recovery: event.recovery } : {}),
       },
     };
   }
@@ -289,6 +321,7 @@ export function applyWorkflowRuntimeEventToSnapshot(
   const sameIteration = !event.instanceId || previousInstance?.iterationIndex === event.iterationIndex;
   const previousAttempt = event.instanceId ? previousInstance?.attempt ?? 0 : current.attempt;
   const staleAttempt = event.type === "node.status" && sameIteration && event.attempt < previousAttempt;
+  const startsNewAttempt = event.type === "node.status" && event.status === "running" && event.attempt > previousAttempt;
   // foreach 的单分支进度属于实例，不能覆盖整个容器的状态或聚合输出。
   const containerProgress = Boolean(event.instanceId && event.containerId === event.nodeId);
   const nodeRuns = containerProgress ? run.nodeRuns : event.type === "node.status"
@@ -299,9 +332,9 @@ export function applyWorkflowRuntimeEventToSnapshot(
           status: event.status,
           attempt: event.attempt,
           error: event.status === "succeeded" || event.attempt > current.attempt ? event.error : event.error ?? current.error,
-          startedAt: event.status === "running" ? current.startedAt ?? event.at : current.startedAt,
-          finishedAt: isTerminalWorkflowNodeStatus(event.status) ? event.at : current.finishedAt,
-          durationMs: isTerminalWorkflowNodeStatus(event.status) && current.startedAt !== undefined
+          startedAt: startsNewAttempt ? event.at : event.status === "running" ? current.startedAt ?? event.at : current.startedAt,
+          finishedAt: startsNewAttempt ? undefined : isTerminalWorkflowNodeStatus(event.status) ? event.at : current.finishedAt,
+          durationMs: startsNewAttempt ? undefined : isTerminalWorkflowNodeStatus(event.status) && current.startedAt !== undefined
             ? event.at - current.startedAt
             : current.durationMs,
         },
@@ -332,8 +365,8 @@ export function applyWorkflowRuntimeEventToSnapshot(
             status: event.status,
             attempt: event.attempt,
             error: event.status === "succeeded" || event.attempt > instance.attempt ? event.error : event.error ?? instance.error,
-            startedAt: event.status === "running" ? instance.startedAt ?? event.at : instance.startedAt,
-            finishedAt: isTerminalWorkflowNodeStatus(event.status) ? event.at : instance.finishedAt,
+            startedAt: startsNewAttempt ? event.at : event.status === "running" ? instance.startedAt ?? event.at : instance.startedAt,
+            finishedAt: startsNewAttempt ? undefined : isTerminalWorkflowNodeStatus(event.status) ? event.at : instance.finishedAt,
           }
         : {
             ...instance,

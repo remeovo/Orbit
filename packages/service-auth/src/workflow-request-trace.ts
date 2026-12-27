@@ -15,7 +15,7 @@ export function traceWorkflowRequests(service: Trace["service"], trustRequestId 
     const path = (req.url ?? "").split("?", 1)[0];
     if (path !== prefix && !path.startsWith(`${prefix}/`)) { next(); return; }
     const suffix = path.slice(prefix.length);
-    const route = /^\/[^/]+(?:\/(events|cancel|resume|definition))?\/?$/.exec(suffix);
+    const route = /^\/[^/]+(?:\/(events|cancel|resume|recover|definition))?\/?$/.exec(suffix);
     const collection = suffix === "" || suffix === "/";
     let operation = "unknown";
     if (collection) operation = req.method === "POST" ? "start" : "list";

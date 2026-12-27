@@ -204,6 +204,11 @@ export class AgentProxyService {
     return this.proxyJson({ method: "POST", pathname: `/workflow-runs/${encodeURIComponent(runId)}/resume`, body });
   }
 
+  /** 继续本地 Runtime 上原有的检查点。 */
+  async recoverWorkflowRun(runId: string, recoveryId: string): Promise<ProxyResult> {
+    return this.proxyJson({ method: "POST", pathname: `/workflow-runs/${encodeURIComponent(runId)}/recover`, body: { recovery_id: recoveryId } });
+  }
+
   /** 打开 Agent runtime SSE，并保留事件游标与取消信号。 */
   workflowEventStream(runId: string, search: string, lastEventId: string | undefined, signal: AbortSignal): Promise<Response> {
     const headers: HeadersInit = { Accept: "text/event-stream" };

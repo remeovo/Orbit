@@ -22,3 +22,4 @@ export * from "./compiler/ir-schema.js";
 export * from "./compiler/compile.js";
 export * from "./contracts/agent-configuration.js";
 export * from "./contracts/agent-testing.js";
+export * from "./contracts/regression.js";

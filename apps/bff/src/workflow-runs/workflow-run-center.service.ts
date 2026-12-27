@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import type { WorkflowRunCenterFilter, WorkflowRunCenterPage } from "@orbit/runtime-contracts";
-import type { WorkflowRunSnapshot } from "@orbit/workflow-core";
+import { WORKFLOW_TOOL_RECONCILIATION_REQUIRED, workflowRunReplayBlock, type WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { parseWorkflowRunPagination, workflowRunActivityCursor } from "./workflow-run-pagination.js";
 import { SqliteWorkflowRunsRepository } from "./sqlite-workflow-runs.repository.js";
@@ -80,6 +80,9 @@ export class WorkflowRunCenterService {
   private async launchRetry(sourceId: string, id: string) {
     const source = this.records.getRun(sourceId);
     if (!source) throw new WorkflowRunControlError(404, "WORKFLOW_RUN_NOT_FOUND", "原运行已不存在。");
+    const blocked = workflowRunReplayBlock(source);
+    if (blocked) throw new WorkflowRunControlError(409, source.error?.code === WORKFLOW_TOOL_RECONCILIATION_REQUIRED
+      ? source.error.code : "WORKFLOW_RUN_RETRY_UNAVAILABLE", blocked);
     if (source.mode !== "production" || source.status !== "failed" || !source.versionId) {
       throw new WorkflowRunControlError(409, "WORKFLOW_RUN_RETRY_UNAVAILABLE", "只有失败的发布版本运行可以使用原输入重跑。");
     }

@@ -65,6 +65,10 @@ M4 本轮限定组织说明型技能：安全上传、独立公共/私有目录�
 - `AgentHost` 只接收会话存储；HTTP 领域模块显式导入运行依赖，按聊天、工具、技能、会话和事件注入所需能力。
 - 会话与远程客户端复用 `runtime-contracts` 的消息类型；SDK 协议类型留在需要它们的适配或工具代码中。
 
+## Workflow 发布前回归
+
+在本地 Workflow 的「发布 → 发布前回归」保存用例即可启用门禁。BFF 使用已保存的草稿修订和选定的不可变基准执行同一组用例。用例支持完整输出、错误码和人工审批等待点。当前修订通过后才能发布，编辑草稿、用例或基准后须重新验证。首次发布前可直接验证草稿。既有流程可在需要时保存用例启用门禁。
+
 ## 启动
 
 需要 Node.js 22+、pnpm 10.18.3，以及可访问的模型服务。
@@ -107,6 +111,45 @@ pnpm dev:web
 
 在本地工作台左侧打开「Workflow → 运行中心」，跨流程查看发布版运行、处理人工审批、查看节点和输出。筛选器也能查看草稿及单节点试跑。发布版失败后可用原版本和输入创建新运行。启动时选用了工作区文件的运行需要回原工作区重新选择文件。Web 与 macOS 桌面端使用同一个入口。
 
+### Workflow 执行中断后继续
+
+本机 Runtime 重启后，可以在主对话的运行详情或「Workflow → 运行中心」继续符合条件的原运行。首版支持固定 Agent 版本的串行流程，且绑定的 Agent 不调用工具或技能。恢复点必须是持久化快照中的活动 Agent 节点。已保存的步骤结果会保留，活动步骤没有保存结果时可能重新调用模型。检查点无法核对时会拒绝恢复。等待人工审批的运行仍从原审批入口继续。
+
+如果 Tool 节点的写入在 Runtime 退出前没有收到回执，运行详情会显示「结果待核对」。请先检查外部记录。该运行的原输入复跑入口会关闭。配置了受信归档 MCP 的本地合同流程还可在原运行点击「核对外部记录」。只有查回与原操作匹配的回执，才会继续生成报告。配置与接入约定见[外部归档核对](docs/workbench-assistant-roadmap.md#外部归档核对)。
+
+本机串行 Workflow 已确认工具写入、且后续无工具和技能的固定 Agent 节点失败时，若检查点完整，可以在运行详情点击「重试此步骤」。原运行会沿用已保存的写入回执和节点结果。
+
+本机顶层 collect 并行的每个分支只有一个固定版本 Agent 时，部分成功的运行可在详情中「重试失败分支」。已完成分支的结果会一起进入原运行的最终汇总。此路径要求 Agent 无工具和 Skill，且并行汇总后直接交付结果。
+
+对于本地无工具、无 Skill 的固定 Agent 串行流程，遇到模型供应商限流（429）或 5xx 可在同一运行点击「重试模型步骤」。已完成节点的结果会保留。供应商提供 `Retry-After` 时，到期后才能重试。
+
+### 本地 Runtime 进程接管
+
+本地持久化 Runtime 可由命令行启动监督进程。BFF 继续使用原 Agent 地址，接替期间的请求可能暂时返回连接错误。
+
+```bash
+ORBIT_RUNTIME_FAILOVER=1 pnpm dev:runtime
+```
+
+Worker 每秒向监督进程上报心跳。连续 8 秒无心跳时，监督进程终止旧 Worker，等系统确认退出后才启动接替进程。接替进程取得同一运行目录的独占锁后，对有完整检查点、无工具与 Skill 的固定 Agent 串行流程自动续跑一次。已完成步骤沿用原结果，活动模型步骤可能再调用一次。写入结果不明确的流程沿用原核对入口。首版覆盖单台机器和同一时刻一个活跃 Worker。
+
+### Workflow Worker 租约试跑
+
+独立 BFF 的 `BFF_MODE=local` 支持通过 `ORBIT_WORKFLOW_WORKER_TOKEN` 启用任务队列，默认关闭。BFF 与各 Worker 从环境读取同一枚专用令牌。每个 Worker 使用单独的工作目录，并通过 `MODEL_CONFIG_FILE` 加载包含相同模型 ID 的配置。构建后，在各 Worker 的工作目录运行：
+
+```bash
+ORBIT_WORKFLOW_WORKER_URL=http://127.0.0.1:3182 \
+  node /absolute/path/to/orbit/apps/agent-cli/dist/entrypoints/workflow-worker.js
+```
+
+URL 使用实际 BFF 地址。Worker 的非回环连接要求 HTTPS。带已保存修订号的完整草稿试跑可以入队，允许的 Agent 节点须固定发布版本与模型，且无工具及 Skill。默认最多 24 条未完成任务。每 4 秒续租，租约 15 秒，最多领取 3 次。取消立即撤销当前租约。Worker 下一次续租遭拒后，会向本地 Runtime 请求取消。原有 Agent HTTP 服务继续处理主对话及其它运行。
+
+BFF 保存产品运行 ID、状态和最终节点结果。对于输入仅来自任务、字面量及上游结果的串行「开始 → 固定 Agent → 结束」草稿，Worker 在每个 Agent 执行成功后向 BFF 提交输出。接手时，Mastra 用已确认的结果重建执行上下文，只调用未确认的模型节点。旧 Worker 无法续租、写检查点或提交终态。启用此功能的任务需要新版 Worker 领取。既有任务及其他能入队的流程沿用整次重试。
+
+运行过程的详细事件与 Mastra 原生快照仍保存在执行尝试的 Runtime 本地。已在同机独立进程以及 macOS 与 Docker Desktop Linux 虚拟机之间完成 HTTPS 断连、接管和重连验收。目标环境复测步骤见 [Worker HTTPS 演练](docs/server-development-roadmap.md#worker-https-演练)。
+
+合同归档流程可额外在 BFF 与 Worker 设置 `ORBIT_WORKFLOW_WORKER_ARCHIVE_MCP_SERVER`。首版支持「开始 → 受信 MCP 合同归档 → 无工具和 Skill 的固定报告 Agent → 结束」。每个 Worker 的归档 MCP 服务需连接同一外部账本，并有一致的服务绑定及工具权限。BFF 在首次派发前记录操作 ID。接替 Worker 只查询同一操作的回执。回执缺失或不匹配时，运行显示「结果待核对」和操作 ID。可在主对话侧栏或运行中心点「核对外部记录」，重新排入同一运行并查询原操作 ID。收到匹配回执才继续生成报告。等待期间不占活动队列名额，原输入复跑入口关闭。[归档协议](docs/workbench-assistant-roadmap.md#外部归档核对)
+
 ### Workflow 定时运行
 
 在本地 Workflow 的「发布 → 定时运行」选择已发布版本、每天或每周的时间和时区，填写固定 JSON 输入。计划可以暂停、恢复、删除和立即运行。定时启动的运行仍在「运行中心」查看，计划里保留最近的触发结果。
@@ -141,9 +184,11 @@ Orbit Runtime 支持把 Mastra 的 Workflow、Agent、模型和工具观测发�
 LANGFUSE_BASE_URL=http://127.0.0.1:3300
 LANGFUSE_PUBLIC_KEY=your-project-public-key
 LANGFUSE_SECRET_KEY=your-project-secret-key
+# 可选。配置后，Workflow 运行详情可直接打开 Trace。
+LANGFUSE_PROJECT_ID=your-project-id
 ```
 
-在 Langfuse 项目中打开「Tracing」。通过根观测的 `orbitRunId` 元数据与 Orbit 的运行记录对应。导出包含调用层级、时长、状态和模型用量，业务输入输出和错误原文留在 Orbit。此配置适用于开启持久化且隐私观测模式为 `default` 的本地单用户 Runtime。生产与 SaaS Runtime 不启用本地 exporter。
+在主对话右栏或「Workflow → 运行中心」的运行详情展开「执行 Trace」，查看初次执行、故障恢复和审批后的 Trace。配置项目 ID 后可直接打开本机 Langfuse，项目 ID 可从 Langfuse 项目页面的 `/project/<id>` 路径取得。根观测的 `orbitRunId` 对应 Orbit 运行 ID。导出包含调用层级、时长、状态和模型用量，业务输入输出和错误原文留在 Orbit。此配置适用于开启持久化且隐私观测模式为 `default` 的本地单用户 Runtime。生产与 SaaS Runtime 不启用本地 exporter。
 
 ## 配置与数据
 
@@ -224,7 +269,7 @@ MCP 客户端与服务端统一使用 `@mastra/mcp`，握手、工具 schema 转
 - Agent 草稿可编辑，发布版本不可变；生产 Workflow 和 Agent 节点绑定固定版本。
 - Workflow 用于构成 Agent 能力；Human Approval 是单次 run 的暂停与恢复，不建立全局审批系统。
 - Mastra snapshot 是执行状态的权威来源；BFF 仅保存必要的运行投影。
-- 当前开放条件分支、collect 模式 Parallel/Merge、Iteration、Loop、Subworkflow、Agent、Human Approval 和审批暂停点的重启恢复。人工审批选择「本地人工确认」，在当前 run 中批准或拒绝；组织角色和多人审批未开放。运行目录由单个 Agent 服务进程持有，不支持多个进程共同写入。活动模型请求崩溃后的自动续跑不在当前完成承诺中。
+- 当前开放条件分支、collect 模式 Parallel/Merge、Iteration、Loop、Subworkflow、Agent、Human Approval 和审批暂停点的重启恢复。人工审批选择「本地人工确认」，在当前 run 中批准或拒绝；组织角色和多人审批未开放。运行目录由单个 Agent 服务进程持有，不支持多个进程共同写入。本地命令行开启进程接管后，可自动续跑符合条件的固定 Agent 串行 Workflow。
 - 并行节点默认等待全部分支并收集结果，最大并发受配置及平台上限 10 约束。聚合结果包含各分支的 `status` 与 `output/error`；部分分支失败后流程仍可继续，由下游条件决定补偿或汇总。按声明顺序聚合返回数组，按分支 ID 聚合返回对象。
 - `parallelFailFast` 独立关闭：当前 Mastra 版本无法满足活动 sibling 的 fail-fast 取消语义。旧草稿若使用该策略，需要明确改成 collect 后再发布或试跑；父流程主动取消仍会取消活动分支。
 - 条件节点可配置变量引用，默认由主表达式选择是/否；多路规则按顺序首次命中，末条可用 `true` 兜底，无命中明确失败。旧默认 true/false 形状修正为跟随主表达式，旧自定义分支保留规则语义。未选路径不会调用 Agent；汇合后需要统一数据时，可用变量节点接收实际活动路径的输入。

@@ -97,6 +97,15 @@ describe("工作台运行控制", () => {
     for (const text of ["同意并继续", "拒绝并继续", "取消本次运行", "ORBIT-57", "核验意见"]) expect(html).toContain(text);
   });
 
+  it("故障检查点提供继续原运行的操作，审批入口只用于审批状态", () => {
+    const html = render({ ...snapshot, status: "waiting", waiting: {
+      nodeId: "review", reason: "执行进程已退出", recovery: { id: "pending-recovery" },
+    } });
+    for (const label of ["在「review」中断", "继续运行", "可能再次调用模型"]) expect(html).toContain(label);
+    expect(html).not.toContain("同意并继续");
+    expect(render(snapshot)).not.toContain("继续运行");
+  });
+
   it("只在提供复跑操作的终态草稿显示按原输入复跑按钮", () => {
     const finished = { ...snapshot, status: "succeeded" as const };
     const onReplay = vi.fn();

@@ -136,7 +136,7 @@ it.skipIf(!process.env.ORBIT_WORKBENCH_WORKFLOW_LIVE).each(shapes)("云端主助
       { text: "Orbit shipped 56 items.", urgent: true, candidate: "Orbit 已出货 55 件商品。", expected: { text: "Orbit 已出货 56 件商品。", defects: "quantity" } },
       { text: "Orbit shipped 42 items.", urgent: false, candidate: "Orbit 发布了 42 件商品。", expected: { text: "Orbit 已出货 42 件商品。", defects: "terminology" } },
     ] : [{ text: "Orbit shipped 120 items.", urgent: true }, { text: collect ? "Orbit shipped 120 items." : "Orbit shipped 37 items.", urgent: false }];
-    for (const testCase of cases) {
+    for (const testCase of collect ? cases.slice(0, 1) : cases) {
       const { text, urgent } = testCase;
       invalidBranchOutput = urgent;
       const inputs = "candidate" in testCase ? { text, candidate: testCase.candidate } : conditional ? { text, urgent } : { text };
@@ -146,8 +146,9 @@ it.skipIf(!process.env.ORBIT_WORKBENCH_WORKFLOW_LIVE).each(shapes)("云端主助
       expect(newRuns, JSON.stringify({ reply: view.turns.at(-1)?.reply, operations: view.operations.filter(op => op.turnId === view.turns.at(-1)?.id).map(({ tool, status, error, arguments: args }) => ({ tool, status, error, arguments: args })) })).toHaveLength(1);
       const runId = newRuns[0]!.id;
       let run!: WorkflowRunSnapshot;
-      await vi.waitFor(async () => { run = await api(`/api/workflow-runs/${runId}`); expect(["succeeded", "failed", "cancelled"]).toContain(run.status); }, { timeout: 60000, interval: 300 });
-      expect(run.status, JSON.stringify({ runId, error: run.error, nodeRuns: run.nodeRuns })).toBe("succeeded");
+      const expectedStatus = collect && invalidBranchOutput ? "waiting" : "succeeded";
+      await vi.waitFor(async () => { run = await api(`/api/workflow-runs/${runId}`); expect(["waiting", "succeeded", "failed", "cancelled"]).toContain(run.status); }, { timeout: 60000, interval: 300 });
+      expect(run.status, JSON.stringify({ runId, error: run.error, nodeRuns: run.nodeRuns })).toBe(expectedStatus);
       lastRun = run;
       expect(run.inputs).toEqual(inputs);
       const output = JSON.stringify(run.output); expect(output).toContain("Orbit"); expect(output).toContain(text.match(/\d+/)![0]);
@@ -203,6 +204,20 @@ it.skipIf(!process.env.ORBIT_WORKBENCH_WORKFLOW_LIVE).each(shapes)("云端主助
         expect(view.resources.filter(resource => resource.type === "run").map(resource => resource.id)).toEqual(linked);
         expect((await api<WorkflowDraft>(`/api/workflows/${workflowId}`)).revision).toBe(draft.revision);
         console.log("WORKFLOW_PARALLEL_COLLECT", JSON.stringify({ runId, invalidBranchOutput, turnId: view.turns.at(-1)?.id, reply: view.turns.at(-1)?.reply, output: run.output }));
+        const recovery = run.waiting!.recovery!;
+        expect(recovery).toMatchObject({ kind: "failed-branches", branchIds: ["audit"] });
+        await qa.restartAgent();
+        invalidBranchOutput = false;
+        await api(`/api/workflow-runs/${runId}/recover`, { recoveryId: recovery.id });
+        const recovered = await vi.waitFor(async () => {
+          const current = await api<WorkflowRunSnapshot>(`/api/workflow-runs/${runId}`);
+          expect(current.status).toBe("succeeded");
+          return current;
+        }, { timeout: 60_000, interval: 300 });
+        expect(recovered).toMatchObject({ id: runId, nativeRunId: run.nativeRunId, output: { branches: {
+          translation: { status: "succeeded", output: translation!.output }, audit: { status: "succeeded", output: { result: { score: 7 } } },
+        } } });
+        expect(recovered.nodeRuns[translation!.nodeId]).toEqual(translation);
         continue;
       }
       expect(children.every(child => child.status === "succeeded")).toBe(true);

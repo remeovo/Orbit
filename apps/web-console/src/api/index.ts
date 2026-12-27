@@ -106,6 +106,7 @@ export {
   fetchWorkflowRuns,
   cancelWorkflowRun,
   resumeWorkflowRun,
+  recoverWorkflowRun,
   createWorkflowRunEventStream,
 } from "./workflows";
 

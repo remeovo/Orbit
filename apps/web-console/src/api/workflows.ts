@@ -277,6 +277,15 @@ export async function resumeWorkflowRun(
   return workflowRun(response.data);
 }
 
+/** 确认从当前故障检查点继续执行原运行。 */
+export async function recoverWorkflowRun(runId: string, recoveryId: string): Promise<WorkflowRunSnapshot> {
+  const response = await requestJson<{ data?: unknown }>(
+    `/api/workflow-runs/${encodeURIComponent(runId)}/recover`,
+    jsonRequest("POST", { recoveryId }),
+  );
+  return workflowRun(response.data);
+}
+
 const workflowEventTypes = [
   "run.status",
   "node.status",

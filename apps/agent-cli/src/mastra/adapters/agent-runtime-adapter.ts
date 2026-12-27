@@ -1,3 +1,4 @@
+import { classifyWorkflowModelFailure, WORKFLOW_MODEL_FAILURE_CONTROL } from "../models/provider-failure.js";
 import { workflowStepTracing } from "../workflows/step-tracing-context.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -314,7 +315,7 @@ export class MastraAgentRuntimeAdapter implements AgentRuntimePort {
   ): Promise<AgentRunResult> {
     const eventMapper = new MastraAgentEventMapper({ secrets: prepared.secrets });
     let streamOutput: MastraAgentStreamOutput | null = null;
-    let streamError: unknown = null;
+    let providerError: unknown;
     try {
       streamOutput = await prepared.executor.stream(command.messages, {
         ...prepared.resolution.executionOptions,
@@ -331,6 +332,9 @@ export class MastraAgentRuntimeAdapter implements AgentRuntimePort {
         throw new Error(`Mastra runId 不一致：expected ${prepared.nativeRunId}, received ${streamOutput.runId}`);
       }
       for await (const chunk of streamOutput.fullStream) {
+        if (chunk.type === "error" && command.requestContext[WORKFLOW_MODEL_FAILURE_CONTROL] === true) {
+          providerError ??= chunk.payload?.error ?? chunk.error;
+        }
         for (const event of eventMapper.map(chunk)) await this.journal.appendAgent(runId, event);
       }
       const [text, finishReason, usage] = await completion;
@@ -343,19 +347,17 @@ export class MastraAgentRuntimeAdapter implements AgentRuntimePort {
         finishReason: finishReason.value,
         usage: usage.value,
         toolExecutions: eventMapper.toolExecutions(),
-        error: streamOutput.error,
+        error: providerError ?? streamOutput.error,
         tripwire: streamOutput.tripwire,
         cancelled: active?.cancelRequested === true,
       });
       return await this.finish(runId, result, prepared.resolution, prepared.startedAt);
     } catch (error) {
-      streamError = error;
-      const result = this.failureResult(runId, command, prepared, error, eventMapper.toolExecutions());
+      const result = this.failureResult(runId, command, prepared, providerError ?? error, eventMapper.toolExecutions());
       return await this.finish(runId, result, prepared.resolution, prepared.startedAt);
     } finally {
       this.active.delete(runId);
       prepared.resolution.release?.();
-      void streamError;
     }
   }
 
@@ -415,13 +417,15 @@ export class MastraAgentRuntimeAdapter implements AgentRuntimePort {
       finishReason?: string;
       usage?: AgentUsage;
       toolExecutions: AgentToolExecutionSummary[];
-      error?: Error;
+      error?: unknown;
       tripwire?: { reason: string; metadata?: unknown };
       cancelled: boolean;
     },
   ): AgentRunResult {
     const cancelled = output.cancelled;
     const failed = !cancelled && Boolean(output.error || output.tripwire || output.finishReason === "tripwire");
+    const modelFailure = failed && !output.tripwire && command.requestContext[WORKFLOW_MODEL_FAILURE_CONTROL] === true
+      ? classifyWorkflowModelFailure(output.error) : undefined;
     return {
       id: runId,
       status: cancelled ? "cancelled" : failed ? "failed" : "succeeded",
@@ -438,12 +442,12 @@ export class MastraAgentRuntimeAdapter implements AgentRuntimePort {
       error: cancelled ? {
         code: "RUNTIME_CANCELLED",
         message: "Agent run 已取消。",
-      } : failed ? {
+      } : failed ? modelFailure ?? {
         code: output.tripwire || output.finishReason === "tripwire"
           ? "MASTRA_AGENT_TRIPWIRE"
           : "MASTRA_AGENT_EXECUTION_FAILED",
         message: String(redactMastraBoundaryValue(
-          output.tripwire?.reason ?? output.error?.message ?? "Mastra Agent 执行失败。",
+          output.tripwire?.reason ?? (output.error ? errorMessage(output.error) : "Mastra Agent 执行失败。"),
           prepared.secrets,
         )),
         details: output.tripwire?.metadata && typeof output.tripwire.metadata === "object"
@@ -464,7 +468,7 @@ export class MastraAgentRuntimeAdapter implements AgentRuntimePort {
     return this.result(runId, command, prepared, {
       text: "",
       toolExecutions,
-      error: cancelled ? undefined : new Error(errorMessage(error)),
+      error: cancelled ? undefined : error ?? new Error("Mastra Agent 执行失败。"),
       cancelled,
     });
   }

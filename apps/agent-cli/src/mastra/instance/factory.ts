@@ -20,6 +20,7 @@ export type SharedMastraRuntime = {
   memory: ReturnType<typeof createOrbitMastraMemory>;
   paths: MastraRuntimePaths;
   persistenceEnabled: boolean;
+  langfuse?: NonNullable<ReturnType<typeof createMastraObservability>["langfuse"]>;
 };
 
 type MastraRuntimeOptions = {
@@ -60,7 +61,7 @@ export async function shutdownMastraRuntime(options: MastraRuntimeOptions = {}):
 async function createMastraRuntime(options: MastraRuntimeOptions): Promise<SharedMastraRuntime> {
   const paths = resolveMastraRuntimePaths(options.root);
   const persistenceEnabled = options.persistenceEnabled ?? isLocalPersistenceEnabled();
-  const observability = createMastraObservability(persistenceEnabled);
+  const { observability, langfuse } = createMastraObservability(persistenceEnabled);
   if (persistenceEnabled) await ensureMastraRuntimePaths(paths);
   const client = createClient({ url: persistenceEnabled ? paths.databaseUrl : ":memory:", timeout: 5_000 });
   // 同一连接负责框架存储与数据库触发器，避免额外 DDL 连接造成关闭时 journal 切换锁冲突。
@@ -87,5 +88,5 @@ async function createMastraRuntime(options: MastraRuntimeOptions): Promise<Share
     observability,
   });
   if (options.localWorkflowSchedules) registerWorkflowScheduleTarget(mastra);
-  return { mastra, storage, memory, paths, persistenceEnabled };
+  return { mastra, storage, memory, paths, persistenceEnabled, langfuse };
 }

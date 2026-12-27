@@ -17,6 +17,6 @@ export function migrateEvaluationSampling(db: Database.Database) {
       drop table evaluation_tasks_v31;
       create index evaluation_tasks_pending on evaluation_tasks(status, experiment_id, case_index);
     `);
-    db.prepare("insert into schema_migrations values (?,?)").run(32, Date.now());
+    db.prepare("insert or ignore into schema_migrations values (?,?)").run(32, Date.now());
   }).immediate();
 }

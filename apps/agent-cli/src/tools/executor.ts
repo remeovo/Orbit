@@ -1,3 +1,4 @@
+import type { McpBoundCall } from "./mcp/mcp-protocol.js";
 import { resolveToolExecution } from "./tool-runtime.js";
 import {
   DEFAULT_BUILTIN_TOOL_EXECUTOR,
@@ -13,7 +14,7 @@ import {
 
 export type ToolExecutorLike = {
   previewToolCall(name: string, argumentsJson: string): string;
-  runToolByName(name: string, argumentsJson: string): Promise<string>;
+  runToolByName(name: string, argumentsJson: string, ...mcpBinding: [binding?: McpBoundCall]): Promise<string>;
 };
 
 export class ToolExecutor implements ToolExecutorLike {
@@ -26,11 +27,11 @@ export class ToolExecutor implements ToolExecutorLike {
     return this.builtinExecutor.previewToolCall(name, argumentsJson);
   }
 
-  async runToolByName(name: string, argumentsJson: string): Promise<string> {
+  async runToolByName(name: string, argumentsJson: string, ...mcpBinding: [binding?: McpBoundCall]): Promise<string> {
     const execution = resolveToolExecution(name, argumentsJson, BUILTIN_SUBAGENT_TOOL_NAMES);
 
     if (execution.target === "mcp") {
-      return this.mcpExecutor.run(execution);
+      return this.mcpExecutor.run(execution, ...mcpBinding);
     }
 
     return this.builtinExecutor.run(execution);

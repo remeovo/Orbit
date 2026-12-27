@@ -7,6 +7,9 @@ export type McpToolDescriptor = {
   inputSchema: Record<string, unknown>;
 };
 
+/** 本地 Workflow 的固定 MCP 服务器身份与调用取消信号。 */
+export type McpBoundCall = { fingerprint: string; signal?: AbortSignal };
+
 export type McpCallResult = {
   content?: Array<{ type?: string; text?: string }>;
   structuredContent?: unknown;

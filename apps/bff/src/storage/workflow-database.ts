@@ -1,10 +1,7 @@
-import { migrateEvaluationRegressionSets } from "./migrations/evaluation-regression-sets.js";
-import { migrateEvaluationSampling } from "./migrations/evaluation-sampling.js";
-import { migrateEvaluations } from "./migrations/evaluations.js";
+import { migrateWorkflowAndEvaluations, workflowAndEvaluationsVersion } from "./migrations/workflow-and-evaluations.js";
 import { migrateWorkflowScheduleDispatches } from "./migrations/workflow-schedule-dispatches.js";
 import { migrateSpaceWorkflowData } from "./migrations/space-workflow-data.js";
 import { isLegacyAgentSpaceDatabase, migrateWorkspaceIntegration, workspaceIntegrationVersion } from "./migrations/workspace-integration.js";
-import { migrateWorkbenchFiles } from "./migrations/workbench-files.js";
 import { resolveWorkflowDataRoot } from "../config.js";
 import { migrateOrganizationModelConnections } from "./migrations/organization-model-connections.js";
 import { migrateModelInvocations } from "./migrations/model-invocations.js";
@@ -32,7 +29,7 @@ export type WorkflowDatabaseOptions = {
   requireTenantContext?: boolean;
 };
 
-const latestMigrationVersion = 35;
+const latestMigrationVersion = workflowAndEvaluationsVersion;
 
 function readPragmaValue(row: unknown, key: string): string {
   if (!row || typeof row !== "object") return "";
@@ -579,21 +576,7 @@ export class WorkflowDatabase implements OnModuleDestroy {
     `).get();
     if (current.version < 28 || attachmentPreview) migrateOrganizationSkillDrafts(database);
     if (current.version < 29) migrateWorkflowScheduleDispatches(database);
-    if (current.version < 31) {
-      // 两条分支的 v30 只包含其中一种表。补齐后用 v31 标识统一的数据库结构。
-      migrateWorkbenchFiles(database);
-      migrateEvaluations(database);
-    }
-    if (current.version < 32) migrateEvaluationSampling(database);
-    if (current.version < 33) database.transaction(() => {
-      database.exec("alter table evaluation_experiments add column source_evaluation_id text references evaluation_experiments(id)");
-      database.prepare("insert into schema_migrations values (?,?)").run(33, Date.now());
-    }).immediate();
-    if (current.version < 34) migrateEvaluationRegressionSets(database);
-    if (current.version < 35) database.transaction(() => {
-      database.exec("alter table evaluation_experiments add column gate_policy_json text");
-      database.prepare("insert into schema_migrations values (?,?)").run(35, Date.now());
-    }).immediate();
+    if (current.version < workflowAndEvaluationsVersion) migrateWorkflowAndEvaluations(database);
     const after = database.prepare("select coalesce(max(version), 0) as version from schema_migrations").get() as { version: number };
     if (after.version !== latestMigrationVersion) throw new WorkflowStorageError(`不支持的 Workflow 数据库迁移版本：${after.version}。`);
   }

@@ -1,3 +1,4 @@
+import { WorkflowRegressionRepository } from "./workflow-regression.repository.js";
 import type { WorkbenchSearchInput } from "@orbit/runtime-contracts";
 import { assertOrganizationWorkflowModels } from "../models/workflow-model-references.js";
 import { OrganizationModelConnectionsRepository } from "../models/organization-model-connections.repository.js";
@@ -24,7 +25,7 @@ import { AGENT_VERSION_REPOSITORY } from "../agents/agent-version.repository.js"
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { OrganizationOperationsService } from "../identity/organization-operations.service.js";
 import { organizationWorkflowApprovalPolicies } from "../identity/workflow-approval-policy.js";
-import { WorkflowNotFoundError, WorkflowRevisionConflictError, WorkflowValidationError } from "./workflows.errors.js";
+import { WorkflowDomainError, WorkflowNotFoundError, WorkflowRevisionConflictError, WorkflowValidationError } from "./workflows.errors.js";
 import { WORKFLOWS_REPOSITORY, type WorkflowsRepository } from "./workflows.repository.js";
 import { WORKFLOW_STAGE_E_CAPABILITY_REGISTRY } from "./workflow-stage-e-capabilities.js";
 import type {
@@ -73,6 +74,7 @@ export class WorkflowsService {
     @Inject(AGENT_VERSION_REPOSITORY) private readonly agentVersions?: AgentVersionResolver,
     @Inject(WORKFLOW_STAGE_E_CAPABILITY_REGISTRY) private readonly stageECapabilities?: WorkflowStageECapabilityRegistry,
     @Inject(OrganizationModelConnectionsRepository) private readonly modelConnections = new OrganizationModelConnectionsRepository(storage),
+    @Inject(WorkflowRegressionRepository) private readonly regressions = new WorkflowRegressionRepository(storage),
   ) {}
 
   listDrafts(): WorkflowDraft[] {
@@ -161,17 +163,30 @@ export class WorkflowsService {
       const contentHash = await createContentHash(normalizeWorkflowContent(draft));
       // hash 计算让出事件循环后，连接可能已被停用；发布事务前再次验证。
       if (actor) checkModels();
-      return this.repository.publishVersion({
-        schemaVersion: draft.schemaVersion,
-        workflowId: draft.id,
-        contentHash,
-        createdAt: Date.now(),
-        createdBy: actor?.subject ?? cleanText(input.createdBy, "local-user", 80),
-        releaseNotes: cleanText(input.releaseNotes, "", 500),
-        nodes: draft.nodes,
-        edges: draft.edges,
-        metadata: { ...draft.metadata, name: draft.name, summary: draft.summary, sourceRevision: draft.revision },
-      }, input.expectedRevision);
+      return this.storage.database.transaction(() => {
+        const current = this.getDraft(id);
+        if (current.revision !== draft.revision || current.createdAt !== draft.createdAt) throw new WorkflowRevisionConflictError(current);
+        const configuration = this.regressions.get(id);
+        const regression = configuration?.result;
+        if (configuration && (regression?.revision !== draft.revision || regression.status !== "passed")) {
+          throw new WorkflowDomainError("WORKFLOW_REGRESSION_REQUIRED", "当前草稿需通过发布前回归。", 409, {
+            revision: draft.revision,
+            ...(regression?.revision === draft.revision && { failures: regression.failures }),
+          });
+        }
+        return this.repository.publishVersion({
+          schemaVersion: draft.schemaVersion,
+          workflowId: draft.id,
+          contentHash,
+          createdAt: Date.now(),
+          createdBy: actor?.subject ?? cleanText(input.createdBy, "local-user", 80),
+          ...(regression && { regression }),
+          releaseNotes: cleanText(input.releaseNotes, "", 500),
+          nodes: draft.nodes,
+          edges: draft.edges,
+          metadata: { ...draft.metadata, name: draft.name, summary: draft.summary, sourceRevision: draft.revision },
+        }, input.expectedRevision);
+      }).immediate();
     });
   }
 

@@ -9,6 +9,7 @@ import {
   type MastraWorkflowFrame,
   withMastraWorkflowExecutionIdentity,
 } from "./frame.js";
+import { parallelRecoveryPlan } from "./parallel-recovery-context.js";
 import { SnapshotBackedWorkflow } from "./snapshot-backed-workflow.js";
 
 /** Parallel foreach dispatcher 消费的稳定静态分支描述。 */
@@ -131,7 +132,11 @@ export function createMastraParallelPrepareStep(node: WorkflowIRParallelNode) {
     id: `${node.id}-prepare`,
     inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
     outputSchema: MASTRA_PARALLEL_BRANCH_DESCRIPTORS_SCHEMA,
-    execute: async ({ inputData }) => prepareParallelBranchDescriptors(node, inputData),
+    execute: async ({ inputData, requestContext }) => {
+      const descriptors = prepareParallelBranchDescriptors(node, inputData);
+      const plan = parallelRecoveryPlan(requestContext, inputData.productRunId, node.id);
+      return plan ? descriptors.filter(branch => !Object.hasOwn(plan.retained, branch.branchId)) : descriptors;
+    },
   });
 }
 
@@ -382,11 +387,22 @@ export function createMastraParallelMergeFromInitialStep(node: WorkflowIRParalle
     id: `${node.id}-merge-from-initial`,
     inputSchema: MASTRA_PARALLEL_BRANCH_RESULTS_SCHEMA,
     outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
-    execute: async ({ inputData, getInitData }) => mergeParallelBranchResults(
-      node,
-      MASTRA_WORKFLOW_FRAME_SCHEMA.parse(getInitData()),
-      inputData,
-    ),
+    execute: async ({ inputData, getInitData, requestContext }) => {
+      const frame = MASTRA_WORKFLOW_FRAME_SCHEMA.parse(getInitData());
+      const plan = parallelRecoveryPlan(requestContext, frame.productRunId, node.id);
+      if (!plan) return mergeParallelBranchResults(node, frame, inputData);
+      const retained = prepareParallelBranchDescriptors(node, frame).flatMap(descriptor => {
+        const branch = Object.hasOwn(plan.retained, descriptor.branchId) ? plan.retained[descriptor.branchId] : undefined;
+        if (!branch) return [];
+        return [normalizeParallelBranchSuccess(node, {
+          ...descriptor.frame,
+          nodeOutputs: { ...descriptor.frame.nodeOutputs, [branch.nodeId]: branch.outputs },
+          nodeEventIdentities: { ...descriptor.frame.nodeEventIdentities, [branch.nodeId]: branch.identity },
+          selectedPorts: { ...descriptor.frame.selectedPorts, [branch.nodeId]: [] },
+        })];
+      });
+      return mergeParallelBranchResults(node, frame, [...retained, ...inputData]);
+    },
   });
 }
 

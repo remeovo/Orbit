@@ -40,7 +40,7 @@ describe("bootstrap/mastra-service", () => {
         },
         workflow: {
           backend: "mastra",
-          adapterVersion: "mastra-workflow-v2",
+          adapterVersion: "mastra-workflow-v3",
           capabilities: { start: true, cancel: true, restartRecovery: true },
         },
       },

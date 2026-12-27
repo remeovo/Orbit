@@ -7,7 +7,7 @@ export async function startModelProvider(options: { tool?: { name: string; input
     headers: Record<string, unknown>;
     body: Record<string, any>;
   }> = [];
-  const state = { statusCode: 200, hold: false, abortedHolds: 0, interruptedResponses: 0, errorMessage: "fixture unavailable" };
+  const state = { statusCode: 200, hold: false, abortedHolds: 0, interruptedResponses: 0, errorMessage: "fixture unavailable", retryAfter: undefined as string | undefined };
   function wire(value: unknown) {
     return JSON.stringify(value, (key, item) => options.omitUsage && ["usage", "usageMetadata"].includes(key) ? undefined : item);
   }
@@ -23,7 +23,7 @@ export async function startModelProvider(options: { tool?: { name: string; input
     response.once("close", () => { if (!response.writableFinished) state.interruptedResponses++; });
     const text = await options.text?.(body) ?? '{"text":"adapter-ok"}';
     if (state.statusCode !== 200) {
-      response.writeHead(state.statusCode, { "Content-Type": "application/json" });
+      response.writeHead(state.statusCode, { "Content-Type": "application/json", ...(state.retryAfter ? { "Retry-After": state.retryAfter } : {}) });
       response.end(
         JSON.stringify({
           type: "error",

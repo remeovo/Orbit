@@ -1,3 +1,4 @@
+import { isControlledWorkflowModelFailure, WORKFLOW_MODEL_FAILURE_CONTROL } from "../models/provider-failure.js";
 import { createHash } from "node:crypto";
 import {
   DEFAULT_AGENT_CONFIGURATION,
@@ -17,6 +18,7 @@ import type {
   AgentRuntimePort,
   StreamAgentCommand,
 } from "@orbit/runtime-contracts";
+import { workflowWorkerCheckpoints } from "./worker-checkpoint-context.js";
 import type { WorkflowNodeExecutor } from "../../workflows/executor-registry.js";
 
 type AgentNodeExecutorOptions = {
@@ -37,7 +39,7 @@ function workflowAgentError(code: string, message: string, details?: Record<stri
 }
 
 function safeRequestContext(value: Record<string, unknown> | undefined): Record<string, unknown> {
-  const allowed = ["ownerId", "tenantId", "projectId", "traceId", "correlationId"];
+  const allowed = ["ownerId", "tenantId", "projectId", "traceId", "correlationId", WORKFLOW_MODEL_FAILURE_CONTROL];
   return Object.fromEntries(allowed.flatMap((key) => value?.[key] === undefined ? [] : [[key, value[key]]]));
 }
 
@@ -123,10 +125,19 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
     const inputs = Object.fromEntries(await Promise.all(Object.entries(config.inputBindings).map(async ([key, value]) => (
       [key, await context.variables.resolveValue(value)]
     ))));
-    context.emitInput?.(inputs, childIdentity, {
-      id: version.id, agentProfileId: version.agentProfileId, version: version.version,
-      contentHash: version.contentHash, modelId: version.modelId,
-    });
+    const scope = workflowWorkerCheckpoints.getStore();
+    const checkpoints = scope?.attemptId === context.runId ? scope : undefined;
+    const saved = checkpoints?.results.get(node.id);
+    const agentVersion = { id: version.id, agentProfileId: version.agentProfileId, version: version.version,
+      contentHash: version.contentHash, modelId: version.modelId };
+    if (saved) {
+      context.signal.throwIfAborted();
+      validateOutput(saved, version, node.id);
+      context.emitInput?.(inputs, context.executionIdentity ?? {}, agentVersion);
+      context.emitLog("info", "Agent output restored from a confirmed Worker checkpoint");
+      return { outputs: { result: saved } };
+    }
+    context.emitInput?.(inputs, childIdentity, agentVersion);
     const fixtures = context.requestContext?.__evaluationToolFixtures as EvaluationToolFixture[] | undefined;
     const command: StreamAgentCommand & { runId: string } = {
       ...(fixtures === undefined ? {} : { evaluationToolFixtures: fixtures, memory: false }),
@@ -138,7 +149,8 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
       skillBindings: structuredClone(version.skillPolicy.bindings),
       sessionId: stableId("workflow-agent-session", identityParts),
       resourceId: stableId("workflow-resource", [ownerId, context.runId]),
-      threadId: stableId("workflow-agent-thread", identityParts),
+      // 恢复的新尝试从相同产品输入开始，避免把旧尝试的半截对话读回模型。
+      threadId: stableId("workflow-agent-thread", context.recovering && context.attempt > 1 ? [...identityParts, childRunId] : identityParts),
       messages: [
         ...version.instructions.map((content) => ({ role: "system" as const, content })),
         { role: "system", content: outputInstruction },
@@ -162,6 +174,7 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
     const followUps = context.requestContext?.__evaluationFollowUps as Record<string, unknown>[] | undefined;
     if (!followUps) {
       const first = await this.runTurn(context, command, version, childIdentity);
+      if (checkpoints) await checkpoints.save({ nodeId: node.id, result: first.output }, context.signal);
       return { outputs: { result: first.output, ...(fixtures === undefined ? {} : { [EVALUATION_TOOL_TRACE_OUTPUT]: first.toolCalls }) }, eventIdentity: childIdentity };
     }
 
@@ -199,7 +212,9 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
     const toolCalls = new Map<string, EvaluationToolCall>();
     let toolTraceBytes = 0;
     let incompleteTrace = false;
-    let final: AgentRunResult | undefined;
+    // 已落库的子运行可供普通 Workflow 恢复，评测证据仍来自本次隔离执行。
+    const stored = context.recovering && fixtures === undefined ? await this.options.runtime.getRun(childRunId) : undefined;
+    let final = stored && "text" in stored && "toolExecutions" in stored ? stored as AgentRunResult : undefined;
     let streamFailure: unknown;
     let cancellation: Promise<AgentRunSnapshot> | undefined;
     const cancelChild = (): Promise<AgentRunSnapshot> => {
@@ -232,7 +247,7 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
     const onAbort = () => { void cancelChild().catch(() => undefined); };
     context.signal.addEventListener("abort", onAbort, { once: true });
     try {
-      for await (const event of this.options.runtime.stream(command)) {
+      for await (const event of final ? [] : this.options.runtime.stream(command)) {
         if (event.type === "text.delta") context.emitDelta(event.delta, childIdentity);
         if (event.type === "tool.call") {
           context.emitLog("info", `Agent Tool ${event.toolId} started (${event.callId})`, childIdentity);
@@ -277,6 +292,11 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
       );
     }
     if (!final || final.status !== "succeeded") {
+      if (final?.error && isControlledWorkflowModelFailure(final.error.code)) {
+        throw workflowAgentError(final.error.code, final.error.message, {
+          ...final.error.details, parentNodeId: node.id, childRunId, agentVersionId: version.id,
+        });
+      }
       throw workflowAgentError(
         final?.status === "cancelled" ? "WORKFLOW_AGENT_CANCELLED" : "WORKFLOW_AGENT_FAILED",
         final?.error?.message ?? `Agent child run ${childRunId} 未成功完成。`,
@@ -291,22 +311,18 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
         { parentNodeId: node.id, childRunId, agentVersionId: version.id },
       );
     }
-    const schemaDiagnostics = validateWorkflowJsonSchema(output, version.outputSchema, node.id, ["output"]);
-    if (schemaDiagnostics.some((item) => item.severity === "error")) {
-      throw workflowAgentError(
-        "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID",
-        `Agent child run ${childRunId} 的输出不符合发布版本 schema。`,
-        {
-          parentNodeId: node.id,
-          childRunId,
-          agentVersionId: version.id,
-          schemaDiagnostics,
-        },
-      );
-    }
+    validateOutput(output, version, node.id, childRunId);
     return {
       output, text: final.text,
       toolCalls: incompleteTrace || final.toolExecutions.some(call => !toolCalls.has(call.callId)) ? null : [...toolCalls.values()],
     };
+  }
+}
+
+function validateOutput(output: Record<string, unknown>, version: AgentVersion, nodeId: string, childRunId?: string) {
+  const schemaDiagnostics = validateWorkflowJsonSchema(output, version.outputSchema, nodeId, ["output"]);
+  if (schemaDiagnostics.some(item => item.severity === "error")) {
+    throw workflowAgentError("WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID", `${childRunId ? `Agent child run ${childRunId}` : `Agent 节点 ${nodeId}`} 的输出不符合发布版本 schema。`,
+      { parentNodeId: nodeId, childRunId, agentVersionId: version.id, schemaDiagnostics });
   }
 }

@@ -38,6 +38,7 @@ it.skipIf(!browserEnabled)("Chromium：保存回归用例并比较真实发布�
         response.pipe(res);
       });
       upstream.on("error", () => res.destroy());
+      res.on("close", () => upstream.destroy());
       req.pipe(upstream);
     });
     cleanup.push(() => close(proxy));
@@ -86,13 +87,14 @@ it.skipIf(!browserEnabled)("Chromium：保存回归用例并比较真实发布�
     await regression.getByRole("textbox", { name: "回归用例 JSON" }).fill(text);
     await regression.getByRole("button", { name: "保存用例" }).click();
     await regression.getByText("已保存 3 条用例。", { exact: true }).waitFor();
+    await page.evaluate(() => localStorage.removeItem("orbit:workflow-regression:v1:sales-regression"));
     await open();
     expect(await regression.getByRole("textbox", { name: "回归用例 JSON" }).inputValue()).toBe(text);
     await regression.getByRole("button", { name: "基准版本", exact: true }).click();
     await page.getByRole("option", { name: "v1", exact: true }).click();
     const requests: unknown[] = [];
     page.on("request", req => {
-      if (req.method() === "POST" && req.url() === `${origin}/api/workflow-runs`) requests.push(req.postDataJSON());
+      if (req.method() === "POST" && req.url() === `${api}/${draft.id}/regression/run`) requests.push(req.postDataJSON());
     });
     await regression.getByRole("button", { name: "运行回归" }).click();
     await regression.getByText("回归已结束。", { exact: true }).waitFor({ timeout: 30_000 });
@@ -105,11 +107,10 @@ it.skipIf(!browserEnabled)("Chromium：保存回归用例并比较真实发布�
     await rejected.getByText("当前草稿 · 通过", { exact: true }).click();
     await rejected.locator("details[open]").getByText(/WORKFLOW_RUN_INPUT_INVALID/).waitFor();
     await regression.getByRole("article", { name: "空表汇总" }).getByText(/结果一致/).waitFor();
-    expect(requests).toHaveLength(6);
-    expect(requests.slice(0, 2)).toMatchObject([
-      { mode: "production", versionId: version.id, inputs: { amount: 30, adjusted: 33 } },
-      { mode: "draft", draft: { id: draft.id, revision: 1 }, inputs: { amount: 30, adjusted: 33 } },
-    ]);
+    expect(requests).toEqual([{ expectedRevision: 1, suiteId: expect.any(String) }]);
+    expect((await (await fetch(`${api}/${draft.id}/regression`)).json()).data).toMatchObject({
+      baselineVersionId: version.id, result: { status: "failed", revision: 1, failures: [{ name: "正常汇总", reason: "draft" }] },
+    });
     const draftResult = changed.locator("details[open]");
     const runId = (await draftResult.getByText(/^运行 ID /).innerText()).replace("运行 ID ", "");
     const [definition] = await Promise.all([

@@ -1,3 +1,4 @@
+import { isControlledWorkflowModelFailure, WORKFLOW_MODEL_FAILURE_CONTROL } from "../models/provider-failure.js";
 import type {
   WorkflowExecutionEventIdentity,
   WorkflowIR,
@@ -9,6 +10,8 @@ import type {
 import { assertWorkflowOutputBudget, isWorkflowOutputLimitError, WORKFLOW_OUTPUT_LIMITS, WorkflowOutputLimitError } from "@orbit/workflow-core";
 import { z } from "zod";
 import { workflowStepTracing } from "./step-tracing-context.js";
+import { parallelRecoveryPlan } from "./parallel-recovery-context.js";
+import { WORKFLOW_RECOVERY_ATTEMPT, type WorkflowRecoveryAttempt } from "./workflow-recovery.js";
 import { createStep, type OutputWriter, type Step } from "@mastra/core/workflows";
 import { assertWorkflowValueType, WorkflowVariableContext } from "../../workflows/context.js";
 import type {
@@ -254,6 +257,7 @@ async function executeNode(
   suspend?: (payload?: unknown, options?: { resumeLabel?: string }) => unknown,
   captureUnhandledFailure = false,
   outputWriter?: OutputWriter,
+  recoveryAttempt?: number,
 ): Promise<MastraWorkflowFrame | unknown> {
   if (frame.instanceFailure) return frame;
   if (frame.targetNodeId && frame.targetNodeId !== node.id) return frame;
@@ -263,6 +267,8 @@ async function executeNode(
   const executor = executors.require(node.executor);
   const inputs = collectInputs(frame, node, ir);
   const maxAttempts = node.execution.idempotent ? node.execution.maxAttempts : 1;
+  const firstAttempt = recoveryAttempt ?? 1;
+  const lastAttempt = firstAttempt + maxAttempts - 1;
   const baseIdentity: WorkflowExecutionEventIdentity = {
     ...(frame.containerId === undefined ? {} : { containerId: frame.containerId }),
     ...(frame.instanceId === undefined ? {} : { instanceId: frame.instanceId }),
@@ -275,7 +281,7 @@ async function executeNode(
   let lastError: unknown;
   let streamedBytes = 0;
   let resourceFailure: unknown;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+  for (let attempt = firstAttempt; attempt <= lastAttempt; attempt += 1) {
     let agentIdentity: WorkflowExecutionEventIdentity | undefined;
     let outputFailure: unknown;
     let pendingOutput = Promise.resolve();
@@ -305,6 +311,7 @@ async function executeNode(
           ? `${frame.instanceId}:${node.id}:${frame.containerId ? frame.containerContexts[frame.containerId]?.iteration ?? "" : ""}`
           : node.id,
         attempt,
+        ...(recoveryAttempt !== undefined ? { recovering: true } : {}),
         inputs,
         requestContext: frame.requestContext,
         resumeData,
@@ -381,8 +388,10 @@ async function executeNode(
       if (isWorkflowOutputLimitError(executionError)) throw executionError;
       // 组织模型每次物理尝试都已准入和记账；授权/网络/额度失败不能被重试或 default 输出掩盖。
       if (executionError instanceof Error && "code" in executionError && typeof executionError.code === "string" && executionError.code.startsWith("MODEL_")) throw executionError;
+      if (frame.requestContext[WORKFLOW_MODEL_FAILURE_CONTROL] === true && executionError instanceof Error && "code" in executionError
+        && typeof executionError.code === "string" && isControlledWorkflowModelFailure(executionError.code)) throw executionError;
       lastError = executionError;
-      if (attempt < maxAttempts) await delay(node.execution.retryBackoffMs, signal);
+      if (attempt < lastAttempt) await delay(node.execution.retryBackoffMs, signal);
     }
   }
   if (node.execution.onError === "default") {
@@ -431,8 +440,11 @@ export function createMastraWorkflowNodeStep(
     description: node.label,
     inputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
     outputSchema: MASTRA_WORKFLOW_FRAME_SCHEMA,
-    execute: async ({ inputData, abortSignal, resumeData, suspend, outputWriter, tracingContext }) => {
+    execute: async ({ inputData, abortSignal, resumeData, suspend, outputWriter, tracingContext, requestContext }) => {
       const parent = tracingContext?.currentSpan;
+      const recovery = requestContext.get(WORKFLOW_RECOVERY_ATTEMPT) as WorkflowRecoveryAttempt | undefined;
+      const parallel = inputData.containerId && parallelRecoveryPlan(requestContext, inputData.productRunId, inputData.containerId);
+      const recoveryAttempt = recovery?.nodeId === node.id ? recovery.attempt : parallel ? parallel.attempts[node.id] : undefined;
       return workflowStepTracing.run({ traceId: parent?.traceId, parentSpanId: parent?.id }, () => (
         executeNode(
           inputData,
@@ -444,6 +456,7 @@ export function createMastraWorkflowNodeStep(
           suspend,
           options.captureUnhandledFailure === true,
           outputWriter,
+          recoveryAttempt,
         ) as Promise<MastraWorkflowFrame>
       ));
     },

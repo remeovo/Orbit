@@ -1,3 +1,4 @@
+import type { McpBoundCall } from "./mcp-protocol.js";
 import {
   createToolInputParseError,
   createToolInputValidationError,
@@ -9,11 +10,11 @@ import { BASE_UNKNOWN_TOOL } from "../base.js";
 import { listMcpToolRegistrations, runMcpToolByName } from "./mcp.js";
 
 export type McpToolExecutorLike = {
-  run(execution: ToolExecution): Promise<string>;
+  run(execution: ToolExecution, ...binding: [expected?: McpBoundCall]): Promise<string>;
 };
 
 export class McpToolExecutor implements McpToolExecutorLike {
-  async run(execution: ToolExecution): Promise<string> {
+  async run(execution: ToolExecution, ...binding: [expected?: McpBoundCall]): Promise<string> {
     if (execution.parseError) {
       return createToolInputParseError(execution.name, execution.parseError);
     }
@@ -26,7 +27,7 @@ export class McpToolExecutor implements McpToolExecutorLike {
       name: execution.name,
       args: execution.args,
       handler: async (args) => {
-        const mcpOutput = await runMcpToolByName(execution.name, args);
+        const mcpOutput = await runMcpToolByName(execution.name, args, ...binding);
         return mcpOutput ?? BASE_UNKNOWN_TOOL;
       },
     });

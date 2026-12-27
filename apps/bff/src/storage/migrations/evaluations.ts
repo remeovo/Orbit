@@ -17,6 +17,6 @@ export function migrateEvaluations(db: Database.Database) {
       );
       create index if not exists evaluation_tasks_pending on evaluation_tasks(status, experiment_id, case_index);
     `);
-    db.prepare("insert into schema_migrations values (?,?)").run(31, Date.now());
+    db.prepare("insert or ignore into schema_migrations values (?,?)").run(31, Date.now());
   }).immediate();
 }

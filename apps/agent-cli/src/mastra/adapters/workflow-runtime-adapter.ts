@@ -19,6 +19,7 @@ import {
   assertWorkflowOutputBudget,
   isWorkflowOutputLimitError,
   WORKFLOW_OUTPUT_LIMITS,
+  WORKFLOW_TOOL_RECONCILIATION_REQUIRED,
   assertWorkflowInputBudget,
   assertWorkflowJsonBudget,
   WORKFLOW_PAYLOAD_LIMITS,
@@ -39,11 +40,14 @@ import {
   type WorkflowWaitingMetadata,
   isTerminalWorkflowNodeStatus,
 } from "@orbit/workflow-core";
-import { getWorkflowSuspendedSteps, type AnyWorkflow } from "@mastra/core/workflows";
+import type { TracingOptions } from "@mastra/core/observability";
+import { RequestContext } from "@mastra/core/request-context";
+import { getWorkflowSuspendedSteps, type AnyWorkflow, type OutputWriter } from "@mastra/core/workflows";
 import { assertWorkflowValueType } from "../../workflows/context.js";
 import { compileWorkflowForRuntime } from "../../workflows/compiler-adapter.js";
 import { AsyncEventQueue } from "./async-event-queue.js";
 import { OrbitRuntimeEventJournal } from "../storage/event-journal.js";
+import { MastraAgentRunRepository } from "../storage/agent-run-repository.js";
 import { MastraRunMappingRepository } from "../storage/run-mapping-repository.js";
 import {
   MastraWorkflowRunRepository,
@@ -53,6 +57,13 @@ import {
   MASTRA_WORKFLOW_ADAPTER_VERSION,
   MastraWorkflowCompilerAdapter,
 } from "../workflows/compiler-adapter.js";
+import { deriveChildAgentRunId } from "../workflows/agent-node-executor.js";
+import { awaitingWorkflowRecovery, canAutoResumeInterruptedWorkflow, controlsWorkflowModelFailure, recoverableAgentCheckpoint, WORKFLOW_RECOVERY_ATTEMPT } from "../workflows/workflow-recovery.js";
+import { awaitingParallelRecovery, recoverableParallelBranches } from "../workflows/parallel-recovery.js";
+import { WORKFLOW_PARALLEL_RECOVERY, type ParallelRecoveryPlan } from "../workflows/parallel-recovery-context.js";
+import { awaitingArchiveReconciliation, recoverableArchiveCheckpoint, type WorkflowArchive } from "../workflows/workflow-archive.js";
+import { WORKFLOW_MODEL_FAILURE_CONTROL } from "../models/provider-failure.js";
+import { recordWorkflowTrace, type WorkflowTraceLocation } from "../workflows/workflow-traces.js";
 import { createMastraWorkflowFrame } from "../workflows/frame.js";
 import {
   cancelledWorkflowSnapshot,
@@ -68,6 +79,9 @@ type NativeRun = Awaited<ReturnType<AnyWorkflow["createRun"]>>;
 
 type AdapterOptions = {
   tenantModelsEnabled?: boolean;
+  localRecovery?: boolean;
+  langfuse?: WorkflowTraceLocation;
+  workflowArchive?: WorkflowArchive;
   compiler: MastraWorkflowCompilerAdapter;
   root?: string;
   persistenceEnabled?: boolean;
@@ -134,6 +148,10 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
   private readonly runMappings: MastraRunMappingRepository;
   private readonly journal: OrbitRuntimeEventJournal;
   private readonly runs: MastraWorkflowRunRepository;
+  private readonly agentRuns: MastraAgentRunRepository;
+  private readonly localRecovery: boolean;
+  private readonly langfuse?: WorkflowTraceLocation;
+  private readonly workflowArchive?: WorkflowArchive;
   private readonly stageECapabilities: WorkflowStageECapabilityRegistry;
   private readonly tenantModelsEnabled: boolean;
   private readonly active = new Map<string, ActiveWorkflowRun>();
@@ -142,6 +160,9 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
   private draining = false;
 
   constructor(options: AdapterOptions) {
+    this.localRecovery = options.localRecovery === true;
+    this.langfuse = options.langfuse;
+    this.workflowArchive = options.workflowArchive;
     this.tenantModelsEnabled = options.tenantModelsEnabled === true;
     this.compiler = options.compiler;
     this.productRunId = options.productRunId ?? randomUUID;
@@ -150,6 +171,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     this.runMappings = options.runMappings ?? new MastraRunMappingRepository(repositoryOptions);
     this.journal = options.journal ?? new OrbitRuntimeEventJournal(repositoryOptions);
     this.runs = options.runs ?? new MastraWorkflowRunRepository(repositoryOptions);
+    this.agentRuns = new MastraAgentRunRepository(repositoryOptions);
     this.stageECapabilities = options.stageECapabilities
       ? normalizeWorkflowStageECapabilities(options.stageECapabilities)
       : DEFAULT_WORKFLOW_STAGE_E_CAPABILITIES;
@@ -169,17 +191,45 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     });
   }
 
-  /** SaaS 单进程独占目录。启动接收请求前收敛上个进程留下的运行。 */
-  async recoverInterruptedRuns(): Promise<void> {
-    for await (const record of this.runs.listInterruptedCandidates()) {
+  /** 取得目录独占锁后，在接收请求前收敛上个进程留下的运行。 */
+  async recoverInterruptedRuns(scope: "organization" | "local" = "organization", autoResume = false): Promise<void> {
+    for await (const record of this.runs.listInterruptedCandidates(scope)) {
       const projected = await this.projectSnapshot(record.snapshot);
       if (isTerminalWorkflowRunStatus(projected.status)) {
         await this.finishRecord(record, projected);
         continue;
       }
+      const [unconfirmed] = Object.values(record.pendingToolWrites ?? {});
       const mapping = await this.runMappings.get("workflow", projected.id);
-      if (mapping?.mastraRunId === record.nativeRunId) {
+      if (scope === "local" && this.workflowArchive && record.archiveWrite && mapping?.mastraRunId === record.nativeRunId) {
+        const checkpoint = await recoverableArchiveCheckpoint(record, this.compiler.compile(record.ir, record));
+        if (checkpoint) {
+          await this.finishSnapshot(record, awaitingArchiveReconciliation(projected, checkpoint.write.nodeId), this.eventMapper(record), projected);
+          continue;
+        }
+      }
+      if (!unconfirmed && mapping?.mastraRunId === record.nativeRunId) {
         const compiled = this.compiler.compile(record.ir, record);
+        if (scope === "local" && this.localRecovery) {
+          const checkpoint = await recoverableAgentCheckpoint(record, compiled, projected);
+          if (checkpoint) {
+            const previous = projected.waiting?.recovery;
+            if (previous?.id !== undefined && previous.id !== record.recoveryClaim?.id) {
+              // 上次崩溃发生在写入恢复事件与更新产品快照之间。
+              await this.finishRecord(record, projected);
+            } else {
+              const mapped = checkpoint.kind
+                ? { ...projected, nodeRuns: { ...projected.nodeRuns, [checkpoint.nodeId]: {
+                  ...projected.nodeRuns[checkpoint.nodeId]!, status: "failed" as const,
+                } } } : projected;
+              const waiting = await this.finishSnapshot(record, awaitingWorkflowRecovery(mapped, checkpoint), this.eventMapper(record), projected);
+              if (autoResume && waiting.waiting?.recovery && canAutoResumeInterruptedWorkflow(record, checkpoint)) {
+                await this.recover({ runId: waiting.id, recoveryId: waiting.waiting.recovery.id });
+              }
+            }
+            continue;
+          }
+        }
         const state = await compiled.workflow.getWorkflowRunById(record.nativeRunId, { withNestedWorkflows: true });
         const suspended = state && getWorkflowSuspendedSteps(state)[0];
         const waiting = waitingMetadataFromPayload(suspended ? suspended.suspendPayload : undefined);
@@ -191,7 +241,12 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
         }
       }
       const now = Date.now();
-      const error = { code: "WORKFLOW_RUN_INTERRUPTED", message: "Agent 在运行结束前退出，执行已中断。" };
+      const error = unconfirmed ? {
+        code: WORKFLOW_TOOL_RECONCILIATION_REQUIRED,
+        message: `工具 ${unconfirmed.toolId} 的写入结果待核对。请检查外部记录，按原运行复跑已停用。`,
+        nodeId: unconfirmed.nodeId,
+        details: { toolId: unconfirmed.toolId },
+      } : { code: "WORKFLOW_RUN_INTERRUPTED", message: "Agent 在运行结束前退出，执行已中断。" };
       await this.finishSnapshot(record, {
         ...projected,
         status: "failed",
@@ -264,7 +319,8 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     const nativeRunId = this.nativeRunId();
     const compiled = this.compiler.compile(ir, { targetNodeId: command.targetNodeId });
     const now = Date.now();
-    const snapshot = this.initialSnapshot(productRunId, nativeRunId, command, ir, now);
+    const { snapshot, tracingOptions } = recordWorkflowTrace(this.initialSnapshot(productRunId, nativeRunId, command, ir, now),
+      tenant ? undefined : this.langfuse, "start");
     const record: StoredMastraWorkflowRun = {
       snapshot,
       nativeRunId,
@@ -292,8 +348,9 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
       await this.runs.discardUnstarted(productRunId, nativeRunId);
       throw error;
     }
-    const completion = this.executeStart(record, native, {
+    const completion = this.executeStart(record, native, tracingOptions, {
       ...safeWorkflowRequestContext(command.requestContext),
+      ...(fixtures === undefined && this.localRecovery && controlsWorkflowModelFailure(record) ? { [WORKFLOW_MODEL_FAILURE_CONTROL]: true } : {}),
       ...(fixtures === undefined ? {} : { __evaluationToolFixtures: fixtures }),
       ...(followUps ? { __evaluationFollowUps: followUps } : {}),
       ...(record.agentDependencies?.length ? { __workflowAgentVersions: record.agentDependencies } : {}),
@@ -334,13 +391,16 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
         throw new RuntimePortError("RUNTIME_TERMINAL_CONFLICT", `Workflow run ${command.runId} 已处于终态。`);
       }
       const active = this.active.get(command.runId);
-      if (active) {
+      if (active && record.snapshot.waiting?.recovery) await active.completion;
+      if (active && !record.snapshot.waiting?.recovery) {
         active.cancelRequested = true;
         await active.native.cancel();
         return { completion: active.completion };
       }
-      const native = await this.restoreNativeRun(record, true);
-      await native.cancel();
+      if (!record.snapshot.waiting?.recovery) {
+        const native = await this.restoreNativeRun(record, true);
+        await native.cancel();
+      }
       const cancelled = cancelledWorkflowSnapshot(record.snapshot);
       const projected = await this.finishSnapshot(record, cancelled, this.eventMapper(record));
       return { completion: Promise.resolve(projected) };
@@ -375,7 +435,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
           `Workflow run ${command.runId} 当前状态 ${record.snapshot.status} 不可恢复。`,
         );
       }
-      if (record.snapshot.status !== "waiting") {
+      if (record.snapshot.status !== "waiting" || record.snapshot.waiting?.recovery) {
         throw new RuntimePortError(
           "RUNTIME_TERMINAL_CONFLICT",
           `Workflow run ${command.runId} 当前状态 ${record.snapshot.status} 不可恢复。`,
@@ -395,10 +455,9 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
       }
       const claimedRecord = receipt ? await this.requireRecord(command.runId) : record;
       const native = await this.restoreNativeRun(claimedRecord);
-      const runningRecord: StoredMastraWorkflowRun = {
-        ...claimedRecord,
-        snapshot: { ...claimedRecord.snapshot, status: "running", finishedAt: undefined },
-      };
+      const { snapshot, tracingOptions } = recordWorkflowTrace({ ...claimedRecord.snapshot, status: "running", finishedAt: undefined },
+        claimedRecord.tenant ? undefined : this.langfuse, "approval");
+      const runningRecord: StoredMastraWorkflowRun = { ...claimedRecord, snapshot };
       await this.runs.update(runningRecord);
       await this.journal.appendWorkflow(command.runId, { type: "run.status", status: "running" });
       const effectiveCommand: ResumeWorkflowRunCommand = {
@@ -406,7 +465,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
         stepId: productStepId,
         resumeData: effectiveResumeData,
       };
-      const completion = this.executeResume(runningRecord, native, effectiveCommand, resumeStep);
+      const completion = this.executeResume(runningRecord, native, effectiveCommand, resumeStep, tracingOptions);
       this.active.set(command.runId, {
         native,
         completion,
@@ -419,93 +478,157 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     return setup.completion;
   }
 
-  private async executeStart(
-    record: StoredMastraWorkflowRun,
-    native: NativeRun,
-    requestContext: Record<string, unknown>,
-  ): Promise<WorkflowRunSnapshot> {
-    const mapper = this.eventMapper(record);
-    const observer = await this.observeNative(record.snapshot.id, native, mapper);
-    try {
-      const result = await native.start({
-        tracingOptions: { hideInput: true, hideOutput: true, metadata: { orbitRunId: record.snapshot.id } },
-        inputData: createMastraWorkflowFrame({
-          productRunId: record.snapshot.id,
-          nativeRunId: record.nativeRunId,
-          workflowVersionId: record.snapshot.versionId,
-          workflowInputs: record.snapshot.inputs,
-          nodeInputs: record.nodeInputs,
-          targetNodeId: record.targetNodeId,
-          requestContext,
-        }),
-        outputWriter: async (output) => {
-          for (const event of mapper.mapOutput(output)) await this.journal.appendWorkflow(record.snapshot.id, event);
-        },
-      });
-      await observer.close();
-      return await this.finishNativeResult(
-        record,
-        result as NativeWorkflowResult,
-        this.active.get(record.snapshot.id)?.cancelRequested === true,
-        mapper,
-      );
-    } catch (error) {
-      let failure = error;
-      try {
-        await observer.close();
-      } catch (observerError) {
-        failure = observerError;
+  /** 以原工作流和原 Mastra run 恢复一个已经核实的本地检查点。 */
+  async recover({ runId, recoveryId }: { runId: string; recoveryId: string }): Promise<WorkflowRunSnapshot> {
+    return this.withRunControl(runId, async () => {
+      this.assertAcceptingCommands();
+      if (!this.localRecovery || currentServiceTenant()) {
+        throw new RuntimePortError("RUNTIME_NOT_FOUND", "Workflow 故障恢复只在本地 Runtime 开放。");
       }
-      const cancelled = this.active.get(record.snapshot.id)?.cancelRequested === true;
-      return await this.finishNativeResult(record, {
-        status: cancelled ? "canceled" : "failed",
-        error: failure,
-      }, cancelled, mapper);
-    } finally {
-      this.active.delete(record.snapshot.id);
-    }
+      const record = await this.requireRecord(runId);
+      associateWorkflowRun(runId);
+      const current = await this.projectSnapshot(record.snapshot);
+      if (record.recoveryClaim?.id === recoveryId) return current;
+      if (current.status !== "waiting" || current.waiting?.recovery?.id !== recoveryId) {
+        throw new RuntimePortError("RUNTIME_TERMINAL_CONFLICT", "该恢复请求已失效，请刷新运行状态。");
+      }
+      await this.active.get(runId)?.completion;
+      const compiled = this.compiler.compile(record.ir, record);
+      const mapping = await this.runMappings.get("workflow", runId);
+      const recovery = current.waiting.recovery;
+      const matchesRun = mapping?.mastraRunId === record.nativeRunId;
+      if (recovery.kind === "tool-reconciliation") {
+        const checkpoint = matchesRun && this.workflowArchive ? await recoverableArchiveCheckpoint(record, compiled) : undefined;
+        if (!this.workflowArchive || !checkpoint || checkpoint.write.nodeId !== current.waiting.nodeId) {
+          throw new RuntimePortError("RUNTIME_TERMINAL_CONFLICT", "原归档步骤的检查点缺失或不匹配，无法继续。", { reason: "checkpoint" });
+        }
+        const claim = { id: recoveryId, nodeId: checkpoint.write.nodeId, attempt: (current.nodeRuns[checkpoint.write.nodeId]?.attempt ?? 1) + 1 };
+        const reason = await this.workflowArchive.reconcile(record, checkpoint.write);
+        if (reason) return this.finishSnapshot({ ...record, recoveryClaim: claim },
+          awaitingArchiveReconciliation(current, checkpoint.write.nodeId, reason), this.eventMapper(record), current);
+        const native = await compiled.workflow.createRun({ runId: record.nativeRunId });
+        return this.startRecovery(record, current, native, claim, checkpoint.failed ? checkpoint.write.nodeId : undefined);
+      }
+      if (recovery.kind === "failed-branches") {
+        const checkpoint = matchesRun ? await recoverableParallelBranches(record, compiled, current) : undefined;
+        if (!checkpoint || checkpoint.plan.nodeId !== current.waiting.nodeId
+          || stableSerialize(checkpoint.failedBranchIds) !== stableSerialize(recovery.branchIds)) {
+          throw new RuntimePortError("RUNTIME_TERMINAL_CONFLICT", "原运行的并行检查点缺失或不匹配，无法继续。", { reason: "checkpoint" });
+        }
+        const native = await compiled.workflow.createRun({ runId: record.nativeRunId });
+        return this.startRecovery(record, current, native, { id: recoveryId, nodeId: checkpoint.plan.nodeId, attempt: 1 }, checkpoint.nativeStep, checkpoint.plan);
+      }
+      const checkpoint = matchesRun ? await recoverableAgentCheckpoint(record, compiled, current) : undefined;
+      if (!checkpoint || checkpoint.nodeId !== current.waiting.nodeId || checkpoint.kind !== current.waiting.recovery.kind) {
+        throw new RuntimePortError("RUNTIME_TERMINAL_CONFLICT", "原运行的检查点缺失或不匹配，无法继续。", { reason: "checkpoint" });
+      }
+      if (checkpoint.kind === "model-retry" && checkpoint.retryAt !== undefined && checkpoint.retryAt > Date.now()) {
+        throw new RuntimePortError("RUNTIME_TERMINAL_CONFLICT", "模型供应商要求等待后再试。", { reason: "model-retry-cooldown" });
+      }
+      const { nodeId } = checkpoint;
+      const last = record.recoveryClaim;
+      const previousAttempt = Math.max(1, current.nodeRuns[nodeId]?.attempt ?? 0, last?.nodeId === nodeId ? last.attempt : 0);
+      const childRunId = deriveChildAgentRunId(runId, nodeId, previousAttempt);
+      const child = await this.agentRuns.get(childRunId);
+      const abandoned = child?.status === "running" || child?.status === "queued";
+      const retryFailed = checkpoint.kind === "model-retry"
+        || (Boolean(record.confirmedToolWrites?.length) && (child?.status === "failed" || child?.status === "cancelled"));
+      const native = await compiled.workflow.createRun({ runId: record.nativeRunId });
+      if (abandoned) await this.journal.appendWorkflow(runId, { type: "node.status", nodeId, childRunId,
+        status: "failed", attempt: previousAttempt, error: { code: "WORKFLOW_AGENT_ATTEMPT_INTERRUPTED", message: "本次尝试随执行进程退出而中断。" } });
+      return this.startRecovery(record, current, native, { id: recoveryId, nodeId, attempt: previousAttempt + (abandoned || retryFailed ? 1 : 0) },
+        checkpoint.kind ? nodeId : undefined);
+    });
   }
 
-  private async executeResume(
+  private async startRecovery(record: StoredMastraWorkflowRun, current: WorkflowRunSnapshot, native: NativeRun,
+    claim: NonNullable<StoredMastraWorkflowRun["recoveryClaim"]>, step?: string, parallel?: ParallelRecoveryPlan) {
+    const runId = current.id;
+    const { snapshot, tracingOptions } = recordWorkflowTrace({ ...current, status: "running", waiting: undefined }, this.langfuse,
+      "recovery", claim.id);
+    const runningRecord = { ...record, snapshot, recoveryClaim: claim };
+    // 同一恢复令牌只能启动一次，即使 HTTP 回执丢失。
+    await this.runs.update(runningRecord);
+    try { await this.journal.appendWorkflow(runId, { type: "run.status", status: "running" }); }
+    catch (error) {
+      await this.runs.update(record);
+      throw error;
+    }
+    const completion = this.executeRestart(runningRecord, native, tracingOptions, step, parallel);
+    this.active.set(runId, { native, completion, cancelRequested: false });
+    void completion.catch(() => undefined);
+    return snapshot;
+  }
+
+  private executeRestart(record: StoredMastraWorkflowRun, native: NativeRun, tracingOptions: TracingOptions, failedStep?: string, parallel?: ParallelRecoveryPlan): Promise<WorkflowRunSnapshot> {
+    const requestContext = new RequestContext();
+    if (parallel) requestContext.set(WORKFLOW_PARALLEL_RECOVERY, parallel);
+    else requestContext.set(WORKFLOW_RECOVERY_ATTEMPT, record.recoveryClaim);
+    return this.executeNative(record, native, outputWriter => {
+      const options = { requestContext, outputWriter, tracingOptions };
+      return failedStep ? native.timeTravel({ ...options, step: [failedStep] }) : native.restart(options);
+    });
+  }
+
+  private executeStart(
+    record: StoredMastraWorkflowRun,
+    native: NativeRun,
+    tracingOptions: TracingOptions,
+    requestContext: Record<string, unknown>,
+  ): Promise<WorkflowRunSnapshot> {
+    return this.executeNative(record, native, outputWriter => native.start({
+      tracingOptions,
+      inputData: createMastraWorkflowFrame({
+        productRunId: record.snapshot.id,
+        nativeRunId: record.nativeRunId,
+        workflowVersionId: record.snapshot.versionId,
+        workflowInputs: record.snapshot.inputs,
+        nodeInputs: record.nodeInputs,
+        targetNodeId: record.targetNodeId,
+        requestContext,
+      }),
+      outputWriter,
+    }));
+  }
+
+  private executeResume(
     record: StoredMastraWorkflowRun,
     native: NativeRun,
     command: ResumeWorkflowRunCommand,
     resumeStep: string | string[] | undefined,
+    tracingOptions: TracingOptions,
   ): Promise<WorkflowRunSnapshot> {
+    return this.executeNative(record, native, outputWriter => native.resume({
+      tracingOptions,
+      step: resumeStep,
+      resumeData: command.resumeData,
+      forEachIndex: command.forEachIndex,
+      outputWriter,
+    }));
+  }
+
+  private async executeNative(
+    record: StoredMastraWorkflowRun,
+    native: NativeRun,
+    execute: (outputWriter: OutputWriter) => Promise<unknown>,
+  ): Promise<WorkflowRunSnapshot> {
+    const id = record.snapshot.id;
     const mapper = this.eventMapper(record);
-    const observer = await this.observeNative(record.snapshot.id, native, mapper);
     try {
-      const result = await native.resume({
-        tracingOptions: { hideInput: true, hideOutput: true, metadata: { orbitRunId: record.snapshot.id } },
-        step: resumeStep,
-        resumeData: command.resumeData,
-        forEachIndex: command.forEachIndex,
-        outputWriter: async (output) => {
-          for (const event of mapper.mapOutput(output)) await this.journal.appendWorkflow(record.snapshot.id, event);
-        },
-      });
-      await observer.close();
-      // 终态快照和事件持久化完成前保留 active，让同一审批决定的重试共享 completion。
-      return await this.finishNativeResult(
-        record,
-        result as NativeWorkflowResult,
-        this.active.get(command.runId)?.cancelRequested === true,
-        mapper,
-      );
-    } catch (error) {
-      let failure = error;
+      const observer = await this.observeNative(id, native, mapper);
+      let result: NativeWorkflowResult;
       try {
-        await observer.close();
-      } catch (observerError) {
-        failure = observerError;
-      }
-      const cancelled = this.active.get(command.runId)?.cancelRequested === true;
-      return await this.finishNativeResult(record, {
-        status: cancelled ? "canceled" : "failed",
-        error: failure,
-      }, cancelled, mapper);
+        result = await execute(async output => {
+          for (const event of mapper.mapOutput(output)) await this.journal.appendWorkflow(id, event);
+        }) as NativeWorkflowResult;
+      } finally { await observer.close(); }
+      return await this.finishNativeResult(record, result, this.active.get(id)?.cancelRequested === true, mapper);
+    } catch (error) {
+      const cancelled = this.active.get(id)?.cancelRequested === true;
+      return await this.finishNativeResult(record, { status: cancelled ? "canceled" : "failed", error }, cancelled, mapper);
     } finally {
-      this.active.delete(command.runId);
+      // 终态和事件持久化完成前，重复控制命令继续共享同一次执行。
+      this.active.delete(id);
     }
   }
 
@@ -520,6 +643,24 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
       const previous = await this.projectSnapshot(record.snapshot);
       const mapped = mapMastraWorkflowResult({ ...record, snapshot: previous }, result, cancelled);
       if (isWorkflowOutputLimitError(mapped.error)) throw mapped.error;
+      if (this.localRecovery && mapped.status === "succeeded" && !record.tenant && Object.values(previous.nodeInstances ?? {}).some(node => node.status === "failed")) {
+        const checkpoint = await recoverableParallelBranches(record, this.compiler.compile(record.ir, record), previous);
+        if (checkpoint) return await this.finishSnapshot(record, awaitingParallelRecovery(mapped, checkpoint), mapper, previous);
+      }
+      if (this.localRecovery && !record.tenant && !cancelled && result.status === "failed") {
+        const stored = await this.runs.get(record.snapshot.id);
+        if (stored?.archiveWrite && this.workflowArchive) {
+          const checkpoint = await recoverableArchiveCheckpoint(stored, this.compiler.compile(record.ir, record));
+          if (checkpoint) return await this.finishSnapshot(stored,
+            awaitingArchiveReconciliation(mapped, checkpoint.write.nodeId), mapper, previous);
+        }
+        if (stored && (stored.confirmedToolWrites?.length || controlsWorkflowModelFailure(stored))) {
+          const checkpoint = await recoverableAgentCheckpoint(stored, this.compiler.compile(record.ir, record), mapped);
+          if (checkpoint?.kind) {
+            return await this.finishSnapshot(stored, awaitingWorkflowRecovery(mapped, checkpoint), mapper, previous);
+          }
+        }
+      }
       const snapshot = await this.enrichWaitingSnapshot(record, mapped);
       return await this.finishSnapshot(record, snapshot, mapper, previous);
     } catch (error) {
@@ -530,6 +671,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
 
   private async finishSnapshot(record: StoredMastraWorkflowRun, snapshot: WorkflowRunSnapshot, mapper: MastraWorkflowEventMapper, previous = record.snapshot): Promise<WorkflowRunSnapshot> {
     try {
+      snapshot = await this.preserveWriteOutcome(record, snapshot);
       assertWorkflowOutputBudget(snapshot, WORKFLOW_OUTPUT_LIMITS.snapshotBytes);
       // waiting 可恢复状态先持久化；订阅者收到 waiting 后立即审批时必须读到同一状态。
       if (!isTerminalWorkflowRunStatus(snapshot.status)) await this.finishRecord(record, snapshot);
@@ -556,11 +698,24 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
   }
 
   private async failOutputRun(record: StoredMastraWorkflowRun): Promise<WorkflowRunSnapshot> {
-    const failed = workflowOutputFailure(record.snapshot);
+    const failed = await this.preserveWriteOutcome(record, workflowOutputFailure(record.snapshot));
     await this.finishRecord(record, failed);
     await this.journal.appendWorkflow(failed.id, { type: "run.status", status: "failed", error: failed.error });
     logWorkflowRunResult(failed.id, "failed", "output_limit");
     return failed;
+  }
+
+  private async preserveWriteOutcome(record: StoredMastraWorkflowRun, snapshot: WorkflowRunSnapshot): Promise<WorkflowRunSnapshot> {
+    if (!this.localRecovery || record.tenant || (snapshot.status !== "failed" && snapshot.status !== "cancelled") || !snapshot.error) return snapshot;
+    const stored = await this.runs.get(snapshot.id);
+    const [pending] = Object.values(stored?.pendingToolWrites ?? {});
+    if (pending && !isWorkflowOutputLimitError(snapshot.error)) return { ...snapshot, error: {
+      code: WORKFLOW_TOOL_RECONCILIATION_REQUIRED,
+      message: `工具 ${pending.toolId} 的写入结果待核对。请检查外部记录，按原运行复跑已停用。`,
+      nodeId: pending.nodeId, details: { toolId: pending.toolId },
+    } };
+    if (!stored?.confirmedToolWrites?.length && !pending) return snapshot;
+    return { ...snapshot, error: { ...snapshot.error, details: { ...snapshot.error.details, ...(pending ? { unconfirmedToolWrite: true } : { confirmedToolWrite: true }) } } };
   }
 
   private async finishRecord(record: StoredMastraWorkflowRun, snapshot: WorkflowRunSnapshot): Promise<void> {
@@ -573,6 +728,9 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
   private async projectSnapshot(snapshot: WorkflowRunSnapshot): Promise<WorkflowRunSnapshot> {
     if (snapshot.status === "failed" && isWorkflowOutputLimitError(snapshot.error)) return snapshot;
     const projected = projectWorkflowRuntimeEvents(snapshot, await this.journal.listWorkflow(snapshot.id));
+    // 等待快照先于事件保存。重启时旧事件不能覆盖新签发的恢复令牌。
+    if (snapshot.status === "waiting" && snapshot.waiting?.recovery
+      && !isTerminalWorkflowRunStatus(projected.status) && projected.waiting?.recovery?.id !== snapshot.waiting.recovery.id) return snapshot;
     // 早期分支审批可能只持久化了等待快照，旧 journal 没有对应的 run.waiting。
     const current = projected.status === "waiting" && snapshot.status === "waiting" && snapshot.waiting?.waiting
       && !projected.waiting?.waiting && (!projected.waiting || projected.waiting.nodeId === snapshot.waiting.nodeId)
@@ -965,10 +1123,9 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
         true,
       );
       const native = await this.restoreNativeRun(latestRecord);
-      const runningRecord: StoredMastraWorkflowRun = {
-        ...latestRecord,
-        snapshot: { ...latestSnapshot, status: "running", finishedAt: undefined },
-      };
+      const trace = recordWorkflowTrace({ ...latestSnapshot, status: "running", finishedAt: undefined },
+        latestRecord.tenant ? undefined : this.langfuse, "approval");
+      const runningRecord: StoredMastraWorkflowRun = { ...latestRecord, snapshot: trace.snapshot };
       await this.runs.update(runningRecord);
       await this.journal.appendWorkflow(snapshot.id, { type: "run.status", status: "running" });
       const completion = this.executeResume(
@@ -976,6 +1133,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
         native,
         { ...timeoutCommand, resumeData },
         resumeStep,
+        trace.tracingOptions,
       );
       this.active.set(snapshot.id, { native, completion, cancelRequested: false });
       void completion.catch(() => undefined);
@@ -994,7 +1152,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     record: StoredMastraWorkflowRun,
     snapshot: WorkflowRunSnapshot,
   ): Promise<WorkflowRunSnapshot> {
-    if (snapshot.status !== "waiting" || snapshot.waiting?.waiting) return snapshot;
+    if (snapshot.status !== "waiting" || snapshot.waiting?.waiting || snapshot.waiting?.recovery) return snapshot;
     const compiled = this.compiler.compile(record.ir, record);
     const state = await compiled.workflow.getWorkflowRunById(record.nativeRunId, { withNestedWorkflows: true });
     const suspended = state ? getWorkflowSuspendedSteps(state)[0] : undefined;

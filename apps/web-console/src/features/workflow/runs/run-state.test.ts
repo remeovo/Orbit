@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { WorkflowRunSnapshot } from "@orbit/workflow-core";
+import { WORKFLOW_TOOL_RECONCILIATION_REQUIRED, type WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { appendWorkflowRuntimeEvent, applyWorkflowRuntimeEvent, selectWorkflowNodeInstances } from "./run-state";
 
 const run: WorkflowRunSnapshot = {
@@ -31,6 +31,23 @@ describe("workflow run state", () => {
     const second = { id: 2, runId: run.id, at: 2, type: "run.status", status: "running" } as const;
     const first = { id: 1, runId: run.id, at: 1, type: "run.status", status: "queued" } as const;
     expect(appendWorkflowRuntimeEvent(appendWorkflowRuntimeEvent([second], first), second).map((event) => event.id)).toEqual([1, 2]);
+  });
+
+  it("归档重新排队时移除旧核对令牌，成功后清除核对提示", () => {
+    const waiting = applyWorkflowRuntimeEvent(run, {
+      id: 3, runId: run.id, at: 3, type: "run.waiting", nodeId: "archive", reason: "外部归档结果待核对",
+      recovery: { id: "archive-recovery", kind: "tool-reconciliation" },
+    });
+    expect(waiting.waiting?.recovery?.id).toBe("archive-recovery");
+    const queued = applyWorkflowRuntimeEvent(waiting, {
+      id: 4, runId: run.id, at: 4, type: "run.status", status: "queued",
+      error: { code: WORKFLOW_TOOL_RECONCILIATION_REQUIRED, message: "外部归档结果待核对" },
+    });
+    expect(queued).toMatchObject({ status: "queued", waiting: undefined });
+    const finished = applyWorkflowRuntimeEvent(queued, {
+      id: 6, runId: run.id, at: 6, type: "run.status", status: "succeeded",
+    });
+    expect(finished).toMatchObject({ status: "succeeded", error: undefined });
   });
 
   it("按 nodeId + instanceId 分离容器实例，并保留 child run 与审批 waiting", () => {
