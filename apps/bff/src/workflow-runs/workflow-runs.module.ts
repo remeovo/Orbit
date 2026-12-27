@@ -1,3 +1,4 @@
+import { WORKFLOW_WORKER_ENABLED, WorkflowWorkerQueue } from "./workflow-worker-queue.js";
 import { WorkflowRegressionController } from "./workflow-regression.controller.js";
 import { WorkflowRegressionService } from "./workflow-regression.service.js";
 import { WorkflowSchedulesController } from "./workflow-schedules.controller.js";
@@ -27,6 +28,7 @@ export class WorkflowRunsModule {
     workflows: DynamicModule;
     reconcileSpaceRuns?: boolean;
     localMode?: boolean;
+    workflowWorkerEnabled?: boolean;
   }): DynamicModule {
     return {
       module: WorkflowRunsModule,
@@ -36,6 +38,8 @@ export class WorkflowRunsModule {
         OrganizationModelConnectionsRepository,
         SqliteWorkflowRunsRepository,
         { provide: WORKFLOW_RUNS_REPOSITORY, useExisting: SqliteWorkflowRunsRepository },
+        { provide: WORKFLOW_WORKER_ENABLED, useValue: options.workflowWorkerEnabled === true },
+        WorkflowWorkerQueue,
         WorkflowRunsService,
         WorkflowRunCenterService,
         WorkflowApprovalsService,

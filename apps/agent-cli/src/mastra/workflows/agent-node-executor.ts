@@ -13,6 +13,7 @@ import type {
   AgentRuntimePort,
   StreamAgentCommand,
 } from "@orbit/runtime-contracts";
+import { workflowWorkerCheckpoints } from "./worker-checkpoint-context.js";
 import type { WorkflowNodeExecutor } from "../../workflows/executor-registry.js";
 
 type AgentNodeExecutorOptions = {
@@ -119,10 +120,19 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
     const inputs = Object.fromEntries(await Promise.all(Object.entries(config.inputBindings).map(async ([key, value]) => (
       [key, await context.variables.resolveValue(value)]
     ))));
-    context.emitInput?.(inputs, childIdentity, {
-      id: version.id, agentProfileId: version.agentProfileId, version: version.version,
-      contentHash: version.contentHash, modelId: version.modelId,
-    });
+    const scope = workflowWorkerCheckpoints.getStore();
+    const checkpoints = scope?.attemptId === context.runId ? scope : undefined;
+    const saved = checkpoints?.results.get(node.id);
+    const agentVersion = { id: version.id, agentProfileId: version.agentProfileId, version: version.version,
+      contentHash: version.contentHash, modelId: version.modelId };
+    if (saved) {
+      context.signal.throwIfAborted();
+      validateOutput(saved, version, node.id);
+      context.emitInput?.(inputs, context.executionIdentity ?? {}, agentVersion);
+      context.emitLog("info", "Agent output restored from a confirmed Worker checkpoint");
+      return { outputs: { result: saved } };
+    }
+    context.emitInput?.(inputs, childIdentity, agentVersion);
     const command: StreamAgentCommand = {
       runId: childRunId,
       agentId: version.agentProfileId,
@@ -242,22 +252,19 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
         { parentNodeId: node.id, childRunId, agentVersionId: version.id },
       );
     }
-    const schemaDiagnostics = validateWorkflowJsonSchema(output, version.outputSchema, node.id, ["output"]);
-    if (schemaDiagnostics.some((item) => item.severity === "error")) {
-      throw workflowAgentError(
-        "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID",
-        `Agent child run ${childRunId} 的输出不符合发布版本 schema。`,
-        {
-          parentNodeId: node.id,
-          childRunId,
-          agentVersionId: version.id,
-          schemaDiagnostics,
-        },
-      );
-    }
+    validateOutput(output, version, node.id, childRunId);
+    if (checkpoints) await checkpoints.save({ nodeId: node.id, result: output }, context.signal);
     return {
       outputs: { result: output },
       eventIdentity: childIdentity,
     };
+  }
+}
+
+function validateOutput(output: Record<string, unknown>, version: AgentVersion, nodeId: string, childRunId?: string) {
+  const schemaDiagnostics = validateWorkflowJsonSchema(output, version.outputSchema, nodeId, ["output"]);
+  if (schemaDiagnostics.some(item => item.severity === "error")) {
+    throw workflowAgentError("WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID", `${childRunId ? `Agent child run ${childRunId}` : `Agent 节点 ${nodeId}`} 的输出不符合发布版本 schema。`,
+      { parentNodeId: nodeId, childRunId, agentVersionId: version.id, schemaDiagnostics });
   }
 }

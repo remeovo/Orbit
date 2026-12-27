@@ -1,3 +1,5 @@
+import { WorkflowWorkerQueue } from "./workflow-runs/workflow-worker-queue.js";
+import { mountWorkflowWorkerHttp } from "./workflow-runs/workflow-worker-http.js";
 import { WorkflowSchedulesService } from "./workflow-runs/workflow-schedules.service.js";
 import { PersonalWorkbench } from "./workbench/personal-workbench.service.js";
 import { WorkbenchExecution } from "./workbench/workbench-execution.service.js";
@@ -35,6 +37,8 @@ export type BffServerOptions = AppModuleOptions & IdentityOptions & {
 export async function createBffHttpServer(options: BffServerOptions): Promise<Server> {
   const metrics = createWorkflowMetricsMiddleware();
   const identityConfig = resolveIdentityConfig(options);
+  const workerToken = identityConfig.mode === "local" && !options.configureLocalHttp && process.env.ORBIT_WORKFLOW_WORKER_TOKEN !== undefined
+    ? resolveAgentServiceToken({ agentServiceToken: process.env.ORBIT_WORKFLOW_WORKER_TOKEN }) : undefined;
   if (identityConfig.mode === "saas") resolveAgentServiceToken(options);
   if (identityConfig.mode === "saas" && options.configureLocalHttp) throw new Error("Local HTTP configuration requires BFF_MODE=local");
   const saas = identityConfig.mode === "saas" ? createIdentityHttp(identityConfig) : undefined;
@@ -43,7 +47,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
   const organizationWorkbenchEnabled = organizationCsvEnabled || organizationWorkflowsEnabled;
   const traffic = saas ? createTenantHttpLimits() : undefined;
   try {
-    const app = await NestFactory.create<NestExpressApplication>(AppModule.register({ ...options, requireTenantContext: !!saas,
+    const app = await NestFactory.create<NestExpressApplication>(AppModule.register({ ...options, requireTenantContext: !!saas, workflowWorkerEnabled: Boolean(workerToken),
       personalAccessEnabled: identityConfig.mode === "saas" && identityConfig.personalAccess === "restricted",
       organizationSpaceMembership: saas && identityConfig.mode === "saas" && identityConfig.organizationSpaceAccess === "restricted"
         ? saas.store.hasActiveOrganizationMember.bind(saas.store) : undefined,
@@ -61,6 +65,7 @@ export async function createBffHttpServer(options: BffServerOptions): Promise<Se
       organizationChatEnabled: identityConfig.mode === "saas" && identityConfig.chatAccess === "restricted" }), { logger: ["error"] });
     // 公开最小能力，让 Web 在装配业务模块前决定登录与受限入口；不泄露 IdP 配置。
     const expressApp: Express = app.getHttpAdapter().getInstance();
+    if (workerToken) mountWorkflowWorkerHttp(expressApp, app.get(WorkflowWorkerQueue), workerToken);
     options.configureLocalHttp?.(expressApp);
     app.use(metrics);
     app.use(traceWorkflowRequests("bff"));

@@ -29,7 +29,7 @@ import { OrganizationSkillsModule } from "./skills/organization-skills.module.js
 import { OrganizationSessionsModule } from "./sessions/organization-sessions.module.js";
 
 /** BFF 进程启动配置，各领域仅接收自己需要的配置和共享资源。 */
-export type AppModuleOptions = AgentProxyOptions & LocalStoreOptions & SkillRegistryOptions & WorkflowsModuleOptions & { personalAccessEnabled?: boolean; modelCredentials?: OrganizationModelCredentials; organizationChatEnabled?: boolean; organizationSkillsEnabled?: boolean; organizationSpaceMembership?: OrganizationSpaceMembership; organizationSpaceCsvEnabled?: boolean; organizationSpaceWorkflowsEnabled?: boolean; organizationWorkbenchSession?: OrganizationWorkbenchSession };
+export type AppModuleOptions = AgentProxyOptions & LocalStoreOptions & SkillRegistryOptions & WorkflowsModuleOptions & { personalAccessEnabled?: boolean; modelCredentials?: OrganizationModelCredentials; organizationChatEnabled?: boolean; organizationSkillsEnabled?: boolean; organizationSpaceMembership?: OrganizationSpaceMembership; organizationSpaceCsvEnabled?: boolean; organizationSpaceWorkflowsEnabled?: boolean; organizationWorkbenchSession?: OrganizationWorkbenchSession; workflowWorkerEnabled?: boolean };
 
 /** 只装配业务模块和共享资源，不注册业务 controller 或 service。 */
 @Module({})
@@ -42,7 +42,7 @@ export class AppModule {
     const skills = SkillsModule.register(options, store);
     const organizationSkills = OrganizationSkillsModule.register(database, options.organizationSkillsEnabled === true);
     const workflows = WorkflowsModule.register(options, database, versions);
-    const runs = WorkflowRunsModule.register({ runtime, database, versions, workflows, reconcileSpaceRuns: options.organizationSpaceWorkflowsEnabled, localMode: !options.requireTenantContext });
+    const runs = WorkflowRunsModule.register({ runtime, database, versions, workflows, reconcileSpaceRuns: options.organizationSpaceWorkflowsEnabled, localMode: !options.requireTenantContext, workflowWorkerEnabled: options.workflowWorkerEnabled });
     const agents = AgentsModule.register({ store, database, versions, skills, runs, runtime });
     const spaces = AgentSpacesModule.register(database, versions, runtime);
     const organizationSpaces = options.requireTenantContext && options.organizationSpaceMembership

@@ -41,6 +41,12 @@ export function controlsWorkflowModelFailure(record: StoredMastraWorkflowRun): b
     && steps.nodes.every(node => node.kind !== "agent" || node.execution.onError === "fail"));
 }
 
+/** 接管只自动恢复尚未重试的无副作用流程，失败和曾经派发工具的运行继续等待人工处理。 */
+export function canAutoResumeInterruptedWorkflow(record: StoredMastraWorkflowRun, checkpoint: WorkflowRecoveryCheckpoint): boolean {
+  return !checkpoint.kind && !record.recoveryClaim && !record.archiveWrite && !record.confirmedToolWrites?.length
+    && controlsWorkflowModelFailure(record);
+}
+
 /** 核对原生串行检查点，所有 Tool 必须位于已确认的完成前缀。 */
 export async function recoverableAgentCheckpoint(record: StoredMastraWorkflowRun, compiled: CompiledMastraWorkflow,
   observed: WorkflowRunSnapshot = record.snapshot): Promise<WorkflowRecoveryCheckpoint | undefined> {

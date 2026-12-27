@@ -2,6 +2,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createServer } from "node:net";
+import { fileURLToPath } from "node:url";
 import { createBffHttpServer } from "../../../bff/dist/server.js";
 import { readAgentBuilderEvents, type AgentBuilderSession } from "@orbit/runtime-contracts";
 
@@ -14,16 +16,41 @@ export async function createBuilderLiveHttp(connectionRoot: string, port = 0, ag
   const token = "builder-live-isolated-service-token-0123456789";
   const entry = new URL("../../dist/entrypoints/server.js", import.meta.url).href;
   let child: ChildProcess | undefined;
-  function startAgent(port: number) {
+  const supervised = agentEnvironment.ORBIT_RUNTIME_FAILOVER === "1";
+  const workerEvents: Array<{ event: string; pid: number; signal?: NodeJS.Signals; replacement?: boolean }> = [];
+  async function startAgent(port: number) {
+    if (supervised && !port) {
+      const probe = createServer();
+      await new Promise<void>(resolve => probe.listen(0, "127.0.0.1", resolve));
+      const address = probe.address();
+      if (!address || typeof address === "string") throw new Error("隔离 Agent 未分配端口。");
+      port = address.port;
+      await new Promise<void>(resolve => probe.close(() => resolve()));
+    }
     const program = `import { runServer } from ${JSON.stringify(entry)}; const server = await runServer({ port: ${port}, mode: "local", bindAddress: "127.0.0.1" }); console.log("QA_READY:"+server.address().port);`;
-    const processHandle = spawn(process.execPath, ["--input-type=module", "--eval", program], { cwd: agentRoot, env: { ...process.env, NODE_ENV: "test", AGENT_MODE: "local", AGENT_SERVICE_TOKEN: token, AGENT_SKILLHUB_ROOTS: join(bffRoot, "skills"), ...agentEnvironment }, stdio: ["ignore", "pipe", "pipe"] });
+    const args = supervised ? [fileURLToPath(entry)] : ["--input-type=module", "--eval", program];
+    const processHandle = spawn(process.execPath, args, { cwd: agentRoot, env: { ...process.env, NODE_ENV: "test", AGENT_MODE: "local", AGENT_SERVICE_TOKEN: token, AGENT_SKILLHUB_ROOTS: join(bffRoot, "skills"), ...agentEnvironment,
+      ...(supervised ? { AGENT_HTTP_HOST: "127.0.0.1", AGENT_HTTP_PORT: String(port) } : {}),
+    }, stdio: ["ignore", "pipe", "pipe"] });
     child = processHandle;
     processHandle.stderr.resume();
     return new Promise<number>((resolve, reject) => {
       let pending = ""; const timer = setTimeout(() => reject(new Error("隔离 Agent 启动超时。")), 30000);
       processHandle.once("error", () => { clearTimeout(timer); reject(new Error("隔离 Agent 无法启动。")); });
       processHandle.once("exit", () => { clearTimeout(timer); reject(new Error("隔离 Agent 提前退出。")); });
-      processHandle.stdout.on("data", chunk => { pending = (pending + String(chunk)).slice(-8000); const ready = /QA_READY:(\d+)/.exec(pending); if (ready) { clearTimeout(timer); resolve(Number(ready[1])); } });
+      const readLines = (chunk: Buffer) => {
+        const lines = (pending + chunk.toString()).split("\n");
+        pending = (lines.pop() ?? "").slice(-8000);
+        for (const line of lines) {
+          const ready = /^QA_READY:(\d+)$/.exec(line);
+          if (ready) { clearTimeout(timer); resolve(Number(ready[1])); }
+          if (!line.startsWith('{"event":"runtime.worker.')) continue;
+          const event = JSON.parse(line);
+          workerEvents.push(event);
+          if (event.event === "runtime.worker.ready") { clearTimeout(timer); resolve(event.port); }
+        }
+      };
+      processHandle.stdout.on("data", readLines);
     });
   }
   const stopAgent = async (signal: NodeJS.Signals = "SIGTERM") => {
@@ -31,7 +58,7 @@ export async function createBuilderLiveHttp(connectionRoot: string, port = 0, ag
     if (!current?.pid || current.exitCode !== null || current.signalCode !== null) return;
     const done = new Promise<void>(resolve => current.once("exit", () => resolve()));
     current.kill(signal);
-    const timer = setTimeout(() => current.kill("SIGKILL"), 4000);
+    const timer = setTimeout(() => current.kill("SIGKILL"), supervised ? 10_000 : 4_000);
     try { await done; } finally { clearTimeout(timer); }
   };
   let server: Awaited<ReturnType<typeof createBffHttpServer>> | undefined;
@@ -43,7 +70,7 @@ export async function createBuilderLiveHttp(connectionRoot: string, port = 0, ag
     await new Promise<void>(resolve => server!.listen(port, "127.0.0.1", resolve));
     const address = server.address(); if (!address || typeof address === "string") throw new Error("隔离 BFF 无有效端口。");
     const baseUrl = `http://127.0.0.1:${address.port}`;
-    return { root, baseUrl, agentUrl,
+    return { root, baseUrl, agentUrl, workerEvents,
       /** 模拟崩溃后在同一数据目录和端口启动，BFF 继续代理原运行。 */
       async restartAgent() {
         await stopAgent("SIGKILL");

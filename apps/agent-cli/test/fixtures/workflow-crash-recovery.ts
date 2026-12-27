@@ -169,7 +169,7 @@ export async function startContractRecoveryFixture(options: { holdTool?: "write_
     }
     draft = await api<WorkflowDraft>("/api/workflows", source);
     const requests = fixture.requests;
-    return { ...qa, draft, fault, ledger, requests, close };
+    return { ...qa, draft, fault, ledger, models, requests, modelProviderState: fixture.state, close };
   } catch (error) {
     await close();
     throw error;

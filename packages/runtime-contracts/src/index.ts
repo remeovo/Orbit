@@ -35,3 +35,5 @@ export * from "./workflow-run-center.js";
 
 export * from "./workflow-schedules.js";
 export * from "./workbench-files.js";
+
+export * from "./workflow-worker.js";

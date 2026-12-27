@@ -12,6 +12,7 @@ import { getDefaultModel } from "../config/config.js";
 import { resolveAgentDeploymentMode, type AgentDeploymentMode } from "../nest/agent-tenant.middleware.js";
 import { isLocalPersistenceEnabled } from "../config/runtime-config.js";
 import { acquireRuntimeDirectoryLock } from "../mastra/storage/runtime-directory-lock.js";
+import { runLocalRuntimeSupervisor } from "../bootstrap/runtime-supervisor.js";
 import { shutdownMastraRuntime } from "../mastra/instance/factory.js";
 
 /** Agent HTTP 服务的最小生命周期接口。 */
@@ -38,6 +39,8 @@ export type RunServerOptions = AgentServiceAuthOptions & {
   serverFactory?: (service: AgentService) => AgentServerLike | Promise<AgentServerLike>;
   port?: number;
   output?: NodeJS.WritableStream;
+  /** 接替已退出的本地进程时自动续跑符合条件的原运行。 */
+  resumeInterruptedWorkflows?: boolean;
 };
 
 export async function runServer(options: RunServerOptions = {}): Promise<AgentServerLike> {
@@ -60,6 +63,7 @@ export async function runServer(options: RunServerOptions = {}): Promise<AgentSe
         localSpace: mode === "local" && !!agentServiceToken,
         recoverOrganizationWorkflows: mode === "saas",
         recoverLocalWorkflows: localRecovery,
+        resumeInterruptedLocalWorkflows: localRecovery && options.resumeInterruptedWorkflows === true,
       });
     }
     const http = options.serverFactory
@@ -101,8 +105,21 @@ function isDirectRun(): boolean {
   return Boolean(entry && import.meta.url === pathToFileURL(entry).href);
 }
 
+async function startFromCli() {
+  if (process.env.ORBIT_RUNTIME_FAILOVER !== "1") return runServer();
+  if (resolveAgentDeploymentMode() !== "local" || !isLocalPersistenceEnabled()) {
+    throw new Error("ORBIT_RUNTIME_FAILOVER requires persistent local Runtime mode");
+  }
+  await runLocalRuntimeSupervisor(import.meta.url, async replacement => {
+    const server = await runServer({ resumeInterruptedWorkflows: replacement });
+    const address = server.address?.();
+    if (!address || typeof address === "string") throw new Error("Local Runtime worker did not acquire an HTTP port");
+    return address.port;
+  });
+}
+
 if (isDirectRun()) {
-  runServer().catch((err) => {
+  startFromCli().catch((err) => {
     console.error(err);
     process.exit(1);
   });

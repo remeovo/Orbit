@@ -54,7 +54,7 @@ import {
   MastraWorkflowCompilerAdapter,
 } from "../workflows/compiler-adapter.js";
 import { deriveChildAgentRunId } from "../workflows/agent-node-executor.js";
-import { awaitingWorkflowRecovery, controlsWorkflowModelFailure, recoverableAgentCheckpoint, WORKFLOW_RECOVERY_ATTEMPT } from "../workflows/workflow-recovery.js";
+import { awaitingWorkflowRecovery, canAutoResumeInterruptedWorkflow, controlsWorkflowModelFailure, recoverableAgentCheckpoint, WORKFLOW_RECOVERY_ATTEMPT } from "../workflows/workflow-recovery.js";
 import { awaitingParallelRecovery, recoverableParallelBranches } from "../workflows/parallel-recovery.js";
 import { WORKFLOW_PARALLEL_RECOVERY, type ParallelRecoveryPlan } from "../workflows/parallel-recovery-context.js";
 import { awaitingArchiveReconciliation, recoverableArchiveCheckpoint, type WorkflowArchive } from "../workflows/workflow-archive.js";
@@ -188,7 +188,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
   }
 
   /** 取得目录独占锁后，在接收请求前收敛上个进程留下的运行。 */
-  async recoverInterruptedRuns(scope: "organization" | "local" = "organization"): Promise<void> {
+  async recoverInterruptedRuns(scope: "organization" | "local" = "organization", autoResume = false): Promise<void> {
     for await (const record of this.runs.listInterruptedCandidates(scope)) {
       const projected = await this.projectSnapshot(record.snapshot);
       if (isTerminalWorkflowRunStatus(projected.status)) {
@@ -218,7 +218,10 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
                 ? { ...projected, nodeRuns: { ...projected.nodeRuns, [checkpoint.nodeId]: {
                   ...projected.nodeRuns[checkpoint.nodeId]!, status: "failed" as const,
                 } } } : projected;
-              await this.finishSnapshot(record, awaitingWorkflowRecovery(mapped, checkpoint), this.eventMapper(record), projected);
+              const waiting = await this.finishSnapshot(record, awaitingWorkflowRecovery(mapped, checkpoint), this.eventMapper(record), projected);
+              if (autoResume && waiting.waiting?.recovery && canAutoResumeInterruptedWorkflow(record, checkpoint)) {
+                await this.recover({ runId: waiting.id, recoveryId: waiting.waiting.recovery.id });
+              }
             }
             continue;
           }
