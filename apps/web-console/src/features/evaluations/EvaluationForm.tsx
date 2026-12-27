@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { EVALUATION_RUN_LIMIT, EVALUATION_SAMPLE_LIMIT, agentEvaluationVersionIssue, defaultEvaluationGatePolicy, missingEvaluationToolFixture, parseEvaluationDataset, parseEvaluationGatePolicy, parseEvaluationInput, type EvaluationInput, type EvaluationReport, type EvaluationTarget, type RegressionSetVersion } from "@orbit/runtime-contracts";
+import { EVALUATION_RUN_LIMIT, EVALUATION_SAMPLE_LIMIT, agentEvaluationVersionIssue, defaultEvaluationGatePolicy, evaluationTurnsPerGroup, missingEvaluationToolFixture, parseEvaluationDataset, parseEvaluationGatePolicy, parseEvaluationInput, type EvaluationInput, type EvaluationReport, type EvaluationTarget, type RegressionSetVersion } from "@orbit/runtime-contracts";
 import { WorkflowResourceLimitError, type AgentVersion } from "@orbit/workflow-core";
 import { fetchAgentVersions } from "../../api/agents";
 import { fetchWorkflowDrafts, fetchWorkflowVersions } from "../../api/workflows";
@@ -88,10 +88,12 @@ export function EvaluationForm({ onCreate, onClose, seed, source, initialVersion
     return () => { current = false; };
   }, [id, kind, source]);
 
-  const planned = (datasetPreview?.dataset?.cases.length ?? 0) * samples * (single ? 1 : kind === "skill" ? 3 : 2);
+  const runsPerCase = samples * (single ? 1 : kind === "skill" ? 3 : 2);
+  const planned = (datasetPreview?.dataset?.cases.length ?? 0) * runsPerCase;
+  const plannedTurns = datasetPreview?.dataset ? evaluationTurnsPerGroup(datasetPreview.dataset) * runsPerCase : 0;
   const baselineVersion = versions?.find(version => version.id === baseline);
   const canSubmit = Boolean(id && chosenVersion && !chosenVersion.issue && (single || (baselineVersion && !baselineVersion.issue && baseline !== candidate))
-    && datasetPreview?.dataset && planned <= EVALUATION_RUN_LIMIT && !busy);
+    && datasetPreview?.dataset && plannedTurns <= EVALUATION_RUN_LIMIT && !busy);
 
   function choose(id: string) {
     setId(id); setBaseline(""); setCandidate(""); setVersions(undefined); setError("");
@@ -203,8 +205,8 @@ export function EvaluationForm({ onCreate, onClose, seed, source, initialVersion
             </>}
           </>}
           {datasetPreview?.error && <ErrorNotice message={datasetPreview.error} />}
-          {datasetPreview?.dataset && <p className="evaluation-hint text-sm">{datasetPreview.dataset.cases.length} 条用例 · 计划运行 {planned} 次</p>}
-          {planned > EVALUATION_RUN_LIMIT && <ErrorNotice message={`每批评测最多 ${EVALUATION_RUN_LIMIT} 次运行。`} />}
+          {datasetPreview?.dataset && <p className="evaluation-hint text-sm">{datasetPreview.dataset.cases.length} 条用例 · 计划运行 {planned} 次{plannedTurns > planned && ` · 共 ${plannedTurns} 轮模型对话`}</p>}
+          {plannedTurns > EVALUATION_RUN_LIMIT && <ErrorNotice message={`每批评测最多 ${EVALUATION_RUN_LIMIT} 轮模型对话。`} />}
         </fieldset>
       </CardContent>
       <CardFooter className="justify-end"><Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onClose}>取消</Button>

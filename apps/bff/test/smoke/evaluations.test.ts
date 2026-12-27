@@ -44,13 +44,29 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
       res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "Fixture rejected request" } }));
       return;
     }
-    const content = raw.includes("EVAL_INVALID_OUTPUT") || (skill === "v2" && raw.includes("EVAL_CANDIDATE_INVALID")) ? "{}" : JSON.stringify({ owner: skill === "v1" || raw.includes("EVAL_FIXED_OWNER") ? null : "李明", evidence: "整理台账" });
+    let content = raw.includes("EVAL_INVALID_OUTPUT") || (skill === "v2" && raw.includes("EVAL_CANDIDATE_INVALID")) ? "{}" : JSON.stringify({ owner: skill === "v1" || raw.includes("EVAL_FIXED_OWNER") ? null : "李明", evidence: "整理台账" });
     const body = JSON.parse(raw);
-    const testingTools = raw.includes("EVAL_TOOL_ARGUMENTS");
-    const toolResult = body.messages?.find((message: { role: string }) => message.role === "tool");
-    if (testingTools && toolResult) fixtureResponses.push(JSON.stringify(toolResult.content));
-    if (testingTools && !toolResult) offeredToolNames.push((body.tools ?? []).map((tool: { function: { name: string } }) => tool.function.name));
-    const args = { path: raw.includes("EVAL_WRONG_PATH") ? "wrong-record.txt" : "fixture-record.txt" };
+    const messages: { role: string; content?: string }[] = body.messages ?? [];
+    const lastUser = messages.filter(message => message.role === "user").at(-1)?.content ?? "";
+    const dialogue = lastUser.includes("EVAL_DIALOGUE");
+    const first = lastUser.includes("EVAL_DIALOGUE_START");
+    const correct = lastUser.includes("EVAL_DIALOGUE_CORRECT");
+    const wrong = raw.includes("EVAL_WRONG_PATH");
+    const toolResult = messages.find(message => message.role === "tool");
+    const testingTools = dialogue ? first || (!correct && wrong) : raw.includes("EVAL_TOOL_ARGUMENTS");
+    if (dialogue) {
+      const replies = messages.filter(message => message.role === "assistant" && message.content);
+      // Turn three has no owner in its input. The provider must receive actual assistant history.
+      const prior = (correct || wrong ? replies[0] : replies.at(-1))?.content;
+      const previousOwner = prior ? JSON.parse(prior).owner : "缺少上轮回答";
+      content = lastUser.includes("EVAL_DIALOGUE_INVALID") ? "{}" : JSON.stringify({
+        owner: first ? "海港" : correct && previousOwner === "海港" ? "河湾" : previousOwner, evidence: first ? "已读取档案" : "会话回复",
+      });
+    } else {
+      if (testingTools && toolResult) fixtureResponses.push(JSON.stringify(toolResult.content));
+      if (testingTools && !toolResult) offeredToolNames.push((body.tools ?? []).map((tool: { function: { name: string } }) => tool.function.name));
+    }
+    const args = { path: dialogue ? "plan.json" : wrong ? "wrong-record.txt" : "fixture-record.txt" };
     const choices = testingTools && !toolResult
       ? [{ delta: { role: "assistant", tool_calls: [{ index: 0, id: "eval-call", type: "function", function: { name: "read_file", arguments: JSON.stringify(args) } }] }, finish_reason: null },
         { delta: {}, finish_reason: "tool_calls" }]
@@ -303,7 +319,46 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
     expect(evaluationGate(replay)).toBe("passed");
     expect(replay.results[0]?.toolCalls).toEqual([{ toolId: "read_file", args: { path: "fixture-record.txt" } }]);
 
+    async function evaluateDialogue() {
+      const item = { name: "更正项目后沿用历史", inputs: { notes: "EVAL_DIALOGUE_START 项目海港，请先读取 plan.json。" },
+        toolFixtures: [{ toolId: "read_file", description: "Read a plan by path", output: { project: "海港" } }],
+        assertions: [{ kind: "tool_call", toolId: "read_file", count: 1, args: { path: "plan.json" } }],
+        followUps: [
+          { inputs: { notes: "EVAL_DIALOGUE_CORRECT 项目更正为河湾。" } },
+          { inputs: { notes: "EVAL_DIALOGUE_RECALL 当前项目是什么？" }, assertions: [
+            { kind: "equals", path: ["owner"], expected: "河湾" }, { kind: "tool_call", toolId: "read_file", count: 0 },
+          ] },
+        ] };
+      const dialogueDataset = { name: "多轮对话", cases: [item, { ...item, name: "中间轮输出契约失败", followUps: [
+        { inputs: { notes: "EVAL_DIALOGUE_INVALID EVAL_DIALOGUE_CORRECT" } }, item.followUps[1],
+      ] }] };
+      const { data: batch } = await request("evaluations", "POST", { name: "项目更正多轮对照", dataset: dialogueDataset, target: toolTarget }, 202);
+      const completed = await finish(batch.id, 4);
+      expect(completed.scorer).toBe("dialogue-assertions/v3");
+      expect(evaluationGate(completed)).toBe("blocked");
+      expect(completed.results).toMatchObject([
+        { status: "passed", turns: [
+          { output: { owner: "海港" }, toolCalls: [{ toolId: "read_file", args: { path: "plan.json" } }] },
+          { output: { owner: "河湾" }, toolCalls: [], checks: [] },
+          { output: { owner: "河湾" }, toolCalls: [], checks: [{ passed: true }, { passed: true, actual: 0 }] },
+        ] },
+        { status: "failed", turns: [
+          { output: { owner: "海港" } }, { output: { owner: "河湾" } },
+          { output: { owner: "海港" }, toolCalls: [{ toolId: "read_file" }], checks: [{ passed: false }, { passed: false, actual: 1 }] },
+        ] },
+        { status: "failed", failedTurn: 1, turns: [{ output: { owner: "海港" } }] },
+        { status: "failed", failedTurn: 1, turns: [{ output: { owner: "海港" } }] },
+      ]);
+      expect(completed.results.map(row => row.turns?.length)).toEqual([3, 3, 1, 1]);
+      const { data: exported } = await request(`evaluations/${batch.id}/evidence`);
+      expect(exported.report.results).toEqual(completed.results);
+      const { data: captured } = await request("evaluations/regression-sets", "POST", { name: "多轮回归集",
+        source: { evaluationId: batch.id, runId: completed.results[1]!.runId } }, 201);
+      expect(captured.entries[0].item.followUps).toEqual(completed.dataset.cases[0]?.followUps);
+    }
+
     const executablePath = process.env.ORBIT_EVALUATION_BROWSER_EXECUTABLE;
+    if (!executablePath) await evaluateDialogue();
     if (executablePath) {
       const staticServer = createStaticWebFixture();
       const web = await listen(staticServer);
@@ -537,6 +592,19 @@ it("runs Agent acceptance and published version comparisons through Mastra and r
           const toolDiff = comparison.getByRole("region", { name: "工具调用差异" });
           await toolDiff.getByText('"path": "fixture-record.txt"', { exact: true }).waitFor();
           await toolDiff.getByText('"path": "wrong-record.txt"', { exact: true }).waitFor();
+          await evaluateDialogue();
+          await back.click();
+          await history.getByRole("button", { name: "项目更正多轮对照", exact: true }).click();
+          await cases.getByRole("button", { name: /更正项目后沿用历史/ }).click();
+          const dialogue = report.getByRole("region", { name: "多轮对话对比" });
+          await dialogue.getByLabel("查看对话轮次", { exact: true }).click();
+          await dialogue.getByRole("option", { name: "第 3 轮", exact: true }).click();
+          await dialogue.getByRole("region", { name: "基线 · v1" }).getByText("实际匹配 0 次", { exact: true }).waitFor();
+          await dialogue.getByRole("region", { name: "候选 · v2" }).getByText("实际匹配 1 次", { exact: true }).waitFor();
+          await dialogue.getByRole("button", { name: "本轮版本差异", exact: true }).click();
+          await dialogue.getByRole("region", { name: "本轮回答差异" }).getByText('"owner": "河湾"', { exact: true }).waitFor();
+          await dialogue.getByRole("region", { name: "本轮工具调用差异" }).getByText('"path": "plan.json"', { exact: true }).waitFor();
+
 
         } finally { await browser.close(); }
       } finally {

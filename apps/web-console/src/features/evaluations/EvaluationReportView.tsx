@@ -13,6 +13,7 @@ import { WorkflowRunCenterDetail } from "../workflow/runs/components/WorkflowRun
 import { fetchModelConnections } from "../../api/model-connections";
 import { EvaluationAssertionEvidence } from "./EvaluationAssertionEvidence";
 import { EvaluationCaptureCase } from "./EvaluationCaptureCase";
+import { EvaluationDialogue } from "./EvaluationDialogue";
 import { EvaluationComparison } from "./EvaluationComparison";
 import { EvaluationGateDetails } from "./EvaluationGateDetails";
 import { EvaluationExportButton } from "./EvaluationExportButton";
@@ -102,6 +103,9 @@ export function EvaluationReportView({ report, onRetest, onOpenReport, onOpenSet
       mode: report.target.kind === "workflow" ? "production" : "draft", status: result.runStatus ?? "queued", version: null, createdAt: report.createdAt });
   }
 
+  const dialogue = selected?.item.followUps && <EvaluationDialogue key={selected.item.name} item={selected.item} arms={report.arms}
+    results={sampleResults} displayArm={displayArm} onOpenRun={result => open(result, selected.item.name)} />;
+
   return <section className="evaluation-report" aria-label="评测报告">
     <Card size="compact">
       <CardHeader><CardTitle as="h2">{report.name}</CardTitle><CardDescription>{report.datasetName} · {report.dataset.cases.length} 条用例</CardDescription>
@@ -163,8 +167,8 @@ export function EvaluationReportView({ report, onRetest, onOpenReport, onOpenSet
       </Card>
       <div className="grid min-w-0 content-start gap-3">{samplePicker}
         {capture}
-        <EvaluationComparison item={selected.item} arms={report.arms}
-          results={sampleResults} catalog={catalog} onOpenRun={result => open(result, selected.item.name)} />
+        {dialogue ?? <EvaluationComparison item={selected.item} arms={report.arms}
+          results={sampleResults} catalog={catalog} onOpenRun={result => open(result, selected.item.name)} />}
       </div>
     </div> : <section aria-label={single ? "逐例验收结果" : "逐例版本对比"}>
       <Table className="rounded-xl" data={rows} columns={columns} getRowId={row => row.item.name} rowHeight={64}
@@ -179,8 +183,9 @@ export function EvaluationReportView({ report, onRetest, onOpenReport, onOpenSet
         <Button variant="ghost" size="icon" aria-label="关闭用例详情" onClick={() => setCaseName(undefined)}><X size={18} aria-hidden="true" /></Button>
       </header>
       <div className="orbit-drawer-body grid content-start gap-3" data-drawer-no-drag>
-        <WorkspaceDisclosure label="用例输入"><pre>{JSON.stringify(selected.item.inputs, null, 2)}</pre></WorkspaceDisclosure>
         {samplePicker}
+        {dialogue ?? <>
+        <WorkspaceDisclosure label="用例输入"><pre>{JSON.stringify(selected.item.inputs, null, 2)}</pre></WorkspaceDisclosure>
         {baseline && candidate && <EvaluationRunDiffDetails key={selected.item.name} kind={report.target.kind} arms={report.arms} results={sampleResults} />}
         {sampleResults.map(result => <Card size="compact" key={result.arm}>
           <CardHeader><CardTitle as="h3">{displayArm(result.arm)}</CardTitle>
@@ -204,6 +209,7 @@ export function EvaluationReportView({ report, onRetest, onOpenReport, onOpenSet
             <Button size="sm" variant="outline" onClick={() => open(result, selected.item.name)}>查看运行 <ArrowUpRight size={13} aria-hidden="true" /></Button>
           </CardFooter>}
         </Card>)}
+        </>}
         {capture}
       </div>
     </Drawer>}

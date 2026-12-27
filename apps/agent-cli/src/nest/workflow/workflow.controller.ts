@@ -19,6 +19,7 @@ type StartWorkflowRequest = {
   workflow_dependencies?: unknown[];
   agent_dependencies?: unknown[];
   evaluation_tool_fixtures?: StartWorkflowRunCommand["evaluationToolFixtures"];
+  evaluation_follow_ups?: StartWorkflowRunCommand["evaluationFollowUps"];
   approval_policy_ids?: string[];
   required_runtime_capabilities?: string[];
   mode: StartWorkflowRunCommand["mode"];
@@ -64,6 +65,7 @@ export class WorkflowController {
         workflowDependencies: input.workflow_dependencies as StartWorkflowRunCommand["workflowDependencies"],
         agentDependencies: input.agent_dependencies as StartWorkflowRunCommand["agentDependencies"],
         evaluationToolFixtures: input.evaluation_tool_fixtures,
+        evaluationFollowUps: input.evaluation_follow_ups,
         approvalPolicyIds: input.approval_policy_ids,
         requiredRuntimeCapabilities: input.required_runtime_capabilities,
         mode: input.mode,

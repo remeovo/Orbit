@@ -1,13 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { EVALUATION_SCORER, EVALUATION_TOOL_SCORER, parseEvaluationInput, scoreEvaluationCase, type EvaluationCase, type EvaluationReport, type EvaluationTarget } from "@orbit/runtime-contracts";
+import { EVALUATION_SCORER, EVALUATION_TOOL_SCORER, EVALUATION_DIALOGUE_SCORER, parseEvaluationInput, scoreEvaluationCase, type EvaluationCase, type EvaluationResult, type EvaluationTurn, type EvaluationReport, type EvaluationTarget } from "@orbit/runtime-contracts";
 import { createContentHash, isTerminalWorkflowRunStatus, type WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
 import { WorkflowRunsService } from "../workflow-runs/workflow-runs.service.js";
 import { EvaluationRegressionSets } from "./evaluation-regression-sets.service.js";
 import { EvaluationRepository, type EvaluationTaskRow } from "./evaluation-repository.js";
-import { evaluationOutput, evaluationToolCalls } from "./evaluation-output.js";
+import { evaluationDialogue, evaluationOutput, evaluationToolCalls } from "./evaluation-output.js";
 import { EvaluationTargets } from "./evaluation-targets.js";
 
 const runTimeoutMs = 120_000;
@@ -154,6 +154,11 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
     if (!isTerminalWorkflowRunStatus(run.status)) return;
     const durationMs = run.startedAt !== undefined && run.finishedAt !== undefined ? Math.max(0, run.finishedAt - run.startedAt) : undefined;
     const execution = { runStatus: run.status, durationMs };
+    if (item.followUps) {
+      if (scorer !== EVALUATION_DIALOGUE_SCORER) this.repository.finish(run.id, "scoring_error", { ...execution, error: "EVALUATION_SCORING_FAILED" });
+      else this.recordDialogue(run, [item, ...item.followUps], execution);
+      return;
+    }
     if (run.status !== "succeeded") {
       // Schema violations are attributable to the candidate output, unlike provider errors.
       const code = run.error?.code ?? (run.status === "cancelled" ? "EVALUATION_RUN_CANCELLED" : "EVALUATION_RUN_FAILED");
@@ -163,7 +168,7 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     try {
-      if (scorer !== EVALUATION_SCORER && scorer !== EVALUATION_TOOL_SCORER) throw new Error("Unknown scorer version");
+      if (scorer !== EVALUATION_SCORER && scorer !== EVALUATION_TOOL_SCORER && scorer !== EVALUATION_DIALOGUE_SCORER) throw new Error("Unknown scorer version");
       const toolCalls = item.toolFixtures === undefined ? undefined : evaluationToolCalls(run);
       if (item.toolFixtures !== undefined && toolCalls === undefined) {
         this.repository.finish(run.id, "scoring_error", { error: "EVALUATION_TOOL_TRACE_UNAVAILABLE", ...execution });
@@ -174,6 +179,29 @@ export class EvaluationsService implements OnModuleInit, OnModuleDestroy {
       this.repository.finish(run.id, checks.every(check => check.passed) ? "passed" : "failed", { checks, toolCalls, ...execution });
     } catch {
       this.repository.finish(run.id, "scoring_error", { error: "EVALUATION_SCORING_FAILED", ...execution });
+    }
+  }
+
+  private recordDialogue(run: WorkflowRunSnapshot, defined: EvaluationTurn[], execution: Pick<EvaluationResult, "runStatus" | "durationMs">) {
+    const observed = evaluationDialogue(run);
+    try {
+      const turns = observed.turns?.map((turn, index) => ({ ...turn, checks: turn.toolCalls === null ? undefined
+        : scoreEvaluationCase(defined[index]!, turn.output, turn.toolCalls) }));
+      const result = { ...execution, turns, failedTurn: observed.failedTurn };
+      if (run.status !== "succeeded") {
+        const agentError = Object.values(run.nodeRuns).find(node => node.error?.code === "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID")?.error;
+        const error = agentError?.code ?? run.error?.code ?? "EVALUATION_RUN_FAILED";
+        const status = run.status === "cancelled" ? "cancelled" : error === "WORKFLOW_AGENT_OUTPUT_SCHEMA_INVALID" ? "failed" : "execution_error";
+        this.repository.finish(run.id, status, { ...result, error });
+        return;
+      }
+      if (!turns || turns.length !== defined.length || turns.some(turn => !turn.checks)) {
+        this.repository.finish(run.id, "scoring_error", { ...result, error: "EVALUATION_DIALOGUE_TRACE_UNAVAILABLE" });
+        return;
+      }
+      this.repository.finish(run.id, turns.every(turn => turn.checks?.every(check => check.passed)) ? "passed" : "failed", result);
+    } catch {
+      this.repository.finish(run.id, "scoring_error", { ...execution, error: "EVALUATION_SCORING_FAILED" });
     }
   }
 }

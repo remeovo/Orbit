@@ -1,3 +1,4 @@
+import { parseEvaluationFollowUps, type EvaluationTurnEvidence } from "./evaluation-dialogue.js";
 import { EVALUATION_TOOL_TRACE_LIMIT, isEvaluationToolId, parseEvaluationToolFixtures,
   type EvaluationToolAssertion, type EvaluationToolCall, type EvaluationToolFixture } from "./evaluation-tools.js";
 import { parseEvaluationGatePolicy, type EvaluationGateDecision, type EvaluationGatePolicy, type EvaluationGateStatus } from "./evaluation-gate.js";
@@ -5,11 +6,13 @@ import type { RegressionSetVersionRef } from "./evaluation-regression-sets.js";
 import { assertWorkflowInputBudget, assertWorkflowJsonBudget, stableSerialize, type AgentOutputMode, type AgentVersion, type WorkflowRunStatus, type WorkflowVersion } from "@orbit/workflow-core";
 
 export * from "./evaluation-gate.js";
+export * from "./evaluation-dialogue.js";
 export * from "./evaluation-tools.js";
 
 export const EVALUATION_SCORER = "json-assertions/v1";
 export const EVALUATION_TOOL_SCORER = "json-and-tool-assertions/v2";
-export type EvaluationScorer = typeof EVALUATION_SCORER | typeof EVALUATION_TOOL_SCORER;
+export const EVALUATION_DIALOGUE_SCORER = "dialogue-assertions/v3";
+export type EvaluationScorer = typeof EVALUATION_SCORER | typeof EVALUATION_TOOL_SCORER | typeof EVALUATION_DIALOGUE_SCORER;
 export const EVALUATION_CASE_LIMIT = 30;
 export const EVALUATION_SAMPLE_LIMIT = 5;
 export const EVALUATION_RUN_LIMIT = 90;
@@ -19,8 +22,11 @@ export type EvaluationAssertion = EvaluationToolAssertion | ({ path: string[] } 
   | { kind: "quote"; input: string }
 ));
 
-/** 固定业务输入及判定规则。路径为空时比较整个输出。 */
-export type EvaluationCase = { name: string; inputs: Record<string, unknown>; assertions: EvaluationAssertion[]; toolFixtures?: EvaluationToolFixture[] };
+/** Fixed input and assertions for a single turn. */
+export type EvaluationTurn = { inputs: Record<string, unknown>; assertions: EvaluationAssertion[] };
+/** A case starts with one turn and can include scripted follow-up turns. */
+export type EvaluationCase = EvaluationTurn & { name: string; toolFixtures?: EvaluationToolFixture[]; followUps?: EvaluationTurn[] };
+export type EvaluationTurnResult = EvaluationTurnEvidence & { checks?: EvaluationCheck[] };
 export type EvaluationDataset = { name: string; cases: EvaluationCase[] };
 
 /** Agent 单版验收或发布版本对比。Skill 通过宿主 Agent 的固定绑定选择版本。 */
@@ -41,9 +47,10 @@ export type EvaluationArm = {
 };
 export type EvaluationStatus = "queued" | "running" | "passed" | "failed" | "execution_error" | "scoring_error" | "cancelled";
 export type EvaluationCheck = { path: string[]; passed: boolean; actual?: unknown; reason?: "missing" | "different" | "not_in_source" | "tool_count" };
+/** failedTurn is the zero-based index of the turn that stopped the dialogue. */
 export type EvaluationResult = {
   caseIndex: number; sampleIndex?: number; arm: EvaluationArm["key"]; runId: string; status: EvaluationStatus;
-  runStatus?: WorkflowRunStatus; durationMs?: number; checks?: EvaluationCheck[]; toolCalls?: EvaluationToolCall[]; error?: string;
+  runStatus?: WorkflowRunStatus; durationMs?: number; checks?: EvaluationCheck[]; toolCalls?: EvaluationToolCall[]; turns?: EvaluationTurnResult[]; failedTurn?: number; error?: string;
 };
 export type EvaluationSummary = {
   id: string; name: string; target: EvaluationTarget; datasetName: string; createdAt: number;
@@ -95,6 +102,11 @@ export function agentEvaluationVersionIssue(version: Pick<AgentVersion, "modelId
   return undefined;
 }
 
+/** Count conversational turns separately from the persisted number of sample runs. */
+export function evaluationTurnsPerGroup(dataset: EvaluationDataset) {
+  return dataset.cases.reduce((total, item) => total + 1 + (item.followUps?.length ?? 0), 0);
+}
+
 /** 在启动模型之前校验完整数据集与评分规则。 */
 export function parseEvaluationInput(value: unknown): EvaluationInput {
   assertWorkflowJsonBudget(value, 96 * 1024);
@@ -116,13 +128,14 @@ export function parseEvaluationInput(value: unknown): EvaluationInput {
     parsedTarget = kind === "skill" ? { kind, id, baseline, candidate, skillId: text(target.skillId, "Skill ID") } : { kind, id, baseline, candidate };
   }
   const dataset = parseEvaluationDataset(body.dataset);
+  if (kind === "workflow" && dataset.cases.some(item => item.followUps)) throw new TypeError("多轮评测仅支持 Agent 和 Skill。");
   if (kind === "workflow" && dataset.cases.some(item => item.toolFixtures !== undefined)) throw new TypeError("工具夹具与调用断言仅支持 Agent 和 Skill 评测。");
   const samples = body.samplesPerCase === undefined ? 1 : body.samplesPerCase;
   if (typeof samples !== "number" || !Number.isInteger(samples) || samples < 1 || samples > EVALUATION_SAMPLE_LIMIT) {
     throw new TypeError(`采样次数须为 1 至 ${EVALUATION_SAMPLE_LIMIT} 的整数。`);
   }
   const groups = parsedTarget.mode === "single" ? 1 : parsedTarget.kind === "skill" ? 3 : 2;
-  if (groups * samples * dataset.cases.length > EVALUATION_RUN_LIMIT) throw new TypeError(`每批评测最多 ${EVALUATION_RUN_LIMIT} 次运行。`);
+  if (groups * samples * evaluationTurnsPerGroup(dataset) > EVALUATION_RUN_LIMIT) throw new TypeError(`每批评测最多 ${EVALUATION_RUN_LIMIT} 轮模型对话。`);
   return { name: text(body.name, "实验名称", 80), target: parsedTarget, dataset, samplesPerCase: samples, gatePolicy: parseEvaluationGatePolicy(body.gatePolicy, parsedTarget) };
 }
 
@@ -139,41 +152,55 @@ export function parseEvaluationDataset(value: unknown): EvaluationDataset {
     const name = text(item.name, "用例名称", 80);
     if (names.has(name)) throw new TypeError(`用例名称重复：${name}。`);
     names.add(name);
-    const inputs = record(item.inputs);
-    assertWorkflowInputBudget(inputs);
-    if (!Array.isArray(item.assertions) || !item.assertions.length || item.assertions.length > 12) throw new TypeError(`${name} 需要 1 至 12 条断言。`);
     const toolFixtures = item.toolFixtures === undefined ? undefined : parseEvaluationToolFixtures(item.toolFixtures);
-    const assertions = item.assertions.map((entry): EvaluationAssertion => {
-      const assertion = record(entry);
-      if (assertion.kind === "tool_call") {
-        const { toolId, count, args } = assertion;
-        if (!isEvaluationToolId(toolId) || !toolFixtures?.some(fixture => fixture.toolId === toolId)) throw new TypeError(`${name} 的工具调用断言需要同名工具夹具。`);
-        if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > EVALUATION_TOOL_TRACE_LIMIT || Object.hasOwn(assertion, "path")) {
-          throw new TypeError(`${name} 的工具调用次数须为 0 至 ${EVALUATION_TOOL_TRACE_LIMIT} 的整数，且无需输出路径。`);
-        }
-        return { kind: "tool_call", toolId, count, ...(args === undefined ? {} : { args: record(args) }) };
-      }
-      if (!Array.isArray(assertion.path) || assertion.path.length > 10 || assertion.path.some(key => typeof key !== "string" || !key || key.length > 128)) {
-        throw new TypeError(`${name} 的断言路径无效。`);
-      }
-      const path = assertion.path as string[];
-      if (assertion.kind === "equals" && Object.hasOwn(assertion, "expected") && assertion.expected !== undefined) {
-        return { kind: "equals", path, expected: assertion.expected };
-      }
-      if (assertion.kind === "quote") {
-        const input = text(assertion.input, "原文字段");
-        if (!Object.hasOwn(inputs, input) || typeof inputs[input] !== "string") throw new TypeError(`${name} 的原文字段必须引用输入中的文本。`);
-        return { kind: "quote", path, input };
-      }
-      throw new TypeError(`${name} 包含无效断言。`);
-    });
-    return { name, inputs, assertions, ...(toolFixtures === undefined ? {} : { toolFixtures }) };
+    let followUps: EvaluationTurn[] | undefined;
+    if (item.followUps !== undefined) {
+      if (!Array.isArray(item.followUps)) throw new TypeError(`${name} 的追问需要数组。`);
+      const scripted = item.followUps.map(record);
+      const inputs = parseEvaluationFollowUps(scripted.map(turn => turn.inputs));
+      followUps = scripted.map((turn, index) => parseEvaluationTurn({ ...turn, inputs: inputs[index] }, `${name} 第 ${index + 2} 轮`, toolFixtures, true));
+    }
+    const first = parseEvaluationTurn(item, name, toolFixtures, followUps !== undefined);
+    if (followUps && [first, ...followUps].every(turn => !turn.assertions.length)) throw new TypeError(`${name} 的对话至少需要一条断言。`);
+    return { name, ...first, ...(toolFixtures === undefined ? {} : { toolFixtures }), ...(followUps ? { followUps } : {}) };
   });
   return { name: text(dataset.name, "数据集名称", 80), cases };
 }
 
+function parseEvaluationTurn(item: Record<string, unknown>, name: string, toolFixtures: EvaluationToolFixture[] | undefined, optional: boolean): EvaluationTurn {
+  const inputs = record(item.inputs);
+  assertWorkflowInputBudget(inputs);
+  const entries = item.assertions === undefined && optional ? [] : item.assertions;
+  if (!Array.isArray(entries) || (!optional && !entries.length) || entries.length > 12) throw new TypeError(`${name} 需要 ${optional ? 0 : 1} 至 12 条断言。`);
+  const assertions = entries.map((entry): EvaluationAssertion => {
+    const assertion = record(entry);
+    if (assertion.kind === "tool_call") {
+      const { toolId, count, args } = assertion;
+      if (!isEvaluationToolId(toolId) || !toolFixtures?.some(fixture => fixture.toolId === toolId)) throw new TypeError(`${name} 的工具调用断言需要同名工具夹具。`);
+      if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > EVALUATION_TOOL_TRACE_LIMIT || Object.hasOwn(assertion, "path")) {
+        throw new TypeError(`${name} 的工具调用次数须为 0 至 ${EVALUATION_TOOL_TRACE_LIMIT} 的整数，且无需输出路径。`);
+      }
+      return { kind: "tool_call", toolId, count, ...(args === undefined ? {} : { args: record(args) }) };
+    }
+    if (!Array.isArray(assertion.path) || assertion.path.length > 10 || assertion.path.some(key => typeof key !== "string" || !key || key.length > 128)) {
+      throw new TypeError(`${name} 的断言路径无效。`);
+    }
+    const path = assertion.path as string[];
+    if (assertion.kind === "equals" && Object.hasOwn(assertion, "expected") && assertion.expected !== undefined) {
+      return { kind: "equals", path, expected: assertion.expected };
+    }
+    if (assertion.kind === "quote") {
+      const input = text(assertion.input, "原文字段");
+      if (!Object.hasOwn(inputs, input) || typeof inputs[input] !== "string") throw new TypeError(`${name} 的原文字段必须引用输入中的文本。`);
+      return { kind: "quote", path, input };
+    }
+    throw new TypeError(`${name} 包含无效断言。`);
+  });
+  return { inputs, assertions };
+}
+
 /** 只读自有字段，确定性判分，并限制报告里的实际值大小。 */
-export function scoreEvaluationCase(item: EvaluationCase, output: unknown, toolCalls?: readonly EvaluationToolCall[]): EvaluationCheck[] {
+export function scoreEvaluationCase(item: EvaluationTurn, output: unknown, toolCalls?: readonly EvaluationToolCall[]): EvaluationCheck[] {
   return item.assertions.map(assertion => {
     if (assertion.kind === "tool_call") {
       if (toolCalls === undefined) throw new TypeError("缺少完整的工具调用记录。");

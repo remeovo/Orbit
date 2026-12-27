@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
-import { EVALUATION_SCORER, EVALUATION_TOOL_SCORER, type EvaluationScorer, type EvaluationArm, type EvaluationCase, type EvaluationDataset, type EvaluationGatePolicy, type EvaluationHistoryPage, type EvaluationInput, type EvaluationReport, type EvaluationResult, type EvaluationStatus, type EvaluationSummary, type EvaluationTarget, type RegressionSetVersionRef } from "@orbit/runtime-contracts";
+import { EVALUATION_SCORER, EVALUATION_TOOL_SCORER, EVALUATION_DIALOGUE_SCORER, type EvaluationScorer, type EvaluationArm, type EvaluationCase, type EvaluationDataset, type EvaluationGatePolicy, type EvaluationHistoryPage, type EvaluationInput, type EvaluationReport, type EvaluationResult, type EvaluationStatus, type EvaluationSummary, type EvaluationTarget, type RegressionSetVersionRef } from "@orbit/runtime-contracts";
 import { stableSerialize } from "@orbit/workflow-core";
 import { WorkflowDatabase } from "../storage/workflow-database.js";
 import { WorkflowRunControlError } from "../workflow-runs/workflow-runs.errors.js";
@@ -25,7 +25,8 @@ export class EvaluationRepository {
     const db = this.storage.database;
     const datasetJson = stableSerialize(input.dataset);
     const samplesPerCase = input.samplesPerCase ?? 1;
-    const scorer = input.dataset.cases.some(item => item.toolFixtures !== undefined) ? EVALUATION_TOOL_SCORER : EVALUATION_SCORER;
+    const scorer = input.dataset.cases.some(item => item.followUps) ? EVALUATION_DIALOGUE_SCORER
+      : input.dataset.cases.some(item => item.toolFixtures !== undefined) ? EVALUATION_TOOL_SCORER : EVALUATION_SCORER;
     db.transaction(() => {
       if (db.prepare("select 1 from evaluation_tasks where status in ('queued','running') limit 1").get()) {
         throw new WorkflowRunControlError(409, "EVALUATION_BUSY", "已有评测在运行，请等待完成。");
@@ -68,7 +69,7 @@ export class EvaluationRepository {
     const gatePolicy = row.gate_policy_json ? JSON.parse(row.gate_policy_json) as EvaluationGatePolicy : undefined;
     return { ...summarize(row), ...(gatePolicy ? { gatePolicy } : {}), ...(regressionVersion ? { regressionVersion } : {}), ...(row.source_evaluation_id ? { sourceEvaluationId: row.source_evaluation_id } : {}), dataset: JSON.parse(dataset) as EvaluationDataset, datasetHash: row.dataset_hash, scorer: row.scorer,
       arms: JSON.parse(row.arms_json) as EvaluationArm[], results: tasks.map(task => ({ caseIndex: task.case_index, sampleIndex: task.sample_index,
-        arm: task.arm, runId: task.run_id, status: task.status, ...(task.result_json ? JSON.parse(task.result_json) as Pick<EvaluationResult, "runStatus" | "durationMs" | "checks" | "toolCalls" | "error"> : {}) })) };
+        arm: task.arm, runId: task.run_id, status: task.status, ...(task.result_json ? JSON.parse(task.result_json) as Pick<EvaluationResult, "runStatus" | "durationMs" | "checks" | "toolCalls" | "turns" | "failedTurn" | "error"> : {}) })) };
   }
 
   specification(id: string, index: number) {
@@ -100,7 +101,7 @@ export class EvaluationRepository {
       and not exists (select 1 from evaluation_tasks where status='running')`).run(now, runId).changes === 1;
   }
 
-  finish(runId: string, status: Exclude<EvaluationStatus, "queued" | "running">, result: Pick<EvaluationResult, "runStatus" | "checks" | "durationMs" | "toolCalls" | "error">) {
+  finish(runId: string, status: Exclude<EvaluationStatus, "queued" | "running">, result: Pick<EvaluationResult, "runStatus" | "checks" | "durationMs" | "toolCalls" | "turns" | "failedTurn" | "error">) {
     this.storage.database.prepare("update evaluation_tasks set status=?, result_json=? where run_id=? and status='running'")
       .run(status, JSON.stringify(result), runId);
   }

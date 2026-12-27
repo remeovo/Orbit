@@ -63,8 +63,10 @@ export class EvaluationTargets {
       ? await this.control(this.agent(target.id, target.baseline, [item]), target.skillId)
       : this.agent(target.id, arm.versionId, [item]);
     if (version.contentHash !== arm.contentHash) invalid("Agent 执行版本已经变更。");
+    const followUps = item.followUps?.map(turn => turn.inputs);
     const fixtures = toolFixtures?.filter(fixture => version.toolPolicy.allowedToolIds.includes(fixture.toolId));
-    return this.runs.startAgentTest(createAgentTestWorkflow(version, inputs), version, { testInputs: inputs }, runId, fixtures);
+    return this.runs.startAgentTest(createAgentTestWorkflow(version, inputs, 1 + (followUps?.length ?? 0)), version, { testInputs: inputs }, runId,
+      { evaluationToolFixtures: fixtures, evaluationFollowUps: followUps });
   }
 
   /** 读取固定版本证据。历史记录可用性不受当前执行准入规则影响。 */

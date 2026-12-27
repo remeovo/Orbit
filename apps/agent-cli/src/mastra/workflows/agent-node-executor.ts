@@ -6,9 +6,10 @@ import {
   validateWorkflowJsonSchema,
   type AgentVersion,
   type AgentNodeConfig,
+  type WorkflowExecutionEventIdentity,
 } from "@orbit/workflow-core";
-import { EVALUATION_TOOL_TRACE_BYTES, EVALUATION_TOOL_TRACE_LIMIT, EVALUATION_TOOL_TRACE_OUTPUT,
-  type EvaluationToolCall, type EvaluationToolFixture,
+import { EVALUATION_DIALOGUE_OUTPUT, EVALUATION_TURN_OUTPUT_BYTES, EVALUATION_TOOL_TRACE_BYTES, EVALUATION_TOOL_TRACE_LIMIT, EVALUATION_TOOL_TRACE_OUTPUT,
+  type EvaluationToolCall, type EvaluationToolFixture, type EvaluationTurnEvidence,
 } from "@orbit/runtime-contracts";
 import type {
   AgentRunResult,
@@ -127,7 +128,7 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
       contentHash: version.contentHash, modelId: version.modelId,
     });
     const fixtures = context.requestContext?.__evaluationToolFixtures as EvaluationToolFixture[] | undefined;
-    const command: StreamAgentCommand = {
+    const command: StreamAgentCommand & { runId: string } = {
       ...(fixtures === undefined ? {} : { evaluationToolFixtures: fixtures, memory: false }),
       runId: childRunId,
       agentId: version.agentProfileId,
@@ -158,6 +159,43 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
         allowedSkillIds: version.skillPolicy.bindings.map((binding) => binding.skillId),
       },
     };
+    const followUps = context.requestContext?.__evaluationFollowUps as Record<string, unknown>[] | undefined;
+    if (!followUps) {
+      const first = await this.runTurn(context, command, version, childIdentity);
+      return { outputs: { result: first.output, ...(fixtures === undefined ? {} : { [EVALUATION_TOOL_TRACE_OUTPUT]: first.toolCalls }) }, eventIdentity: childIdentity };
+    }
+
+    const turns: EvaluationTurnEvidence[] = [];
+    const messages = [...command.messages];
+    const userInputs = [inputs, ...followUps];
+    for (const [index, input] of userInputs.entries()) {
+      try {
+        context.signal.throwIfAborted();
+        const runId = index === 0 ? childRunId : stableId("agent-dialogue-turn", [childRunId, String(index)]);
+        if (index > 0) messages.push({ role: "user", content: stableSerialize(input) });
+        const turn = await this.runTurn(context, { ...command, runId, messages: [...messages],
+          requestContext: { ...command.requestContext, childRunId: runId } }, version, childIdentity);
+        if (Buffer.byteLength(turn.text) > EVALUATION_TURN_OUTPUT_BYTES) {
+          throw workflowAgentError("WORKFLOW_AGENT_DIALOGUE_OUTPUT_LIMIT", "本轮回答超过多轮评测的回放上限。");
+        }
+        turns.push({ output: turn.output, toolCalls: turn.toolCalls });
+        // Feed the actual reply back within this case. Runtime Memory remains disabled.
+        messages.push({ role: "assistant", content: turn.text });
+      } catch (error) {
+        const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "WORKFLOW_AGENT_FAILED";
+        throw workflowAgentError(code, error instanceof Error ? error.message : String(error), {
+          ...(error instanceof Error && "details" in error && typeof error.details === "object" ? error.details : {}),
+          [EVALUATION_DIALOGUE_OUTPUT]: turns, failedTurn: index,
+        });
+      }
+    }
+    return { outputs: { result: turns.at(-1)!.output, [EVALUATION_DIALOGUE_OUTPUT]: turns }, eventIdentity: childIdentity };
+  }
+
+  private async runTurn(context: Parameters<WorkflowNodeExecutor["execute"]>[0], command: StreamAgentCommand & { runId: string },
+    version: AgentVersion, childIdentity: WorkflowExecutionEventIdentity) {
+    const { runId: childRunId, evaluationToolFixtures: fixtures } = command;
+    const { node } = context;
     const toolCalls = new Map<string, EvaluationToolCall>();
     let toolTraceBytes = 0;
     let incompleteTrace = false;
@@ -267,10 +305,8 @@ export class MastraWorkflowAgentNodeExecutor implements WorkflowNodeExecutor {
       );
     }
     return {
-      outputs: { result: output, ...(fixtures === undefined ? {} : {
-        [EVALUATION_TOOL_TRACE_OUTPUT]: incompleteTrace || final.toolExecutions.some(call => !toolCalls.has(call.callId)) ? null : [...toolCalls.values()],
-      }) },
-      eventIdentity: childIdentity,
+      output, text: final.text,
+      toolCalls: incompleteTrace || final.toolExecutions.some(call => !toolCalls.has(call.callId)) ? null : [...toolCalls.values()],
     };
   }
 }

@@ -128,3 +128,14 @@ it("scores exact tool arguments and zero-call requirements independently of the 
     .toThrow(/Agent/);
   expect(() => parseEvaluationInput({ ...input, dataset: { ...input.dataset, cases: [{ ...item, toolFixtures: [] }] } })).toThrow(/夹具/);
 });
+
+it("preserves scripted follow-ups, checks their own input, and budgets model turns", () => {
+  const item = { ...input.dataset.cases[0], assertions: [], followUps: [{ inputs: { correction: "改由王昕执行。" },
+    assertions: [{ kind: "quote", path: ["evidence"], input: "correction" }] }] };
+  const experiment = { ...input, dataset: { ...input.dataset, cases: [item] } };
+  expect(parseEvaluationInput(experiment).dataset.cases[0]).toEqual(item);
+  expect(() => parseEvaluationInput({ ...experiment, target: { ...input.target, kind: "workflow" } })).toThrow(/多轮/);
+  expect(() => parseEvaluationInput({ ...experiment, dataset: { ...input.dataset, cases: [{ ...item, followUps: [] }] } })).toThrow(/追问/);
+  const cases = Array.from({ length: 16 }, (_value, index) => ({ ...item, name: `多轮 ${index + 1}` }));
+  expect(() => parseEvaluationInput({ ...experiment, dataset: { ...input.dataset, cases }, samplesPerCase: 3 })).toThrow(/90/);
+});

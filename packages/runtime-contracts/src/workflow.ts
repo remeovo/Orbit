@@ -32,6 +32,8 @@ export type StartWorkflowRunCommand = {
   agentDependencies?: AgentVersion[];
   /** 仅用于可信产品层创建的本地 Agent 独立评测。 */
   evaluationToolFixtures?: EvaluationToolFixture[];
+  /** Ordered user inputs after the initial Agent evaluation turn. */
+  evaluationFollowUps?: Record<string, unknown>[];
   /** 由可信产品层确认可用的审批策略 identity；仅用于确定性运行时编译。 */
   approvalPolicyIds?: string[];
 };

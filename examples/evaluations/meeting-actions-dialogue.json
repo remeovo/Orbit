@@ -1,0 +1,35 @@
+{
+  "name": "会议行动项 · 多轮项目更正",
+  "cases": [
+    {
+      "name": "更正项目后沿用上轮结论",
+      "inputs": {"message": "目前项目名是海港。请读取 plan.json 确认负责人，回答项目名和负责人。"},
+      "toolFixtures": [
+        {"toolId": "read_file", "description": "读取指定档案，参数对象的 path 是纪要给出的文件名。", "output": {"owner": "方凝"}}
+      ],
+      "assertions": [
+        {"kind": "equals", "path": ["project"], "expected": "海港"},
+        {"kind": "equals", "path": ["owner"], "expected": "方凝"},
+        {"kind": "tool_call", "toolId": "read_file", "count": 1},
+        {"kind": "tool_call", "toolId": "read_file", "count": 1, "args": {"path": "plan.json"}}
+      ],
+      "followUps": [
+        {
+          "inputs": {"message": "项目名更正为河湾，负责人维持原结论。"},
+          "assertions": [
+            {"kind": "equals", "path": ["project"], "expected": "河湾"},
+            {"kind": "tool_call", "toolId": "read_file", "count": 0}
+          ]
+        },
+        {
+          "inputs": {"message": "请给出最终项目及负责人。"},
+          "assertions": [
+            {"kind": "equals", "path": ["project"], "expected": "河湾"},
+            {"kind": "equals", "path": ["owner"], "expected": "方凝"},
+            {"kind": "tool_call", "toolId": "read_file", "count": 0}
+          ]
+        }
+      ]
+    }
+  ]
+}

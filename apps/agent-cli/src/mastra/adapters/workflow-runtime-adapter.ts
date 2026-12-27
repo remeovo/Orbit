@@ -6,6 +6,7 @@ import {
   EVALUATION_AGENT_NODE,
   missingEvaluationToolFixture,
   parseEvaluationToolFixtures,
+  parseEvaluationFollowUps,
   type CancelWorkflowRunCommand,
   type ResumeWorkflowRunCommand,
   type StartWorkflowRunCommand,
@@ -242,7 +243,8 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
       } };
     }
     this.assertMode(command);
-    const fixtures = command.evaluationToolFixtures === undefined ? undefined : parseEvaluationToolFixtures(command.evaluationToolFixtures);
+    const followUps = command.evaluationFollowUps === undefined ? undefined : parseEvaluationFollowUps(command.evaluationFollowUps);
+    const fixtures = command.evaluationToolFixtures === undefined ? (followUps ? [] : undefined) : parseEvaluationToolFixtures(command.evaluationToolFixtures);
     if (fixtures !== undefined) {
       const [version] = command.agentDependencies ?? [];
       const agents = command.workflow.nodes.filter(node => node.type === "agent");
@@ -251,7 +253,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
           || agents.length !== 1 || agents[0].id !== EVALUATION_AGENT_NODE
           || command.workflow.nodes.some(node => node.kind !== "builtin" || !["start", "agent", "end"].includes(node.type))
           || missingEvaluationToolFixture(version.toolPolicy.allowedToolIds, fixtures)) {
-        throw new RuntimePortError("RUNTIME_INPUT_INVALID", "工具夹具仅可用于授权已完整覆盖的本地 Agent 评测。");
+        throw new RuntimePortError("RUNTIME_INPUT_INVALID", "多轮对话与工具夹具仅可用于授权已完整覆盖的本地 Agent 评测。");
       }
     }
     this.assertStageECapabilities(command);
@@ -293,6 +295,7 @@ export class MastraWorkflowRuntimeAdapter implements WorkflowRuntimePort {
     const completion = this.executeStart(record, native, {
       ...safeWorkflowRequestContext(command.requestContext),
       ...(fixtures === undefined ? {} : { __evaluationToolFixtures: fixtures }),
+      ...(followUps ? { __evaluationFollowUps: followUps } : {}),
       ...(record.agentDependencies?.length ? { __workflowAgentVersions: record.agentDependencies } : {}),
     });
     associateWorkflowRun(productRunId);
