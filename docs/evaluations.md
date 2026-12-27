@@ -79,6 +79,10 @@ CLI 的 `eval start --file` 可在实验 JSON 中加入 `"gatePolicy":{"minCandi
 
 数据集的 `equals` 按 JSON 值判定，字段缺失和显式 `null` 各自有独立含义，路径 `[]` 表示完整输出。`quote` 按 `input` 指定用例里的原文字段。一个用例的所有断言通过才记为通过。项目的协议测试使用固定模型响应验证评测链路，真实模型实验需要另行运行并记录条件与结果。
 
+## 真实模型实验
+
+[会议行动项 Agent 真实模型评测](meeting-actions-live-evaluation.md)记录了 DeepSeek 版本对比、独立验收集和复现方式。
+
 ## 工具调用断言
 
 Agent 单版验收、Agent 版本对比和 Skill 对比都可以验证工具调用。为用例逐项声明发布版本授权工具的 `toolFixtures`，填写工具 ID、模型可见的说明以及固定 JSON 返回值。各比较组只看到自己版本授权的工具。缺少任何已授权工具的夹具会在提交时被拒绝。
