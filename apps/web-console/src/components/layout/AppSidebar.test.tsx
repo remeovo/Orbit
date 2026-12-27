@@ -28,7 +28,7 @@ function renderSidebar({ conversations = [], spaces = [], assignments = {}, acti
 describe("AppSidebar", () => {
   it("保留工作台入口，并在目录下方展示最近对话", () => {
     const markup = renderSidebar();
-    for (const label of ["新聊天", "快速查找", "主页", "Agent", "Workflow", "Skills", "设置"]) {
+    for (const label of ["新聊天", "快速查找", "主页", "Agent", "Workflow", "Skills", "评测", "设置"]) {
       expect(markup).toContain(`aria-label="${label}"`);
     }
     expect(markup.indexOf('aria-label="主页"')).toBeLessThan(markup.indexOf('aria-label="Agent"'));

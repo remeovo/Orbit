@@ -14,24 +14,57 @@ export type WorkflowWorkerLease = {
   command: StartWorkflowRunCommand;
   /** 有该字段的任务须在执行后续节点前持久化当前 Agent 输出。 */
   checkpoints?: WorkflowWorkerCheckpoint[];
+  archiveToolId?: string;
 };
 
-/** 跨机重试仅允许固定模型且无工具、无 Skill 的本地草稿执行。 */
+/** Worker 外部写入仅允许一个显式配置的合同归档 MCP。 */
+export function workflowWorkerArchiveToolId(server: string | undefined) {
+  if (!server) return undefined;
+  if (!/^[a-z](?:[a-z0-9_]{0,30}[a-z0-9])?$/.test(server)) throw new Error("Invalid Workflow Worker archive MCP server name");
+  return `mcp__${server}__archive_contract`;
+}
+
+/** BFF 为一个可能已派发的外部写入保留的操作身份。 */
+export type WorkflowWorkerArchiveOperation = { operationId: string; inputHash: string; binding: string; receipt?: string };
+
+/** 只有首次持久化写入意图的调用能得到派发许可，丢失应答也不会再次签发。 */
+export type WorkflowWorkerArchiveDispatch = WorkflowWorkerArchiveOperation & { mayWrite: boolean };
+
+/** 校验原操作、输入和回执，供本地恢复与租约 Worker 共同使用。 */
+export function verifiedWorkflowArchiveReceipt(output: unknown, write: Pick<WorkflowWorkerArchiveOperation, "operationId" | "inputHash">): string | undefined {
+  if (!output || typeof output !== "object" || !("state" in output) || output.state !== "committed"
+    || !("operationId" in output) || output.operationId !== write.operationId
+    || !("inputHash" in output) || output.inputHash !== write.inputHash || !("receipt" in output)
+    || typeof output.receipt !== "string" || !output.receipt.trim() || output.receipt.length > 256) return;
+  return output.receipt;
+}
+
+function fixedWorkerAgent(command: StartWorkflowRunCommand, node: BuiltinWorkflowNode<"agent">) {
+  const version = command.agentDependencies?.find(item => item.id === node.config.agentVersionId && item.agentProfileId === node.config.agentProfileId);
+  return Boolean(version?.modelId && !version.toolPolicy.allowedToolIds.length && !version.skillPolicy.bindings.length);
+}
+
+function savedWorkerDraft(command: StartWorkflowRunCommand) {
+  return command.mode === "draft" && isWorkflowDraft(command.workflow) && !command.targetNodeId
+    && command.evaluationToolFixtures === undefined && command.evaluationFollowUps === undefined
+    && !command.workflowDependencies?.length && !command.approvalPolicyIds?.length ? command.workflow : undefined;
+}
+
+/** 无外部写入的本地草稿可使用租约。 */
 export function isLeasableWorkflow(command: StartWorkflowRunCommand): boolean {
-  if (command.mode !== "draft" || !isWorkflowDraft(command.workflow) || command.targetNodeId
-    || command.workflowDependencies?.length || command.approvalPolicyIds?.length) return false;
-  return command.workflow.nodes.length > 0 && command.workflow.nodes.every(node => {
+  const workflow = savedWorkerDraft(command);
+  return Boolean(workflow?.nodes.length && workflow.nodes.every(node => {
     if (node.kind !== "builtin") return false;
-    if (node.type !== "agent") return ["start", "end", "template", "variable", "condition"].includes(node.type);
-    const version = command.agentDependencies?.find(item => item.id === node.config.agentVersionId && item.agentProfileId === node.config.agentProfileId);
-    return Boolean(version?.modelId && !version.toolPolicy.allowedToolIds.length && !version.skillPolicy.bindings.length);
-  });
+    return node.type === "agent" ? fixedWorkerAgent(command, node) : ["start", "end", "template", "variable", "condition"].includes(node.type);
+  }));
 }
 
 /** 只为无分支串行 Agent 流程复用输出，且所有输入须来自不可变任务或已完成节点。 */
-export function workflowWorkerCheckpointNodes(command: StartWorkflowRunCommand): BuiltinWorkflowNode<"agent">[] {
-  if (!isLeasableWorkflow(command) || !isWorkflowDraft(command.workflow)) return [];
-  const { nodes, edges } = command.workflow;
+export function workflowWorkerCheckpointNodes(command: StartWorkflowRunCommand, archiveToolId?: string): BuiltinWorkflowNode<"agent">[] {
+  const workflow = savedWorkerDraft(command);
+  if (!workflow) return [];
+  const { nodes, edges } = workflow;
+  if (archiveToolId && nodes.length !== 4) return [];
   if (nodes.length < 3 || edges.length !== nodes.length - 1) return [];
   const nodeById = new Map(nodes.map(node => [node.id, node]));
   const outgoing = new Map(edges.map(edge => [edge.source.nodeId, edge]));
@@ -49,9 +82,17 @@ export function workflowWorkerCheckpointNodes(command: StartWorkflowRunCommand):
     if (index === nodes.length - 1) {
       return node.type === "end" && node.config.outputs.every(({ value }) => !value || fromStableInput(value)) ? agents : [];
     }
-    if (node.type !== "agent" || (node.execution?.onError && node.execution.onError !== "fail")) return [];
-    if (!Object.values(node.config.inputBindings).every(binding => binding.kind === "literal" || fromStableInput(binding.ref))) return [];
-    agents.push(node);
+    if (node.execution?.onError && node.execution.onError !== "fail") return [];
+    if (archiveToolId && index === 1) {
+      if (node.type !== "tool" || node.config.toolId !== archiveToolId || node.config.credential) return [];
+      const { content } = node.config.arguments;
+      if (Object.keys(node.config.arguments).length !== 1 || !content
+        || (content.kind === "literal" ? typeof content.value !== "string" : !fromStableInput(content.ref))) return [];
+    } else {
+      if (node.type !== "agent" || !fixedWorkerAgent(command, node)) return [];
+      if (!Object.values(node.config.inputBindings).every(binding => binding.kind === "literal" || fromStableInput(binding.ref))) return [];
+      agents.push(node);
+    }
     prefix.add(node.id);
     previous = node.id;
   }

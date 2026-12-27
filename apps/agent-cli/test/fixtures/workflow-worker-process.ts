@@ -12,10 +12,12 @@ export async function startWorkflowWorkerProcess(options: {
   models: string;
   certificate?: string;
   linuxImage?: string;
+  prepare?: (cwd: string) => Promise<void>;
 }) {
   const { name, root, url, models, certificate, linuxImage } = options;
   const cwd = join(root, name);
   await mkdir(cwd);
+  await options.prepare?.(cwd);
   const env = { NODE_ENV: "test", AGENT_MODE: "local", AGENT_PRIVACY_PERSISTENCE_MODE: "default", MODEL_CODING: "",
     MODEL_CONFIG_FILE: models, MODEL_ID: "driver", ORBIT_WORKFLOW_WORKER_URL: url, ORBIT_WORKFLOW_WORKER_TOKEN: process.env.ORBIT_WORKFLOW_WORKER_TOKEN!,
     LANGFUSE_BASE_URL: "", LANGFUSE_PUBLIC_KEY: "", LANGFUSE_SECRET_KEY: "",
@@ -48,10 +50,13 @@ export async function startWorkflowWorkerProcess(options: {
   let stderr = "";
   child.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-8_000); });
   child.on("error", error => console.error(`${name} failed to start`, error));
-  const closed = new Promise<void>(resolve => child.once("close", code => {
-    if (code && code !== 137) console.error(`${name} exited with code ${code}`, stderr);
-    resolve();
-  }));
+  const exited = new Promise<void>(resolve => {
+    child.once("error", () => resolve());
+    child.once("exit", code => {
+      if (code && code !== 137) console.error(`${name} exited with code ${code}`, stderr);
+      resolve();
+    });
+  });
   return {
     child,
     async close() {
@@ -63,7 +68,8 @@ export async function startWorkflowWorkerProcess(options: {
         }
       } finally {
         child.kill("SIGKILL");
-        await closed;
+        await exited;
+        child.stderr.destroy();
       }
     },
   };

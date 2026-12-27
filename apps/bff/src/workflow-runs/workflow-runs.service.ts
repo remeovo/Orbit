@@ -2,7 +2,7 @@ import { WorkflowWorkerQueue } from "./workflow-worker-queue.js";
 import { SpaceWorkflowData, type SpaceWorkflowDataSelection } from "../agent-spaces/space-workflow-data.js";
 import { assertOrganizationWorkflowModels } from "../models/workflow-model-references.js";
 import { OrganizationModelConnectionsRepository } from "../models/organization-model-connections.repository.js";
-import { isLeasableWorkflow, type BrowserWorkflowRun, type BrowserWorkflowRunPage } from "@orbit/runtime-contracts";
+import { isLeasableWorkflow, workflowWorkerCheckpointNodes, type BrowserWorkflowRun, type BrowserWorkflowRunPage, type StartWorkflowRunCommand } from "@orbit/runtime-contracts";
 import { associateWorkflowRun } from "@orbit/service-auth";
 import { parseWorkflowRunPagination, workflowRunActivityCursor } from "./workflow-run-pagination.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -133,15 +133,15 @@ export class WorkflowRunsService {
   }
 
   /** 只允许服务端组装的 Agent 测试快照进入普通草稿执行路径。 */
-  async startAgentTest(workflow: WorkflowDraft, version: AgentVersion, inputs: Record<string, unknown>): Promise<WorkflowRunSnapshot> {
+  async startAgentTest(workflow: WorkflowDraft, version: AgentVersion, inputs: Record<string, unknown>, reservedRunId?: string, evaluation?: Pick<StartWorkflowRunCommand, "evaluationToolFixtures" | "evaluationFollowUps">): Promise<WorkflowRunSnapshot> {
     this.operations.require("workflow.run");
     if (this.storage.isTenantScoped) throw new WorkflowRunControlError(403, "SAAS_CAPABILITY_NOT_ISOLATED", "Agent 试跑尚未完成执行隔离。");
     assertWorkflowDefinitionBudget(workflow);
     assertWorkflowInputBudget(inputs);
-    return this.launch(workflow, { workflowId: workflow.id, mode: "draft", inputs }, [version]);
+    return this.launch(workflow, { workflowId: workflow.id, mode: "draft", inputs }, [version], reservedRunId, undefined, evaluation);
   }
 
-  private async launch(workflow: WorkflowDraft | WorkflowVersion, input: StartWorkflowRunInput, agentDependencies: AgentVersion[], reservedRunId?: string, spaceData?: SpaceWorkflowDataSelection) {
+  private async launch(workflow: WorkflowDraft | WorkflowVersion, input: StartWorkflowRunInput, agentDependencies: AgentVersion[], reservedRunId?: string, spaceData?: SpaceWorkflowDataSelection, evaluation?: Pick<StartWorkflowRunCommand, "evaluationToolFixtures" | "evaluationFollowUps">) {
     const workflowId = "workflowId" in workflow ? workflow.workflowId : workflow.id;
     const runId = reservedRunId ?? (this.storage.isTenantScoped ? randomUUID() : undefined);
     return this.operations.perform("workflow.run", { type: "workflow", id: workflowId }, async (actor) => {
@@ -150,6 +150,8 @@ export class WorkflowRunsService {
         workflow,
         workflow_dependencies: workflowDependencies,
         agent_dependencies: agentDependencies,
+        evaluation_tool_fixtures: evaluation?.evaluationToolFixtures,
+        evaluation_follow_ups: evaluation?.evaluationFollowUps,
         approval_policy_ids: this.approvalPolicyIds(workflow.nodes),
         required_runtime_capabilities: requiredWorkflowStageECapabilities([
           ...workflow.nodes,
@@ -166,7 +168,8 @@ export class WorkflowRunsService {
         const workerCommand = { workflow, mode: input.mode, inputs: command.inputs, agentDependencies,
           targetNodeId: input.targetNodeId, nodeInputs: command.node_inputs, workflowDependencies,
           approvalPolicyIds: command.approval_policy_ids, requiredRuntimeCapabilities: command.required_runtime_capabilities };
-        if (isLeasableWorkflow(workerCommand)) {
+        if (isLeasableWorkflow(workerCommand) || (this.workerQueue.archiveToolId
+          && workflowWorkerCheckpointNodes(workerCommand, this.workerQueue.archiveToolId).length > 0)) {
           const queued = this.workerQueue.enqueue(workerCommand);
           associateWorkflowRun(queued.id);
           return queued;
@@ -370,12 +373,13 @@ export class WorkflowRunsService {
     }
     this.operations.require("workflow.run");
     const record = this.runs.getRun(runId);
-    if (this.workerQueue?.get(runId)) throw new WorkflowRunControlError(409, "WORKFLOW_RUN_RECOVERY_UNAVAILABLE", "Worker 队列会管理过期的运行尝试。");
     if (!record) throw new WorkflowRunControlError(404, "WORKFLOW_RUN_NOT_FOUND", "原运行已不存在。");
     if (this.spaceData?.read(runId)) {
       throw new WorkflowRunControlError(409, "WORKFLOW_RUN_RECOVERY_UNAVAILABLE", "绑定空间文件的运行不支持从检查点继续。");
     }
     associateWorkflowRun(runId);
+    const leased = this.workerQueue?.recover(runId, recoveryId);
+    if (leased) return leased;
     // 执行可能比回执更早完成，查询/SSE 负责收取权威状态，避免旧快照覆盖新状态。
     return runFrom(await this.agent.recoverWorkflowRun(runId, recoveryId), { id: runId, workflowId: record.workflowId });
   }

@@ -121,12 +121,7 @@ export async function startContractRecoveryFixture(options: { holdTool?: "write_
         };`;
       toolPreload = `--import=data:text/javascript;base64,${Buffer.from(preload).toString("base64")}`;
     }
-    qa = await createBuilderLiveHttp(root, address.port, { MODEL_CONFIG_FILE: models, MODEL_ID: "driver", MODEL_CODING: "",
-      ...(toolPreload ? { NODE_OPTIONS: [process.env.NODE_OPTIONS, toolPreload].filter(Boolean).join(" ") } : {}),
-      ...(options.externalArchiveUrl ? { ORBIT_WORKFLOW_ARCHIVE_MCP_SERVER: "archive", AGENT_MCP_TOOL_RETRY_MAX_ATTEMPTS: "0",
-        AGENT_PRIVACY_EXTERNAL_CAPABILITIES_MODE: "allowlist", AGENT_PRIVACY_MCP_ALLOWLIST: "archive", AGENT_PERMISSION_MODE: "default" } : {}),
-      LANGFUSE_BASE_URL: "", LANGFUSE_PUBLIC_KEY: "", LANGFUSE_SECRET_KEY: "", ORBIT_WORKBENCH_BFF_URL: `http://127.0.0.1:${address.port}`, ...options.agentEnvironment },
-    options.externalArchiveUrl ? async agentRoot => {
+    const prepareArchive = options.externalArchiveUrl ? async (agentRoot: string) => {
       await mkdir(join(agentRoot, ".codex"));
       await mkdir(join(agentRoot, ".security"));
       await writeFile(join(agentRoot, ".security", "policy.json"), JSON.stringify({ schemaVersion: 2,
@@ -135,9 +130,15 @@ export async function startContractRecoveryFixture(options: { holdTool?: "write_
       }));
       await writeFile(join(agentRoot, ".codex", "mcp.json"), JSON.stringify({ servers: [{
         name: "archive", command: process.execPath, args: [fileURLToPath(new URL("./contract-archive-mcp.mjs", import.meta.url)), options.externalArchiveUrl],
-        trusted: true, allowedTools: ["archive_contract", "lookup_contract"], requestTimeoutMs: 7_000,
+        cwd: root, trusted: true, allowedTools: ["archive_contract", "lookup_contract"], requestTimeoutMs: 7_000,
       }] }));
-    } : undefined);
+    } : undefined;
+    qa = await createBuilderLiveHttp(root, address.port, { MODEL_CONFIG_FILE: models, MODEL_ID: "driver", MODEL_CODING: "",
+      ...(toolPreload ? { NODE_OPTIONS: [process.env.NODE_OPTIONS, toolPreload].filter(Boolean).join(" ") } : {}),
+      ...(options.externalArchiveUrl ? { ORBIT_WORKFLOW_ARCHIVE_MCP_SERVER: "archive", AGENT_MCP_TOOL_RETRY_MAX_ATTEMPTS: "0",
+        AGENT_PRIVACY_EXTERNAL_CAPABILITIES_MODE: "allowlist", AGENT_PRIVACY_MCP_ALLOWLIST: "archive", AGENT_PERMISSION_MODE: "default" } : {}),
+      LANGFUSE_BASE_URL: "", LANGFUSE_PUBLIC_KEY: "", LANGFUSE_SECRET_KEY: "", ORBIT_WORKBENCH_BFF_URL: `http://127.0.0.1:${address.port}`, ...options.agentEnvironment },
+    prepareArchive);
     const { api } = qa;
     const versions = await Promise.all(roles.map(async (role, index) => {
       const result = await api<{ agent: { id: string } }>("/api/agents", { name: (options.shipment ? ["术语翻译", "数字审校", "报告生成"] : ["条款提取", "风险审查", "报告生成"])[index],
@@ -169,7 +170,7 @@ export async function startContractRecoveryFixture(options: { holdTool?: "write_
     }
     draft = await api<WorkflowDraft>("/api/workflows", source);
     const requests = fixture.requests;
-    return { ...qa, draft, fault, ledger, models, requests, modelProviderState: fixture.state, close };
+    return { ...qa, draft, fault, ledger, models, requests, prepareArchive, modelProviderState: fixture.state, close };
   } catch (error) {
     await close();
     throw error;

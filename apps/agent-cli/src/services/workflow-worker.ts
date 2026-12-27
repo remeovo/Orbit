@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { isLeasableWorkflow, RuntimePortError, WORKFLOW_WORKER_API, WORKFLOW_WORKER_CHECKPOINT_VERSION, type WorkflowRuntimePort, type WorkflowWorkerLease } from "@orbit/runtime-contracts";
+import { isLeasableWorkflow, RuntimePortError, WORKFLOW_WORKER_API, WORKFLOW_WORKER_CHECKPOINT_VERSION, workflowWorkerCheckpointNodes, type WorkflowWorkerArchiveDispatch, type WorkflowRuntimePort, type WorkflowWorkerLease } from "@orbit/runtime-contracts";
 import { resolveServiceEndpoint } from "@orbit/service-auth";
 import { isTerminalWorkflowRunStatus, WorkflowOutputLimitError, type WorkflowRunSnapshot } from "@orbit/workflow-core";
 
@@ -16,7 +16,7 @@ class WorkflowWorkerRequestError extends Error {
 
 /** Worker 只通过 BFF 领取任务和提交结果。进程内 Runtime 负责独立尝试。 */
 export class WorkflowWorker {
-  constructor(private readonly runtime: WorkflowRuntimePort, private readonly baseUrl: string, private readonly token: string) {
+  constructor(private readonly runtime: WorkflowRuntimePort, private readonly baseUrl: string, private readonly token: string, private readonly archiveToolId?: string) {
     const url = resolveServiceEndpoint(WORKFLOW_WORKER_API, baseUrl);
     if (url.protocol !== "https:" && !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
       throw new Error("Workflow worker control requires HTTPS outside loopback");
@@ -27,7 +27,7 @@ export class WorkflowWorker {
     let unavailable = false;
     while (!signal.aborted) {
       try {
-        const lease = await this.send<WorkflowWorkerLease | null>("/claim", { checkpointVersion: WORKFLOW_WORKER_CHECKPOINT_VERSION }, signal);
+        const lease = await this.send<WorkflowWorkerLease | null>("/claim", { checkpointVersion: WORKFLOW_WORKER_CHECKPOINT_VERSION, archiveToolId: this.archiveToolId }, signal);
         unavailable = false;
         if (lease) await this.execute(lease, signal);
       } catch (error) {
@@ -43,7 +43,10 @@ export class WorkflowWorker {
 
   private async execute(lease: WorkflowWorkerLease, stopping: AbortSignal) {
     const { attemptId, runId, command } = lease;
-    if (!isLeasableWorkflow(command) || command.runId !== attemptId || !("id" in command.workflow)) {
+    const eligible = lease.archiveToolId
+      ? lease.archiveToolId === this.archiveToolId && lease.checkpoints && workflowWorkerCheckpointNodes(command, lease.archiveToolId).length > 0
+      : isLeasableWorkflow(command);
+    if (!eligible || command.runId !== attemptId || !("id" in command.workflow)) {
       throw new Error("Worker dispatch is not eligible for leased execution");
     }
     const leaseEnded = new AbortController();
@@ -60,7 +63,21 @@ export class WorkflowWorker {
         const start = () => this.runtime.start({ ...command, requestContext: { ownerId: "local-owner" } });
         if (lease.checkpoints) {
           const results = new Map(lease.checkpoints.map(({ nodeId, result }) => [nodeId, result]));
-          snapshot = await workflowWorkerCheckpoints.run({ attemptId, results, save: async (checkpoint, nodeSignal) => {
+          const archiveRequest = async <T>(request: () => Promise<T>) => {
+            try { return await request(); }
+            catch (error) {
+              if (!(error instanceof WorkflowWorkerRequestError) || error.status >= 500 || error.status === 409) leaseEnded.abort();
+              throw error;
+            }
+          };
+          const archive = lease.archiveToolId ? {
+            toolId: lease.archiveToolId, signal,
+            begin: (intent: { nodeId: string; binding: string; inputHash: string }, commitSignal: AbortSignal) => archiveRequest(() =>
+              this.send<WorkflowWorkerArchiveDispatch>(`${path}/archive-intent`, { attemptId, intent }, commitSignal)),
+            confirm: (archiveResult: unknown, commitSignal: AbortSignal) => archiveRequest(() =>
+              this.confirm(`${path}/archive-receipt`, { attemptId, archiveResult }, commitSignal)),
+          } : undefined;
+          snapshot = await workflowWorkerCheckpoints.run({ attemptId, results, archive, save: async (checkpoint, nodeSignal) => {
             const commitSignal = AbortSignal.any([signal, nodeSignal]);
             try {
               await this.confirm(`${path}/checkpoint`, { attemptId, checkpoint }, commitSignal);

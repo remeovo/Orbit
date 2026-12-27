@@ -65,6 +65,7 @@ async function main(args) {
   const api = (...request) => createApiClient(values.url ?? process.env.ORBIT_URL ?? defaultUrl)(...request);
   const result = await command.run(api, positionals, values);
   console.log(JSON.stringify(result, null, 2));
+  if (command.exitCode) process.exitCode = command.exitCode(result);
 }
 
 try {

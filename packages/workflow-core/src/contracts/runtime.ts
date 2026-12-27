@@ -275,10 +275,10 @@ export function applyWorkflowRuntimeEventToSnapshot(
     return {
       ...run,
       status: event.status,
-      error: event.error ?? run.error,
+      error: event.error ?? (event.status === "succeeded" ? undefined : run.error),
       startedAt: event.status === "running" ? run.startedAt ?? event.at : run.startedAt,
       finishedAt: isTerminalWorkflowRunStatus(event.status) ? event.at : run.finishedAt,
-      ...((event.status === "running" || isTerminalWorkflowRunStatus(event.status)) ? { waiting: undefined } : {}),
+      ...(event.status !== "waiting" ? { waiting: undefined } : {}),
       ...(event.status === "failed" && isWorkflowOutputLimitError(event.error) ? {
         output: undefined, nodeInstances: undefined, childRuns: undefined,
         nodeRuns: Object.fromEntries(Object.entries(run.nodeRuns).map(([id, node]) => [id, {

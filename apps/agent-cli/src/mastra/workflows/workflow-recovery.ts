@@ -65,7 +65,7 @@ export async function recoverableAgentCheckpoint(record: StoredMastraWorkflowRun
     || ("workflowVersionId" in initial ? initial.workflowVersionId : undefined) !== record.snapshot.versionId
     || !("workflowInputs" in initial) || stableSerialize(initial.workflowInputs) !== stableSerialize(record.snapshot.inputs)) return;
   const context = "requestContext" in initial ? initial.requestContext : undefined;
-  if (!context || typeof context !== "object" || !("ownerId" in context) || context.ownerId !== record.ownerId
+  if (!context || typeof context !== "object" || "__evaluationToolFixtures" in context || !("ownerId" in context) || context.ownerId !== record.ownerId
     || !("__workflowAgentVersions" in context) || stableSerialize(context.__workflowAgentVersions) !== stableSerialize(record.agentDependencies)) return;
   const index = order.indexOf(nodeId);
   const prefix = order.slice(0, index);

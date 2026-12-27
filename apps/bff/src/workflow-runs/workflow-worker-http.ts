@@ -33,17 +33,20 @@ export function mountWorkflowWorkerHttp(app: Express, queue: WorkflowWorkerQueue
       res.status(503).json(errorPayload("WORKFLOW_WORKER_UNAVAILABLE", "Workflow worker control is unavailable"));
     }
   };
-  router.post("/claim", (req, res) => respond(res, () => queue.claim(Date.now(), req.body?.checkpointVersion === WORKFLOW_WORKER_CHECKPOINT_VERSION)));
+  router.post("/claim", (req, res) => respond(res, () => queue.claim(Date.now(), req.body?.checkpointVersion === WORKFLOW_WORKER_CHECKPOINT_VERSION,
+    typeof req.body?.archiveToolId === "string" ? req.body.archiveToolId : undefined)));
   router.post("/:runId/:action", (req, res) => respond(res, () => {
     const { runId, action } = req.params;
-    const { attemptId, snapshot, checkpoint } = req.body ?? {};
-    if (!uuid.test(runId) || typeof attemptId !== "string" || !uuid.test(attemptId) || !["renew", "finish", "checkpoint"].includes(action)) {
+    const { attemptId, snapshot, checkpoint, intent, archiveResult } = req.body ?? {};
+    if (!uuid.test(runId) || typeof attemptId !== "string" || !uuid.test(attemptId) || !["renew", "finish", "checkpoint", "archive-intent", "archive-receipt"].includes(action)) {
       throw new WorkflowRunControlError(400, "WORKFLOW_WORKER_REQUEST_INVALID", "Worker 请求缺少有效的运行和尝试 ID。");
     }
-    const accepted = action === "checkpoint" ? queue.saveCheckpoint(runId, attemptId, checkpoint)
-      : action === "renew" ? queue.renew(runId, attemptId) : queue.finish(runId, attemptId, snapshot);
+    const accepted = action === "archive-intent" ? queue.beginArchive(runId, attemptId, intent)
+      : action === "archive-receipt" ? queue.confirmArchive(runId, attemptId, archiveResult)
+        : action === "checkpoint" ? queue.saveCheckpoint(runId, attemptId, checkpoint)
+          : action === "renew" ? queue.renew(runId, attemptId) : queue.finish(runId, attemptId, snapshot);
     if (!accepted) throw new WorkflowRunControlError(409, "WORKFLOW_WORKER_LEASE_LOST", "Worker 租约已过期或失效。");
-    return true;
+    return accepted;
   }));
   router.use(requestBodyError);
   app.use(WORKFLOW_WORKER_API, router);

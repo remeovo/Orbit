@@ -9,6 +9,6 @@ export function migrateWorkflowRegressions(db: Database.Database) {
       primary key (issuer, tenant_id, workflow_id),
       foreign key (issuer, tenant_id, workflow_id) references workflow_drafts(issuer, tenant_id, id) on delete cascade
     );`);
-    db.prepare("insert into schema_migrations(version,applied_at) values (?,?)").run(31, Date.now());
+    db.prepare("insert or ignore into schema_migrations(version,applied_at) values (?,?)").run(31, Date.now());
   }).immediate();
 }

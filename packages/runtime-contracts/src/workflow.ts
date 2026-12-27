@@ -1,3 +1,4 @@
+import type { EvaluationToolFixture } from "./evaluation-tools.js";
 import type {
   WorkflowDraft,
   AgentVersion,
@@ -29,6 +30,10 @@ export type StartWorkflowRunCommand = {
   workflowDependencies?: WorkflowVersion[];
   /** 由可信产品层解析的不可变 AgentVersion 闭包；客户端不得覆盖版本运行字段。 */
   agentDependencies?: AgentVersion[];
+  /** 仅用于可信产品层创建的本地 Agent 独立评测。 */
+  evaluationToolFixtures?: EvaluationToolFixture[];
+  /** Ordered user inputs after the initial Agent evaluation turn. */
+  evaluationFollowUps?: Record<string, unknown>[];
   /** 由可信产品层确认可用的审批策略 identity；仅用于确定性运行时编译。 */
   approvalPolicyIds?: string[];
 };

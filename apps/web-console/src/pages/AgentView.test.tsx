@@ -1,3 +1,4 @@
+import { Children, isValidElement } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AgentView } from "./AgentView";
 import { AgentList } from "../features/agents/components/AgentList";
@@ -37,7 +38,10 @@ it("目录点击打开已保存配置的详情抽屉", () => {
 it("详情可打开指定 Agent 对话，离开目录时隐藏抽屉", () => {
   const [, drawer] = AgentView({ ...props, requestedAgentId: saved.id }).props.children;
   const footer = drawer.props.children.props.children[2];
-  footer.props.children.props.onClick();
+  const chat = Children.toArray(footer.props.children).find(child => isValidElement<{ onClick: () => void; children: unknown }>(child)
+    && Array.isArray(child.props.children) && child.props.children.includes("在对话中打开"));
+  if (!isValidElement<{ onClick: () => void }>(chat)) throw new Error("缺少对话入口");
+  chat.props.onClick();
   expect(props.onChat).toHaveBeenCalledWith(saved);
   expect(AgentView({ ...props, active: false, requestedAgentId: saved.id }).props.children[1].props.open).toBe(false);
 });

@@ -1,4 +1,4 @@
-import { WORKFLOW_WORKER_ENABLED, WorkflowWorkerQueue } from "./workflow-worker-queue.js";
+import { WORKFLOW_WORKER_ARCHIVE_TOOL, WORKFLOW_WORKER_ENABLED, WorkflowWorkerQueue } from "./workflow-worker-queue.js";
 import { WorkflowRegressionController } from "./workflow-regression.controller.js";
 import { WorkflowRegressionService } from "./workflow-regression.service.js";
 import { WorkflowSchedulesController } from "./workflow-schedules.controller.js";
@@ -28,6 +28,7 @@ export class WorkflowRunsModule {
     workflows: DynamicModule;
     reconcileSpaceRuns?: boolean;
     localMode?: boolean;
+    workflowWorkerArchiveToolId?: string;
     workflowWorkerEnabled?: boolean;
   }): DynamicModule {
     return {
@@ -39,6 +40,7 @@ export class WorkflowRunsModule {
         SqliteWorkflowRunsRepository,
         { provide: WORKFLOW_RUNS_REPOSITORY, useExisting: SqliteWorkflowRunsRepository },
         { provide: WORKFLOW_WORKER_ENABLED, useValue: options.workflowWorkerEnabled === true },
+        { provide: WORKFLOW_WORKER_ARCHIVE_TOOL, useValue: options.workflowWorkerArchiveToolId ?? null },
         WorkflowWorkerQueue,
         WorkflowRunsService,
         WorkflowRunCenterService,
@@ -47,7 +49,7 @@ export class WorkflowRunsModule {
         ...(options.reconcileSpaceRuns ? [{ provide: SpaceWorkflowReconciliation, inject: [SpaceWorkflowData, WorkflowRunsService],
           useFactory: (data: SpaceWorkflowData, runs: WorkflowRunsService) => new SpaceWorkflowReconciliation(data, runs) }] : []),
       ],
-      exports: [WorkflowRunsService],
+      exports: [WorkflowRunsService, WORKFLOW_RUNS_REPOSITORY],
     };
   }
 }

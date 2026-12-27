@@ -148,11 +148,17 @@ BFF 保存产品运行 ID、状态和最终节点结果。对于输入仅来自�
 
 运行过程的详细事件与 Mastra 原生快照仍保存在执行尝试的 Runtime 本地。已在同机独立进程以及 macOS 与 Docker Desktop Linux 虚拟机之间完成 HTTPS 断连、接管和重连验收。目标环境复测步骤见 [Worker HTTPS 演练](docs/server-development-roadmap.md#worker-https-演练)。
 
+合同归档流程可额外在 BFF 与 Worker 设置 `ORBIT_WORKFLOW_WORKER_ARCHIVE_MCP_SERVER`。首版支持「开始 → 受信 MCP 合同归档 → 无工具和 Skill 的固定报告 Agent → 结束」。每个 Worker 的归档 MCP 服务需连接同一外部账本，并有一致的服务绑定及工具权限。BFF 在首次派发前记录操作 ID。接替 Worker 只查询同一操作的回执。回执缺失或不匹配时，运行显示「结果待核对」和操作 ID。可在主对话侧栏或运行中心点「核对外部记录」，重新排入同一运行并查询原操作 ID。收到匹配回执才继续生成报告。等待期间不占活动队列名额，原输入复跑入口关闭。[归档协议](docs/workbench-assistant-roadmap.md#外部归档核对)
+
 ### Workflow 定时运行
 
 在本地 Workflow 的「发布 → 定时运行」选择已发布版本、每天或每周的时间和时区，填写固定 JSON 输入。计划可以暂停、恢复、删除和立即运行。定时启动的运行仍在「运行中心」查看，计划里保留最近的触发结果。
 
 Runtime 使用 Mastra 内置调度器和 LibSQL。BFF 把持久化的到点记录交给已有发布版运行服务。超过 45 秒的迟到触发会记为错过，服务离线期间的历史时点不会批量补跑。同一计划上一条运行仍在进行或等待审批时跳过本次。macOS 关窗后服务继续运行，完全退出后停止调度。
+
+### Agent、Skill 与 Workflow 版本评测
+
+在本地工作台打开「评测」，用标注数据集验收一个 Agent 发布版本或比较两个固定发布版本，查看逐例结果、失败断言和原始运行。支持重复采样、从历史记录发起复测、版本化回归集、多轮对话与工具调用断言、证据导出与可配置的 CLI 质量门禁。Skill 对照会加入无目标 Skill 的一组。数据集示例、执行边界和 CLI 门禁见 [版本评测](docs/evaluations.md)。
 
 ### Orbit 产品 CLI
 

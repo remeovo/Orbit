@@ -103,6 +103,19 @@ try {
   const profileUsed = await app.evaluate(({ app: desktop }) => desktop.getPath("userData"));
   assert.equal(profileUsed, profile);
   await verifyDesktopDiagnostics(app, page, profile);
+  await page.getByRole("button", { name: "评测", exact: true }).click();
+  await page.getByText("还没有评测。发布 Agent 版本后，即可导入数据集开始验收。", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "新建评测", exact: true }).click();
+  const evaluationForm = page.getByRole("form", { name: "新建评测" });
+  assert.equal(await evaluationForm.getByLabel("评测模式", { exact: true }).innerText(), "单版验收");
+  await evaluationForm.getByLabel("验收版本", { exact: true }).waitFor();
+  await evaluationForm.getByRole("button", { name: "质量门禁", exact: true }).click();
+  const passRate = evaluationForm.getByLabel("候选最低通过率（%）", { exact: true });
+  assert.equal(await passRate.inputValue(), "100");
+  await passRate.fill("80");
+  assert.equal(await passRate.inputValue(), "80");
+  await page.getByRole("button", { name: "主页", exact: true }).click();
+  await input.waitFor();
   const clipboardRead = await page.evaluate(async () => (await navigator.permissions.query({ name: "clipboard-read" })).state);
   assert.equal(clipboardRead, "denied");
   const processes = execFileSync("ps", ["-axo", "pid=,ppid=,rss="], { encoding: "utf8" }).trim().split("\n")

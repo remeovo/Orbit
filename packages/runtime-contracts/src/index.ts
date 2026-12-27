@@ -37,3 +37,5 @@ export * from "./workflow-schedules.js";
 export * from "./workbench-files.js";
 
 export * from "./workflow-worker.js";
+export * from "./evaluations.js";
+export * from "./evaluation-regression-sets.js";

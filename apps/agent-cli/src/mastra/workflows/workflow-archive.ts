@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { RuntimePortError, type ExecuteToolCommand } from "@orbit/runtime-contracts";
+import { verifiedWorkflowArchiveReceipt, type ExecuteToolCommand } from "@orbit/runtime-contracts";
 import { stableSerialize, type WorkflowRunSnapshot } from "@orbit/workflow-core";
 import { getMcpArchiveBinding } from "../../tools/mcp/mcp.js";
 import { makeToolAlias } from "../../tools/mcp/mcp-protocol.js";
@@ -7,6 +7,7 @@ import type { ToolServiceExecutionPort } from "../../tools/tool-execution-port.j
 import type { MastraWorkflowRunRepository, StoredMastraWorkflowRun, WorkflowArchiveWrite } from "../storage/workflow-run-repository.js";
 import type { CompiledMastraWorkflow } from "./compiler-adapter.js";
 import { MASTRA_WORKFLOW_FRAME_SCHEMA } from "./frame.js";
+import { workflowWorkerCheckpoints } from "./worker-checkpoint-context.js";
 import { isRecoverableAgent } from "./workflow-recovery.js";
 
 function archiveNode(record: StoredMastraWorkflowRun, toolId: string) {
@@ -25,14 +26,6 @@ function archiveNode(record: StoredMastraWorkflowRun, toolId: string) {
     || (content.kind === "variable" && content.ref.scope !== "workflow-input"
       && (content.ref.scope !== "node-output" || content.ref.nodeId !== start.id))) return;
   return tool;
-}
-
-function verifiedReceipt(output: unknown, write: WorkflowArchiveWrite): string | undefined {
-  if (!output || typeof output !== "object" || !("state" in output) || output.state !== "committed"
-    || !("operationId" in output) || output.operationId !== write.operationId
-    || !("inputHash" in output) || output.inputHash !== write.inputHash || !("receipt" in output)
-    || typeof output.receipt !== "string" || !output.receipt.trim() || output.receipt.length > 256) return;
-  return output.receipt;
 }
 
 /** Runtime 唯一的外部归档绑定，读写均经过原 MCP 工具治理。 */
@@ -55,6 +48,36 @@ export class WorkflowArchive {
 
   /** 首次执行持久化操作 ID，之后仅允许复用已确认的回执。 */
   async execute(command: ExecuteToolCommand, runId: string, nodeId: string): Promise<{ receipt: string } | undefined> {
+    const worker = workflowWorkerCheckpoints.getStore();
+    if (worker?.attemptId === runId) {
+      if (!worker.archive || worker.archive.toolId !== command.toolId || this.writeId !== command.toolId || !this.lookupId) {
+        throw new Error("Worker 任务未授权此归档工具。");
+      }
+      const content = archiveContent(command.input);
+      const binding = await this.binding();
+      if (!binding) throw new Error("Worker 的受信归档工具绑定不可用。");
+      const signal = command.abortSignal ? AbortSignal.any([command.abortSignal, worker.archive.signal]) : worker.archive.signal;
+      const inputHash = createHash("sha256").update(stableSerialize({ content })).digest("hex");
+      const operation = await worker.archive.begin({ nodeId, binding, inputHash }, signal);
+      if (operation.receipt) return { receipt: operation.receipt };
+      const input = { operationId: operation.operationId };
+      let result: unknown;
+      if (operation.mayWrite) {
+        signal.throwIfAborted();
+        try { result = (await this.port.execute({ ...command, abortSignal: signal, input: { ...input, content, inputHash } }, binding)).output; }
+        catch (error) { if (signal.aborted) throw error; }
+      }
+      // 回执丢失或接手后只允许只读查询，不重新派发外部写入。
+      let receipt = verifiedWorkflowArchiveReceipt(result, operation);
+      if (!receipt) {
+        signal.throwIfAborted();
+        result = (await this.port.execute({ ...command, abortSignal: signal, toolId: this.lookupId, input }, binding)).output;
+        receipt = verifiedWorkflowArchiveReceipt(result, operation);
+      }
+      if (!receipt) throw new Error("无法核实原外部归档回执。");
+      await worker.archive.confirm(result, signal);
+      return { receipt };
+    }
     if (!command.toolId.startsWith("mcp__")) return;
     if (!this.enabled) {
       if (command.toolId === this.writeId) throw new Error("外部归档需要启用本地运行持久化。");
@@ -66,17 +89,15 @@ export class WorkflowArchive {
     if (!record || record.ownerId !== command.ownerId || archiveNode(record, command.toolId)?.id !== nodeId) {
       throw new Error("外部归档仅支持本地串行的归档、固定报告 Agent 与交付流程。");
     }
-    const input = command.input;
-    if (!input || typeof input !== "object" || !("content" in input) || typeof input.content !== "string"
-      || !input.content.trim() || Object.keys(input).length !== 1) throw new Error("外部归档参数只接受非空 content。");
+    const content = archiveContent(command.input);
     const binding = previous?.binding ?? await this.binding();
     if (!binding) throw new Error("受信的外部归档工具绑定不可用。");
-    const inputHash = createHash("sha256").update(stableSerialize({ content: input.content })).digest("hex");
+    const inputHash = createHash("sha256").update(stableSerialize({ content })).digest("hex");
     const { write, created } = await this.runs.beginArchiveWrite(runId, { nodeId, toolId: command.toolId, binding, inputHash });
     if (write.receipt !== undefined) return { receipt: write.receipt };
     if (!created) throw new Error("外部归档已经派发，需从原运行核对回执。");
-    const result = await this.port.execute({ ...command, input: { content: input.content, operationId: write.operationId, inputHash } }, binding);
-    const receipt = verifiedReceipt(result.output, write);
+    const result = await this.port.execute({ ...command, input: { content, operationId: write.operationId, inputHash } }, binding);
+    const receipt = verifiedWorkflowArchiveReceipt(result.output, write);
     if (receipt === undefined) throw new Error("外部归档未返回可核实的回执。");
     await this.runs.confirmArchiveWrite(runId, write.operationId, receipt);
     return { receipt };
@@ -99,7 +120,7 @@ export class WorkflowArchive {
     }
     if (output && typeof output === "object" && "state" in output && output.state === "not_found"
       && "operationId" in output && output.operationId === write.operationId) return "外部系统暂未查到原归档记录。";
-    const receipt = verifiedReceipt(output, write);
+    const receipt = verifiedWorkflowArchiveReceipt(output, write);
     if (receipt === undefined) return "外部记录与原归档操作不匹配。";
     await this.runs.confirmArchiveWrite(record.snapshot.id, write.operationId, receipt);
   }
@@ -134,4 +155,10 @@ export async function recoverableArchiveCheckpoint(record: StoredMastraWorkflowR
 export function awaitingArchiveReconciliation(snapshot: WorkflowRunSnapshot, nodeId: string, reason = "外部写入结果待核对。") {
   return { ...snapshot, status: "waiting", finishedAt: undefined, error: undefined,
     waiting: { nodeId, reason, recovery: { id: randomUUID(), kind: "tool-reconciliation" } } } satisfies WorkflowRunSnapshot;
+}
+
+function archiveContent(input: unknown): string {
+  if (!input || typeof input !== "object" || !("content" in input) || typeof input.content !== "string"
+    || !input.content.trim() || Object.keys(input).length !== 1) throw new Error("外部归档参数只接受非空 content。");
+  return input.content;
 }

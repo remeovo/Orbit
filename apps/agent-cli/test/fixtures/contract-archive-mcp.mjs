@@ -2,6 +2,8 @@ import { createInterface } from "node:readline";
 
 const send = (id, result) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
 const string = { type: "string" };
+const host = new AbortController();
+process.stdin.once("end", () => host.abort());
 const tools = [
   { name: "archive_contract", properties: { content: string, operationId: string, inputHash: string }, required: ["content"] },
   { name: "lookup_contract", properties: { operationId: string }, required: ["operationId"] },
@@ -17,7 +19,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     const operation = params.name === "archive_contract" ? "write" : "lookup";
     try {
       const response = await fetch(`${process.argv[2]}/${operation}`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(params.arguments),
+        method: "POST", signal: host.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(params.arguments),
       });
       if (response.status === 410) {
         process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: "archive MCP session expired" } })}\n`);
@@ -26,6 +28,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       if (!response.ok) throw new Error(`archive service HTTP ${response.status}`);
       send(id, { content: [], structuredContent: await response.json() });
     } catch {
+      if (host.signal.aborted) break;
       send(id, { content: [{ type: "text", text: "archive service did not return a response" }], isError: true });
     }
   }

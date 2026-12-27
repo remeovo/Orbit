@@ -1,4 +1,5 @@
 import { WORKFLOW_MODEL_FAILURE_CONTROL } from "../models/provider-failure.js";
+import { createEvaluationTools, evaluationFixturesContextKey } from "../tools/evaluation-fixtures.js";
 import type { InputProcessorOrWorkflow } from "@mastra/core/processors";
 import { stableSerialize } from "@orbit/workflow-core";
 import { resolveVersionSkillInstructions } from "./skill-instructions.js";
@@ -193,8 +194,9 @@ export class OrbitMastraAgentExecutionResolver implements MastraAgentExecutionRe
     command: AgentExecutionContext,
     identity: MastraAgentMemoryIdentity,
   ): Promise<MastraAgentResolution> {
+    const fixtures = command.evaluationToolFixtures;
     const [tools, skillInstructions] = await Promise.all([
-      this.options.resolveTools?.(command) ?? Promise.resolve({}),
+      fixtures === undefined ? (this.options.resolveTools?.(command) ?? {}) : createEvaluationTools(command, fixtures),
       command.skillBindings !== undefined
         ? Promise.resolve().then(() => resolveVersionSkillInstructions(command))
         : (this.options.resolveSkillInstructions?.(command) ?? Promise.resolve([])),
@@ -260,6 +262,7 @@ export class OrbitMastraAgentExecutionResolver implements MastraAgentExecutionRe
     const requestContext = new RequestContext();
     for (const [key, value] of Object.entries(command.requestContext))
       requestContext.set(key, value);
+    if (fixtures !== undefined) requestContext.set(evaluationFixturesContextKey, fixtures);
     requestContext.set("orbitAgentId", command.agentId);
     requestContext.set("orbitAgentVersion", command.agentVersion);
     requestContext.set(
@@ -278,6 +281,7 @@ export class OrbitMastraAgentExecutionResolver implements MastraAgentExecutionRe
       requestContext,
       activeTools,
       ...(command.requestContext[WORKFLOW_MODEL_FAILURE_CONTROL] === true ? { modelSettings: { maxRetries: 0 } } : {}),
+      ...(fixtures === undefined ? {} : { maxSteps: 5 }),
       ...(command.structuredOutput ? { structuredOutput: {
         // 产品 JSON Schema 已在配置边界校验；协议转换和校验交给 Mastra。
         schema: toStandardSchema<Record<string, unknown>>(command.structuredOutput.schema as PublicSchema<Record<string, unknown>>),
@@ -298,7 +302,8 @@ export class OrbitMastraAgentExecutionResolver implements MastraAgentExecutionRe
       model: resolvedModel.model,
       modelConfigKey: resolvedModel.modelConfigKey,
       tools,
-      agents: this.options.resolveSubagents?.(command, resolvedModel.model),
+      agents: fixtures === undefined ? this.options.resolveSubagents?.(command, resolvedModel.model) : undefined,
+      evaluationTools: fixtures !== undefined,
       toolIds: command.policy.allowedToolIds,
       skillIds: command.policy.allowedSkillIds,
       memory: command.memory === false ? undefined : this.options.memory,

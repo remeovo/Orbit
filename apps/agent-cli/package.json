@@ -23,7 +23,7 @@
     "test:hooks": "vitest run test/unit/services/hook-service.test.ts --no-cache",
     "test:recovery": "vitest run test/smoke/model-provider-failure.test.ts test/unit/mastra/adapters/workflow-runtime-adapter.test.ts --no-cache",
     "test:scheduler": "vitest run test/unit/tools/scheduler/scheduler.test.ts test/unit/tools/scheduler/scheduler-cron.test.ts test/unit/tools/scheduler/scheduler-store.test.ts --no-cache",
-    "test:workflow": "vitest run test/unit/mastra/workflows test/unit/mastra/adapters/workflow-runtime-adapter.test.ts test/smoke/mastra-only-release-window.test.ts test/smoke/workflow-worker-lease.test.ts --no-cache",
+    "test:workflow": "vitest run test/unit/mastra/workflows test/unit/mastra/adapters/workflow-runtime-adapter.test.ts test/smoke/mastra-only-release-window.test.ts test/smoke/workflow-worker-lease.test.ts test/smoke/workflow-worker-archive.test.ts --no-cache",
     "test:worktree-closeout": "tsx test/smoke/worktree-smoke.ts",
     "test:mcp": "vitest run test/unit/entrypoints/mcp-server.test.ts test/unit/tools/mcp/mcp.test.ts test/unit/tools/mcp/mcp-registry.test.ts --no-cache",
     "test:delivery": "tsx test/smoke/delivery-smoke.ts",

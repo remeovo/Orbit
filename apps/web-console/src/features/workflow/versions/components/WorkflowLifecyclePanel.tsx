@@ -32,6 +32,7 @@ export function WorkflowLifecyclePanel(props: {
   onRestore: (versionId: string) => void;
   onRefresh: () => void;
   onOpenRun: (id: string) => void;
+  onEvaluate?: () => void;
   onClose: () => void;
 }) {
   const [loaded, setLoaded] = useState<{ id: string; configuration: WorkflowRegressionConfiguration | null }>();
@@ -119,7 +120,10 @@ export function WorkflowLifecyclePanel(props: {
         <section className="workflow-version-section">
           <div className="workflow-version-section-head">
             <div><History aria-hidden="true" /><span>历史版本</span><strong>{props.versions.length}</strong></div>
-            <Button variant="ghost" size="sm" type="button" aria-label="刷新版本列表" title="刷新版本列表" onClick={props.onRefresh}><RefreshCw aria-hidden="true" /></Button>
+            <div>
+              {props.onEvaluate && <Button variant="ghost" size="sm" type="button" disabled={props.versions.length < 2} onClick={props.onEvaluate}>版本评测</Button>}
+              <Button variant="ghost" size="sm" type="button" aria-label="刷新版本列表" title="刷新版本列表" onClick={props.onRefresh}><RefreshCw aria-hidden="true" /></Button>
+            </div>
           </div>
 
           {props.state === "loading" ? <div className="workflow-version-empty">正在读取版本轨道…</div> : null}

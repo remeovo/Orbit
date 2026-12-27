@@ -41,7 +41,7 @@ const MASTRA_RUNTIME_VERSION = "1.52.1";
 export async function createMastraAgentService(
   deps: Pick<AgentAppRuntimeDeps, "toolService" | "modelPolicyService" | "model" | "promptSource">,
   host: AgentHost,
-  options: { localSpace?: boolean; localWorkflowSchedules?: boolean; organizationModels?: MastraWorkflowAgentResolver & Partial<OrganizationTextGenerator>; recoverOrganizationWorkflows?: boolean; recoverLocalWorkflows?: boolean; resumeInterruptedLocalWorkflows?: boolean } = {},
+  options: { localSpace?: boolean; localWorkflowSchedules?: boolean; organizationModels?: MastraWorkflowAgentResolver & Partial<OrganizationTextGenerator>; recoverOrganizationWorkflows?: boolean; recoverLocalWorkflows?: boolean; resumeInterruptedLocalWorkflows?: boolean; leasedArchiveServer?: string } = {},
 ): Promise<AgentService> {
   const organizationModels = options.organizationModels ?? createOrganizationModelResolver();
   const modelCatalog = new ModelCatalog();
@@ -73,7 +73,7 @@ export async function createMastraAgentService(
   }
   const productTools = new ToolServiceExecutionPort(deps.toolService, memory);
   const runs = new MastraWorkflowRunRepository();
-  const archiveServer = process.env.ORBIT_WORKFLOW_ARCHIVE_MCP_SERVER?.trim();
+  const archiveServer = options.leasedArchiveServer ?? process.env.ORBIT_WORKFLOW_ARCHIVE_MCP_SERVER?.trim();
   const workflowArchive = options.recoverLocalWorkflows || archiveServer
     ? new WorkflowArchive(productTools, runs, options.recoverLocalWorkflows === true, archiveServer) : undefined;
   const tools = new MastraToolExecutionAdapter(productTools, { workflowArchive, workflowWrites: options.recoverLocalWorkflows ? runs : undefined });

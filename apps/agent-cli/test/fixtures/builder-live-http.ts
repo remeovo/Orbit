@@ -61,16 +61,49 @@ export async function createBuilderLiveHttp(connectionRoot: string, port = 0, ag
     const timer = setTimeout(() => current.kill("SIGKILL"), supervised ? 10_000 : 4_000);
     try { await done; } finally { clearTimeout(timer); }
   };
-  let server: Awaited<ReturnType<typeof createBffHttpServer>> | undefined;
+  let bff: { server: Awaited<ReturnType<typeof createBffHttpServer>>; shutdown: Promise<unknown> } | undefined;
+  async function startBff(agentUrl: string, port: number) {
+    const shutdown = Promise.withResolvers<unknown>();
+    const server = await createBffHttpServer({ agentBaseUrl: agentUrl, agentServiceToken: token, filePath: join(bffRoot, "state.json"),
+      workflowDataRoot: join(bffRoot, "workflows"), skillDataRoot: join(bffRoot, "skills"), skillsRoot: join(bffRoot, "builtin"),
+      registryServiceUrl: "", remoteRegistryUrl: join(bffRoot, "registry.json"), onShutdown: shutdown.resolve });
+    bff = { server, shutdown: shutdown.promise };
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, "127.0.0.1", () => { server.off("error", reject); resolve(); });
+    });
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("隔离 BFF 无有效端口。");
+    return address.port;
+  }
+  async function stopBff() {
+    if (!bff) return;
+    const { server, shutdown } = bff;
+    bff = undefined;
+    server.close();
+    server.closeAllConnections();
+    const error = await shutdown;
+    if (error !== undefined) throw error;
+  }
+  async function close() {
+    try { await stopBff(); }
+    finally {
+      try { await stopAgent(); }
+      finally { await rm(root, { recursive: true, force: true }); }
+    }
+  }
   try {
     await prepareAgent?.(agentRoot);
     const agentPort = await startAgent(0);
     const agentUrl = `http://127.0.0.1:${agentPort}`;
-    server = await createBffHttpServer({ agentBaseUrl: agentUrl, agentServiceToken: token, filePath: join(bffRoot, "state.json"), workflowDataRoot: join(bffRoot, "workflows"), skillDataRoot: join(bffRoot, "skills"), skillsRoot: join(bffRoot, "builtin"), registryServiceUrl: "", remoteRegistryUrl: join(bffRoot, "registry.json") });
-    await new Promise<void>(resolve => server!.listen(port, "127.0.0.1", resolve));
-    const address = server.address(); if (!address || typeof address === "string") throw new Error("隔离 BFF 无有效端口。");
-    const baseUrl = `http://127.0.0.1:${address.port}`;
+    const bffPort = await startBff(agentUrl, port);
+    const baseUrl = `http://127.0.0.1:${bffPort}`;
     return { root, baseUrl, agentUrl, workerEvents,
+      /** 完整关闭旧 BFF，再以同一端口和数据库重建 HTTP 服务。 */
+      async restartBff() {
+        await stopBff();
+        await startBff(agentUrl, bffPort);
+      },
       /** 模拟崩溃后在同一数据目录和端口启动，BFF 继续代理原运行。 */
       async restartAgent() {
         await stopAgent("SIGKILL");
@@ -92,10 +125,10 @@ export async function createBuilderLiveHttp(connectionRoot: string, port = 0, ag
         }
         if (!saved) throw new Error("搭建没有完整保存。"); return saved;
       },
-      close: async () => { server!.closeAllConnections(); await new Promise<void>(resolve => server!.close(() => resolve())); await stopAgent(); await rm(root, { recursive: true, force: true }); },
+      close,
     };
   } catch (error) {
-    if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server!.close(() => resolve())); }
-    await stopAgent(); await rm(root, { recursive: true, force: true }); throw error;
+    await close();
+    throw error;
   }
 }

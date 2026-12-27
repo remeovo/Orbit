@@ -1,3 +1,4 @@
+import { readEvaluationGate } from "./evaluation-gate.js";
 import { pathId, readJsonObject, revision, UsageError } from "./input.js";
 
 const file = { file: { type: "string" } };
@@ -60,6 +61,41 @@ export const commands = {
     summary: "向会话发送消息并返回助手回复",
     args: ["session-id", "message"],
     run: (api, [id, message]) => api(`sessions/${pathId(id)}/messages`, "POST", { message }),
+  },
+  "eval start": {
+    summary: "从 JSON 启动版本对比或单版验收",
+    usage: "--file <json>",
+    options: file,
+    run: async (api, _, { file }) => api("evaluations", "POST", await readJsonObject(file)),
+  },
+  "eval retest": {
+    summary: "沿用来源评测的基线和数据集启动新一批评测",
+    args: ["source-evaluation-id"],
+    usage: "--file <json>",
+    options: file,
+    run: async (api, [id], { file }) => api(`evaluations/${pathId(id)}/retest`, "POST", await readJsonObject(file)),
+  },
+  "eval show": {
+    summary: "查看版本评测报告",
+    args: ["evaluation-id"],
+    run: (api, [id]) => api(`evaluations/${pathId(id)}`),
+  },
+  "eval export": {
+    summary: "导出可离线查阅的评测证据 JSON",
+    args: ["evaluation-id"],
+    run: async (api, [id]) => {
+      const { data } = await api(`evaluations/${pathId(id)}/evidence`);
+      if (!data) throw new Error("Orbit 未返回评测证据。");
+      return data;
+    },
+  },
+  "eval gate": {
+    summary: "检查评测门禁，返回 JSON 和对应退出码",
+    args: ["evaluation-id"],
+    usage: "[--wait <seconds>]",
+    options: { wait: { type: "string" } },
+    run: (api, [id], { wait }) => readEvaluationGate(api, id, wait),
+    exitCode: ({ data }) => data?.gate === "passed" ? 0 : data?.gate === "blocked" ? 3 : 4,
   },
   "workflow list": { summary: "列出 Workflow 草稿", run: (api) => api("workflows") },
   "workflow show": {

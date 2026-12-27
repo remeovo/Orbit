@@ -1,3 +1,4 @@
+import type { EvaluationToolFixture } from "./evaluation-tools.js";
 import type { AgentVersionSkillBinding, WorkflowJsonSchema } from "@orbit/workflow-core";
 import type { RuntimeBinding, RuntimeEventBase } from "./common.js";
 
@@ -34,6 +35,8 @@ export type AgentExecutionContext = {
   skillBindings?: AgentVersionSkillBinding[];
   /** 摘要等独立任务可显式关闭会话 Memory，避免读取或写入原对话。 */
   memory?: false;
+  /** Runtime 内部的隔离评测工具，只返回夹具数据。 */
+  evaluationToolFixtures?: EvaluationToolFixture[];
   /** 显式请求 Mastra 结构化输出；未设置时保持普通文本生成，不自动降级。 */
   structuredOutput?: { schema: WorkflowJsonSchema };
   sessionId: string;

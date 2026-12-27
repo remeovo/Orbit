@@ -1,9 +1,7 @@
-import { migrateWorkflowWorkerCheckpoints, migrateWorkflowWorkerJobs } from "./migrations/workflow-worker-jobs.js";
-import { migrateWorkflowRegressions } from "./migrations/workflow-regressions.js";
+import { migrateWorkflowAndEvaluations, workflowAndEvaluationsVersion } from "./migrations/workflow-and-evaluations.js";
 import { migrateWorkflowScheduleDispatches } from "./migrations/workflow-schedule-dispatches.js";
 import { migrateSpaceWorkflowData } from "./migrations/space-workflow-data.js";
 import { isLegacyAgentSpaceDatabase, migrateWorkspaceIntegration, workspaceIntegrationVersion } from "./migrations/workspace-integration.js";
-import { migrateWorkbenchFiles } from "./migrations/workbench-files.js";
 import { resolveWorkflowDataRoot } from "../config.js";
 import { migrateOrganizationModelConnections } from "./migrations/organization-model-connections.js";
 import { migrateModelInvocations } from "./migrations/model-invocations.js";
@@ -31,7 +29,7 @@ export type WorkflowDatabaseOptions = {
   requireTenantContext?: boolean;
 };
 
-const latestMigrationVersion = 33;
+const latestMigrationVersion = workflowAndEvaluationsVersion;
 
 function readPragmaValue(row: unknown, key: string): string {
   if (!row || typeof row !== "object") return "";
@@ -126,6 +124,11 @@ export class WorkflowDatabase implements OnModuleDestroy {
       const requiredSchema = [
         "select run_id,schedule_id,scheduled_at,status,message from workflow_schedule_dispatches limit 0",
         "select session_id,id,turn_id,content_json from workbench_files limit 0",
+        "select hash,body_json from evaluation_datasets limit 0",
+        "select id,name,dataset_hash,target_json,arms_json,scorer,created_at,cancel_requested,samples_per_case,source_evaluation_id,regression_version_id,gate_policy_json from evaluation_experiments limit 0",
+        "select experiment_id,case_index,sample_index,arm,run_id,status,started_at,result_json from evaluation_tasks limit 0",
+        "select id,name,revision,entries_json from evaluation_regression_sets limit 0",
+        "select id,set_id,version,revision,entries_json,published_at from evaluation_regression_versions limit 0",
         "select session_id,id,turn_id,content_json from workbench_operations limit 0",
         "select id,revision,lifecycle,content_json from workbench_sessions limit 0",
         "select session_id,id,ordinal,content_json from workbench_turns limit 0",
@@ -573,10 +576,7 @@ export class WorkflowDatabase implements OnModuleDestroy {
     `).get();
     if (current.version < 28 || attachmentPreview) migrateOrganizationSkillDrafts(database);
     if (current.version < 29) migrateWorkflowScheduleDispatches(database);
-    if (current.version < 30) migrateWorkbenchFiles(database);
-    if (current.version < 31) migrateWorkflowRegressions(database);
-    if (current.version < 32) migrateWorkflowWorkerJobs(database);
-    if (current.version < 33) migrateWorkflowWorkerCheckpoints(database);
+    if (current.version < workflowAndEvaluationsVersion) migrateWorkflowAndEvaluations(database);
     const after = database.prepare("select coalesce(max(version), 0) as version from schema_migrations").get() as { version: number };
     if (after.version !== latestMigrationVersion) throw new WorkflowStorageError(`不支持的 Workflow 数据库迁移版本：${after.version}。`);
   }

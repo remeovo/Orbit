@@ -1,0 +1,20 @@
+{
+  "name": "会议行动项验收助理",
+  "configuration": {
+    "allowedToolIds": ["read_file"],
+    "outputMode": "prompt",
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "owner": {"type": ["string", "null"]},
+        "evidence": {"type": "string"}
+      },
+      "required": ["owner", "evidence"],
+      "additionalProperties": false
+    }
+  },
+  "baselinePrompt": "你从结构化输入的 notes 中提取当前行动项的个人负责人。返回 owner 和 evidence。没有可靠的个人负责人时，owner 为 null。evidence 逐字引用支撑结论的文字，提供 citation 时遵守其引用范围。如果纪要要求从档案确认当前负责人，使用 read_file 读取指定路径，并依据它返回的 owner 和 evidence 回答。其他时候直接依据纪要回答。",
+  "candidateSupplement": "在输出前复核这三点：一、先找最新有效的决定，只认当前行动项的执行人。提议、前置审核、以往责任、未确认自荐和团队名不能作为个人负责人；分配撤销后按未分配处理。二、只在纪要明确要求查档、且档案是当前结论依据时调用一次 read_file。参数对象只含 path，原样复制指定相对路径；旧稿和参考资料不得读取。三、直接读纪要时引用能证明结论的原句，不改写姓名或标点。档案确认未分配时保留 null。",
+  "samplesPerCase": 3,
+  "gatePolicy": {"minCandidatePassPercent": 80, "maxCaseDropPoints": 0}
+}
